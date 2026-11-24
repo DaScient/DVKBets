@@ -63,6 +63,11 @@ export const DESK_AGENT_TOOL_DECLARATIONS: FunctionDeclaration[] = [
           type: Type.STRING,
           description: 'Optional team name to filter line-shopping matrix results.',
         },
+        includeLive: {
+          type: Type.BOOLEAN,
+          description:
+            'Defaults to false (pre-game only: scheduled/not_started with commenceTime > now). Set true ONLY when the user explicitly asks for live/in-play markets.',
+        },
       },
     },
   },
@@ -231,6 +236,7 @@ export const DESK_AGENT_TOOL_DECLARATIONS: FunctionDeclaration[] = [
 export interface ToolExecutionContext {
   defaultDomain: string;
   userState: string;
+  userTimeZone?: string;
   deskCards: DeskStructuredCards;
   invocations: AgentToolInvocationSummary[];
 }
@@ -254,11 +260,14 @@ export async function executeDeskAgentTool(
             .filter((b) => ALLOWED_BOOKS.has(b))
         : undefined;
 
+      const includeLive = args.includeLive === true;
       const board = await buildArbBoard({
         domain,
         slateDate,
         books: booksInput && booksInput.length > 0 ? booksInput : undefined,
         includeMiddles: true,
+        includeLive,
+        timeZone: ctx.userTimeZone || 'America/New_York',
       });
 
       const matchingBoards = teamQuery
@@ -278,14 +287,16 @@ export async function executeDeskAgentTool(
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
         tool: toolName,
-        args: { domain, slateDate, teamQuery },
+        args: { domain, slateDate, teamQuery, includeLive },
         latencyMs,
-        summary: `Scanned ${board.totalEventsEvaluated} events across ${board.booksResponded.length} books: ${board.arbs.length} arbs, ${board.middles.length} middles, ${(board.valueBets || []).length} +EV value bets`,
+        summary: `Scanned ${board.totalEventsEvaluated} ${includeLive ? 'pre-game + live' : 'pre-game'} events across ${board.booksResponded.length} books: ${board.arbs.length} arbs, ${board.middles.length} middles, ${(board.valueBets || []).length} +EV value bets`,
       });
 
       return {
         domain: board.domain,
         slateDate: board.slateDate,
+        includeLive: board.includeLive ?? false,
+        timeZone: board.timeZone || ctx.userTimeZone || 'America/New_York',
         booksResponded: board.booksResponded,
         booksUnavailable: board.booksUnavailable,
         totalEventsEvaluated: board.totalEventsEvaluated,
@@ -298,6 +309,10 @@ export async function executeDeskAgentTool(
           eventId: ev.eventId,
           eventName: ev.eventName,
           league: ev.league,
+          start: ev.start,
+          startLocal: ev.startLocal ?? null,
+          status: ev.status ?? 'scheduled',
+          isLive: Boolean(ev.isLive),
           sharpBenchmark: ev.sharpBenchmark,
           books: ev.books.map((b) => ({
             book: b.book,

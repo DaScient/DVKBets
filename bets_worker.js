@@ -869,8 +869,9 @@ async function secondBookBoard(slug) {
         const bm = (ev.bookmakers || []).find(b => b.key === want);
         const h2h = bm?.markets?.find(m => m.key === "h2h");
         if (!h2h) continue;
-        const homeMl = h2h.outcomes?.find(o => nameMatch(o.name, ev.home_team) || o.name === ev.home_team)?.price;
-        const awayMl = h2h.outcomes?.find(o => o.name === ev.away_team || nameMatch(o.name, ev.away_team))?.price;
+        const pair = bindTwoWayOutcomes(h2h.outcomes || [], ev.home_team, ev.away_team, o => o.name);
+        const homeMl = pair?.home?.price;
+        const awayMl = pair?.away?.price;
         if (!Number.isFinite(homeMl) || !Number.isFinite(awayMl)) continue;
         out[pairKey(ev.home_team, ev.away_team)] = { book: bm.title || want, homeMl, awayMl };
         break;
@@ -959,14 +960,91 @@ async function kalshiBoard(slug) {
 /** Team codes are concatenated after the date in the ticker: KXNFLGAME-26NOV30CARTB. */
 const tickerPair = ticker => (String(ticker).split("-")[1] || "").replace(/^\d{2}[A-Z]{3}\d{2}/, "");
 
-/** Kalshi labels a side by city ("Phoenix"), ESPN by full name ("Phoenix Suns"). Match
- *  either the whole label inside the full name, or the nickname half of it. */
-const nameMatch = (fullName, label) => {
-  const full = String(fullName || "").toLowerCase().trim();
-  const lab = String(label || "").toLowerCase().trim();
-  if (!full || !lab) return false;
-  return full.split(/\s+/).includes(lab) || full === lab;
+const WORKER_QUALIFIERS = new Set([
+  "state", "tech", "am", "st", "north", "south", "east", "west",
+  "northern", "southern", "eastern", "western", "central", "coastal",
+  "atlantic", "pacific", "international", "poly", "christian", "methodist",
+]);
+
+const normTeamTokens = s =>
+  String(s || "")
+    .toLowerCase()
+    .replace(/\ba\s*&\s*m\b/g, " am ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(w => w.length >= 2 && w !== "the" && w !== "of" && w !== "university");
+
+const qualifiersClashWorker = (ta, tb) => {
+  const qa = ta.filter(t => WORKER_QUALIFIERS.has(t));
+  const qb = tb.filter(t => WORKER_QUALIFIERS.has(t));
+  return qa.some(q => !qb.includes(q)) || qb.some(q => !qa.includes(q));
 };
+
+/** Qualifier-safe team matcher: prevents base names ("Georgia", "Arizona", "Michigan")
+ *  from colliding with suffixed rivals ("Georgia Tech", "Arizona State", "Michigan State"). */
+const nameMatch = (fullName, label) => {
+  const full = normTeamTokens(fullName).join(" ");
+  const lab = normTeamTokens(label).join(" ");
+  if (!full || !lab) return false;
+  if (full === lab) return true;
+  const tf = full.split(" ");
+  const tl = lab.split(" ");
+  if (qualifiersClashWorker(tf, tl)) return false;
+  const shorter = tf.length <= tl.length ? tf : tl;
+  const longer = tf.length <= tl.length ? tl : tf;
+  if (shorter.every((t, idx) => longer[idx] === t)) return true;
+  const off = longer.length - shorter.length;
+  if (shorter.every((t, idx) => longer[off + idx] === t) && shorter.every(t => !WORKER_QUALIFIERS.has(t))) {
+    return shorter.length >= 2 || (shorter[0] && shorter[0].length >= 4);
+  }
+  return false;
+};
+
+/** Bind two-way outcomes in descending team-name length order and enforce distinct runners. */
+function bindTwoWayOutcomes(outcomes, homeTeam, awayTeam, getLabel, getSide) {
+  if (!Array.isArray(outcomes) || outcomes.length < 2) return null;
+  let homeIdx = -1;
+  let awayIdx = -1;
+  const used = new Set();
+  const cands = [
+    { side: "home", name: homeTeam, len: normTeamTokens(homeTeam).join(" ").length },
+    { side: "away", name: awayTeam, len: normTeamTokens(awayTeam).join(" ").length },
+  ].sort((a, b) => b.len - a.len);
+
+  for (const c of cands) {
+    const target = normTeamTokens(c.name).join(" ");
+    if (!target) continue;
+    for (let i = 0; i < outcomes.length; i++) {
+      if (used.has(i)) continue;
+      if (normTeamTokens(getLabel(outcomes[i])).join(" ") === target) {
+        if (c.side === "home" && homeIdx === -1) { homeIdx = i; used.add(i); break; }
+        if (c.side === "away" && awayIdx === -1) { awayIdx = i; used.add(i); break; }
+      }
+    }
+  }
+  for (const c of cands) {
+    if ((c.side === "home" && homeIdx !== -1) || (c.side === "away" && awayIdx !== -1)) continue;
+    for (let i = 0; i < outcomes.length; i++) {
+      if (used.has(i)) continue;
+      if (nameMatch(getLabel(outcomes[i]), c.name)) {
+        if (c.side === "home") { homeIdx = i; used.add(i); break; }
+        if (c.side === "away") { awayIdx = i; used.add(i); break; }
+      }
+    }
+  }
+  if ((homeIdx === -1 || awayIdx === -1) && getSide) {
+    for (let i = 0; i < outcomes.length; i++) {
+      if (used.has(i)) continue;
+      const s = getSide(outcomes[i]);
+      if (s === "HOME" && homeIdx === -1) { homeIdx = i; used.add(i); }
+      else if (s === "AWAY" && awayIdx === -1) { awayIdx = i; used.add(i); }
+    }
+  }
+  if (homeIdx === -1 || awayIdx === -1 || homeIdx === awayIdx) return null;
+  return { home: outcomes[homeIdx], away: outcomes[awayIdx] };
+}
 
 function venueFor(ev, board) {
   for (const [ticker, slot] of board) {
@@ -1257,17 +1335,9 @@ function normalizeTsdb(raw, domain, league) {
 
 function applyFdOdds(ev, fdEntry) {
   const ml = fdEntry.markets?.MONEY_LINE?.runners || [];
-  const findSide = (team, side) => {
-    const safe = s => (s || "").replace(/[^a-z]/gi, "").toLowerCase();
-    return (
-      ml.find(r => safe(r.name) === safe(team)) ||
-      ml.find(r => safe(r.name).includes(safe(team.split(" ").pop()))) ||
-      ml.find(r => r.side === side) ||
-      null
-    );
-  };
-  const homeR = findSide(ev.home.name, "HOME");
-  const awayR = findSide(ev.away.name, "AWAY");
+  const mlPair = bindTwoWayOutcomes(ml, ev.home.name, ev.away.name, r => r.name, r => r.side);
+  const homeR = mlPair?.home || null;
+  const awayR = mlPair?.away || null;
   if (!homeR && !awayR) return;
 
   const spreadR = fdEntry.markets?.["MATCH_HANDICAP_(2-WAY)"]?.runners || [];

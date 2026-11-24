@@ -7,7 +7,14 @@ import type {
 } from '../src/types/dvk.ts';
 import type { PredictionItem } from '../src/types/prediction.ts';
 import { devigAuto, shinDevig } from '../src/lib/spec/devig.ts';
-import { evPerUnit as specEvPerUnit, kellyFraction as specKellyFraction } from '../src/lib/spec/oddsMath.ts';
+import {
+  breakEvenProb as specBreakEvenProb,
+  evPerUnit as specEvPerUnit,
+  kellyFraction as specKellyFraction,
+  probToAmericanOdds,
+} from '../src/lib/spec/oddsMath.ts';
+
+export { probToAmericanOdds };
 
 /**
  * Deterministic quantitative audit engine implementing `predictions_spec.txt`:
@@ -376,7 +383,12 @@ export function auditPredictionItem(
       ? SPEC_CONSTANTS.EDGE_THRESHOLD_FANDUEL
       : SPEC_CONSTANTS.EDGE_THRESHOLD_ESPN;
 
-  // §6.1 Push-aware calibrated EV = p_cal * (d - 1) - (1 - p_cal - p_push)
+  // §6.1 Push-aware break-even probability & calibrated EV = p_cal * (d - 1) - (1 - p_cal - p_push)
+  const breakEven =
+    decimalOdds != null && decimalOdds > 1
+      ? Number(specBreakEvenProb(decimalOdds, pushProb).toFixed(4))
+      : null;
+
   const rawEv =
     decimalOdds != null
       ? Number(specEvPerUnit(rawProb, decimalOdds, pushProb).toFixed(4))
@@ -447,13 +459,15 @@ export function auditPredictionItem(
     refusalReasons.push('Live odds price is missing for the selected market.');
   }
 
-  if (calibratedEv != null && calibratedEv <= 0) {
+  if (
+    calibratedEv != null &&
+    (calibratedEv <= 0 || (breakEven != null && calibratedProb <= breakEven))
+  ) {
     refusalGates.push('NEGATIVE_CALIBRATED_EV');
     refusalReasons.push(
-      `Calibrated EV (${(calibratedEv * 100).toFixed(1)}%) does not survive honest ${(
-        (1 - shrinkageLambda) *
-        100
-      ).toFixed(0)}% market shrinkage.`
+      `Calibrated EV (${(calibratedEv * 100).toFixed(1)}%) does not clear push-adjusted break-even (${
+        breakEven != null ? `${(breakEven * 100).toFixed(1)}%` : 'n/a'
+      }) after ${((1 - shrinkageLambda) * 100).toFixed(0)}% market shrinkage.`
     );
   }
 
@@ -597,6 +611,42 @@ export function auditPredictionItem(
     topRisks.push('Lines move quickly; worker market cache TTL is 600s—verify live price before staking.');
   }
 
+  // Collect strictly market-scoped evidence drivers supporting the forecast (zero cross-market bleed)
+  const isTotalMarket = p.market === 'total' || p.market === 'team_total';
+  const alignedSignals = (p.signals || []).filter((s) => {
+    if (s.key === 'market' || s.prob == null) return false;
+    const scopeMatches = isTotalMarket
+      ? s.scope === 'total' || s.scope === 'team_total'
+      : s.scope !== 'total' && s.scope !== 'team_total';
+    if (!scopeMatches) return false;
+    if (s.agree) return s.agree === p.pick;
+    if (p.pick === 'home') return s.prob >= 0.5;
+    if (p.pick === 'away') return s.prob < 0.5;
+    return true;
+  });
+
+  const evidenceDrivers: string[] = [];
+  if (breakEven != null && calibratedProb > breakEven) {
+    const beGapPp = (calibratedProb - breakEven) * 100;
+    evidenceDrivers.push(
+      `Clears break-even by +${beGapPp.toFixed(1)} pp (${(calibratedProb * 100).toFixed(1)}% calibrated vs ${(breakEven * 100).toFixed(1)}% required${
+        pushProb > 0.001 ? `, ${(pushProb * 100).toFixed(1)}% push` : ''
+      })`
+    );
+  }
+  for (const sig of alignedSignals.slice(0, 3)) {
+    const label = sig.label || sig.key;
+    const detail = sig.detail ? `: ${sig.detail}` : ` (${(sig.prob! * 100).toFixed(0)}%)`;
+    evidenceDrivers.push(`${label}${detail}`);
+  }
+  if (evidenceDrivers.length < 3 && agreement.totalNonMarket > 0) {
+    evidenceDrivers.push(
+      `Non-market consensus: ${agreement.aligned}/${agreement.totalNonMarket} aligned (${Math.round(
+        agreement.netAgreementRatio * 100
+      )}% net)`
+    );
+  }
+
   return {
     eventId: item.id,
     eventName: item.name,
@@ -632,6 +682,9 @@ export function auditPredictionItem(
     auditedStatus,
     refusalGates,
     refusalReasons,
+    pushProb: Number(pushProb.toFixed(4)),
+    breakEvenProb: breakEven,
+    evidenceDrivers: evidenceDrivers.slice(0, 3),
     topRisks: topRisks.slice(0, 3),
     quoteTimestamp: options.quoteTimestamp,
   };

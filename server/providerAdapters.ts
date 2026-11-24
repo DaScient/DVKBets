@@ -13,6 +13,15 @@ import type {
   ProviderValueBet,
 } from '../src/types/sports.ts';
 import { BOOK_LABELS } from '../src/types/sports.ts';
+import { probToAmericanOdds } from '../src/lib/spec/oddsMath.ts';
+import {
+  isMainFullGameMoneylineMarket,
+  isMainFullGameSpreadMarket,
+  isMainFullGameTotalMarket,
+  matchTwoWayOutcomes,
+  normalizeTeamName,
+  scoreTeamLabelMatch,
+} from './teamMatching.ts';
 
 // =============================================================================
 // SECURITY & TELEMETRY CALLBACK BRIDGE
@@ -971,7 +980,7 @@ export async function fetchOddsApiIoBundle(
             if (rawOdds == null || !dec) continue;
             const bookImpliedProb = Number((1 / dec).toFixed(4));
             const fairProb = Math.min(0.99, Number((bookImpliedProb * (1 + edgePct / 100)).toFixed(4)));
-            const fairOdds = decimalToAmerican(1 / fairProb);
+            const fairOdds = probToAmericanOdds(fairProb);
             const bk = normalizeBookKey(String(row.bookmaker || bm)) || 'fanduel';
             const sportRaw = String(evObj.sport || row.sport || normalizedDomain).toLowerCase();
             const inferredDomain = sportRaw.includes('football')
@@ -1061,6 +1070,8 @@ export async function fetchOddsApiIoBundle(
 
           const impliedSum = 1 / decA + 1 / decB;
           if (impliedSum >= 0.996) continue;
+          // Quarantine corrupt two-way moneyline pairs (+X / +X or impliedSum < 0.88)
+          if ((priceA > 0 && priceB > 0 && priceA === priceB) || impliedSum < 0.88) continue;
           const roiPct = Number(((1 / impliedSum - 1) * 100).toFixed(2));
           const stakeA100 = Math.round(((1 / decA) / impliedSum) * 100);
           const stakeB100 = 100 - stakeA100;
@@ -1191,13 +1202,13 @@ export async function fetchOddsApiIoBundle(
                 const oddsArr: Record<string, any>[] = Array.isArray(m?.odds) ? m.odds : [];
                 if (oddsArr.length === 0) continue;
 
-                if (mName === 'ml' || mName.includes('moneyline') || mName.includes('winner')) {
+                if (isMainFullGameMoneylineMarket(mName) && !q.moneyline) {
                   const first = oddsArr[0];
                   q.moneyline = {
                     homePrice: parseOddsNumber(first?.home),
                     awayPrice: parseOddsNumber(first?.away),
                   };
-                } else if (mName.includes('spread') || mName.includes('handicap')) {
+                } else if (isMainFullGameSpreadMarket(mName) && !q.spread) {
                   const main = oddsArr[0];
                   const hdp = parseLineNumber(main?.hdp);
                   if (hdp != null) {
@@ -1222,7 +1233,7 @@ export async function fetchOddsApiIoBundle(
                       })
                       .filter((x): x is AltLineQuote => x !== null);
                   }
-                } else if (mName.includes('total') || mName === 'ou') {
+                } else if (isMainFullGameTotalMarket(mName) && !q.total) {
                   const main = oddsArr[0];
                   const hdp = parseLineNumber(main?.hdp);
                   if (hdp != null) {
@@ -1756,33 +1767,61 @@ export async function fetchGetOddsBundle(
 
           const price = parseOddsNumber(r.american ?? r.decimal ?? r.odds);
           if (price == null) continue;
-          const mkt = String(r.market || '').toLowerCase();
-          const side = String(r.side || r.outcome || '').toLowerCase();
+          const mkt = String(r.market || '').trim().toLowerCase();
+          const sideRaw = String(r.side || r.outcome || '').trim();
+          const sideLow = sideRaw.toLowerCase();
           const line = parseLineNumber(r.line);
 
-          if (mkt.includes('moneyline') || mkt === 'ml' || mkt === 'h2h') {
-            bq.moneyline = bq.moneyline || { homePrice: null, awayPrice: null };
-            if (side === 'home' || side.includes(home.toLowerCase())) bq.moneyline.homePrice = price;
-            else if (side === 'away' || side.includes(away.toLowerCase())) bq.moneyline.awayPrice = price;
-          } else if (mkt.includes('spread') || mkt.includes('handicap')) {
-            bq.spread = bq.spread || {
-              homePoint: null,
-              awayPoint: null,
-              homePrice: null,
-              awayPrice: null,
-            };
-            if (side === 'home' || side.includes(home.toLowerCase())) {
-              if (line != null) bq.spread.homePoint = line;
-              bq.spread.homePrice = price;
-            } else if (side === 'away' || side.includes(away.toLowerCase())) {
-              if (line != null) bq.spread.awayPoint = line;
-              bq.spread.awayPrice = price;
+          // Resolve side using descending-length priority + qualifier-safe matching so
+          // "Georgia" never steals "Georgia Tech" and "Arizona" never steals "Arizona State".
+          const resolveSide = (): 'home' | 'away' | null => {
+            if (sideLow === 'home') return 'home';
+            if (sideLow === 'away') return 'away';
+            const candidates: Array<{ tag: 'home' | 'away'; name: string; len: number }> = [
+              { tag: 'home' as const, name: home, len: normalizeTeamName(home).length },
+              { tag: 'away' as const, name: away, len: normalizeTeamName(away).length },
+            ].sort((a, b) => b.len - a.len);
+            let bestTag: 'home' | 'away' | null = null;
+            let bestScore = 0;
+            for (const c of candidates) {
+              const sc = scoreTeamLabelMatch(sideRaw, c.name);
+              if (sc > bestScore) {
+                bestScore = sc;
+                bestTag = c.tag;
+              }
             }
-          } else if (mkt.includes('total') || mkt === 'ou') {
+            return bestTag;
+          };
+
+          if (isMainFullGameMoneylineMarket(mkt)) {
+            const matchedSide = resolveSide();
+            if (matchedSide) {
+              bq.moneyline = bq.moneyline || { homePrice: null, awayPrice: null };
+              if (matchedSide === 'home') bq.moneyline.homePrice = price;
+              else bq.moneyline.awayPrice = price;
+            }
+          } else if (isMainFullGameSpreadMarket(mkt)) {
+            const matchedSide = resolveSide();
+            if (matchedSide) {
+              bq.spread = bq.spread || {
+                homePoint: null,
+                awayPoint: null,
+                homePrice: null,
+                awayPrice: null,
+              };
+              if (matchedSide === 'home') {
+                if (line != null) bq.spread.homePoint = line;
+                bq.spread.homePrice = price;
+              } else {
+                if (line != null) bq.spread.awayPoint = line;
+                bq.spread.awayPrice = price;
+              }
+            }
+          } else if (isMainFullGameTotalMarket(mkt)) {
             bq.total = bq.total || { point: line, overPrice: null, underPrice: null };
             if (line != null) bq.total.point = line;
-            if (side.includes('over')) bq.total.overPrice = price;
-            else if (side.includes('under')) bq.total.underPrice = price;
+            if (sideLow === 'over' || sideLow.startsWith('over ')) bq.total.overPrice = price;
+            else if (sideLow === 'under' || sideLow.startsWith('under ')) bq.total.underPrice = price;
           }
         }
 
@@ -2385,33 +2424,27 @@ export async function fetchPropLineBundle(
                   : [];
 
                 if (mkKey === 'h2h') {
-                  const h = outcomes.find(
-                    (o) => String(o.name || '').toLowerCase() === homeTeam.toLowerCase()
-                  );
-                  const a = outcomes.find(
-                    (o) => String(o.name || '').toLowerCase() === awayTeam.toLowerCase()
-                  );
-                  if (h && a) {
+                  const matched = matchTwoWayOutcomes(outcomes, homeTeam, awayTeam, {
+                    getLabel: (o) => String(o.name || ''),
+                  });
+                  if (matched) {
                     quote.moneyline = {
-                      homePrice: parseOddsNumber(h.price),
-                      awayPrice: parseOddsNumber(a.price),
+                      homePrice: parseOddsNumber(matched.home.price),
+                      awayPrice: parseOddsNumber(matched.away.price),
                     };
                   }
                 } else if (mkKey === 'spreads') {
-                  const h = outcomes.find(
-                    (o) => String(o.name || '').toLowerCase() === homeTeam.toLowerCase()
-                  );
-                  const a = outcomes.find(
-                    (o) => String(o.name || '').toLowerCase() === awayTeam.toLowerCase()
-                  );
-                  const hPt = parseLineNumber(h?.point);
-                  const aPt = parseLineNumber(a?.point);
-                  if (h && a && hPt != null && aPt != null) {
+                  const matched = matchTwoWayOutcomes(outcomes, homeTeam, awayTeam, {
+                    getLabel: (o) => String(o.name || ''),
+                  });
+                  const hPt = parseLineNumber(matched?.home?.point);
+                  const aPt = parseLineNumber(matched?.away?.point);
+                  if (matched && hPt != null && aPt != null) {
                     quote.spread = {
                       homePoint: hPt,
                       awayPoint: aPt,
-                      homePrice: parseOddsNumber(h.price),
-                      awayPrice: parseOddsNumber(a.price),
+                      homePrice: parseOddsNumber(matched.home.price),
+                      awayPrice: parseOddsNumber(matched.away.price),
                     };
                   }
                 } else if (mkKey === 'totals') {

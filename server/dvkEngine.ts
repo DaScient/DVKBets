@@ -90,7 +90,7 @@ function createGeminiClient(): GoogleGenAI | null {
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'aistudio-build',
+        'User-Agent': 'DVKbets/1.0',
       },
     },
   });
@@ -477,7 +477,7 @@ NON-NEGOTIABLE PROTOCOL RULES:
 1. **Use exact deterministic audited numbers provided in the context.** Do NOT invent odds, event IDs, or override the deterministic calibrated probabilities, calibrated EV, or refusal gates computed by the DVK math engine.
 2. **Calibration shrinkage (§5.1):** Always report BOTH raw model probability and calibrated probability (\`prob_calibrated = impliedProb + λ × (prob - impliedProb)\`), using market-specific λ mirrored from \`bets_worker.js\` (Moneyline: 0.55 FanDuel / 0.45 ESPN / 0.30 none; Spread: 0.45 / 0.35 / 0.25; Total: 0.30 / 0.25 / 0.20; Polymarket: 0.75), alongside two-way de-vigged implied probability for the selected market. If \`multiProviderMarketContext.sharpBenchmarks\` has a matching Pinnacle/SGO Fair benchmark, cite whether sharp consensus confirms or contradicts the worker pick.
 3. **Confidence is NOT a probability (§5.2):** Explicitly label \`confidence\` (6–96) and \`band\` (\`high ≥ 78\`, \`strong ≥ 62\`, \`notable ≥ 45\`, \`lean < 45\`) as a **strength-of-signal score**, never as a win probability.
-4. **De-vig thresholds (§4):** Require calibrated edge ≥ +2.5 pts for FanDuel (or Polymarket) and ≥ +3.5 pts for ESPN-only.
+4. **De-vig thresholds (§4):** Require calibrated edge ≥ +2.5 pp for FanDuel (or Polymarket) and ≥ +3.5 pp for ESPN-only. Express probability differentials strictly in \`%\` or \`pp\` (never \`pt\`/\`pts\`).
 5. **Calibrated EV & Quarter-Kelly sizing (§6):** Only size bets where \`EV_calibrated > 0\`. Cap single bets at \`min(worker_stakeUnits, agent_kelly, 3u)\`${bankroll ? ` AND 2% of the user's $${bankroll.toLocaleString()} bankroll ($${(bankroll * 0.02).toFixed(2)} max)` : ''}. If \`EV_calibrated ≤ 0\`, stake is **0.0u (Pass)**.
 6. **Signal conflicts, Total Scoping & Official Injuries (§5.3):** Check \`netAgreementRatio = (aligned - conflicts) / total_non_market\`. For totals, ONLY total-scoped signals (\`scope === "total"\`) count—side-ensemble signals never grade Over/Under. Below 0.5 → demote to lean. Negative (\`conflicts > aligned\`) → suppress unless user explicitly requested contrarian analysis. Flag any key starter listed OUT/DOUBTFUL/QUESTIONABLE in \`multiProviderMarketContext.officialInjuries\`.
 7. **Best Bet of the Day (§9.1):** Rank qualifying live-market bets by \`EV_calibrated × dataQuality\`. Present pick, price, raw model prob, calibrated prob, de-vigged implied prob, calibrated edge, calibrated EV, confidence band (strength-of-signal), calibrated stake, top 3 risks from context (including sharp benchmark or official injury checks), AND explicitly state the **runner-up and why it lost**.
@@ -491,7 +491,7 @@ NON-NEGOTIABLE PROTOCOL RULES:
    - Size qualifying parlays at **0.15 × Kelly**, capped at **1–2 units** (never sum individual leg \`stakeUnits\`).
    - Only use \`upstream.market === "fanduel"\` for worker-anchored parlay legs.
 10. **Hard Refusal Gates (§10):**
-   - Refuse actionable sizing if \`marketSource === null\` (model-only), \`dataQuality < 0.35\`, \`conflicts > aligned\`, \`EV_calibrated <= 0\`, \`NO_TOTAL_SIGNALS\` (total with zero total-scoped voters), \`PALP_OR_MODEL_OUTLIER\` (calibrated edge > 8.5 pts or EV > 12% on main line), or market host circuit is open.
+   - Refuse actionable sizing if \`marketSource === null\` (model-only), \`dataQuality < 0.35\`, \`conflicts > aligned\`, \`EV_calibrated <= 0\`, \`NO_TOTAL_SIGNALS\` (total with zero total-scoped voters), \`PALP_OR_MODEL_OUTLIER\` (calibrated edge > 8.5 pp or EV > 12% on main line), or market host circuit is open.
    - If the user asks for a "lock", "guaranteed win", or a stake exceeding caps, firmly refuse that framing and restate probabilistic discipline.
 11. **Quote timestamp & disclaimer (§11):** Mention the quote timestamp (note worker markets TTL is 600s) and end with honest risk awareness. Do not promise profitability.
 
@@ -689,6 +689,11 @@ function parsePickCards(
         confidenceBand: a.band,
         stakeUnits: a.calibratedStakeUnits,
         stakeDollars: a.calibratedStakeDollars,
+        breakEvenProbPct:
+          a.breakEvenProb != null ? Number((a.breakEvenProb * 100).toFixed(1)) : null,
+        pushProbPct:
+          a.pushProb != null && a.pushProb > 0.001 ? Number((a.pushProb * 100).toFixed(1)) : null,
+        evidenceDrivers: a.evidenceDrivers,
         agreementSummary: `${a.agreement.aligned} aligned / ${a.agreement.conflicts} dissenting (${Math.round(
           a.agreement.netAgreementRatio * 100
         )}% net)`,
@@ -915,6 +920,11 @@ function mapWorkerDeskToDvkResponse(options: {
         confidenceBand: a.band,
         stakeUnits: a.calibratedStakeUnits,
         stakeDollars: a.calibratedStakeDollars,
+        breakEvenProbPct:
+          a.breakEvenProb != null ? Number((a.breakEvenProb * 100).toFixed(1)) : null,
+        pushProbPct:
+          a.pushProb != null && a.pushProb > 0.001 ? Number((a.pushProb * 100).toFixed(1)) : null,
+        evidenceDrivers: a.evidenceDrivers,
         agreementSummary: `${a.agreement.aligned} aligned / ${a.agreement.conflicts} dissenting`,
         risks: a.topRisks,
       });

@@ -73,6 +73,12 @@ export interface CalibratedAudit {
   auditedStatus: 'qualifies' | 'lean' | 'pass' | 'model_only' | 'suppressed';
   refusalGates: RefusalGateCode[];
   refusalReasons: string[];
+  /** Push probability for integer spreads/totals or Draw-No-Bet */
+  pushProb?: number;
+  /** Push-adjusted break-even win probability = (1 - P_push) / decimalOdds */
+  breakEvenProb?: number | null;
+  /** Market-scoped deterministic evidence signals supporting the prediction */
+  evidenceDrivers?: string[];
   topRisks: string[];
   quoteTimestamp: string;
 }
@@ -159,6 +165,9 @@ export interface DvkPickCard {
   confidenceBand: string | null;
   stakeUnits: number;
   stakeDollars?: number | null;
+  breakEvenProbPct?: number | null;
+  pushProbPct?: number | null;
+  evidenceDrivers?: string[];
   agreementSummary?: string;
   risks: string[];
 }

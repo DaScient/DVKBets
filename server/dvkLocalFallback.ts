@@ -8,6 +8,7 @@ import type {
 import { enforceMarketIsolationOnItem } from '../src/lib/marketIsolation.ts';
 import { evaluateSportMarketDistribution, scoringUnitForSport } from '../src/lib/spec/sportModels.ts';
 import { americanToDecimal, multiplicativeDevigTwoWay } from './dvkMath.ts';
+import { matchTwoWayOutcomes, teamsMatchStrict } from './teamMatching.ts';
 
 /**
  * Faithful Node.js fallback implementation of bets_worker.js's ESPN + FanDuel pipeline.
@@ -308,14 +309,20 @@ function matchFdEntry(
   startTs: number,
   board: FdBoardEntry[]
 ): FdBoardEntry | null {
-  const hLast = teamKey(homeName).split(' ').pop() || '';
-  const aLast = teamKey(awayName).split(' ').pop() || '';
-  if (!hLast || !aLast) return null;
-
   for (const entry of board) {
     if (entry.startTs && startTs && Math.abs(entry.startTs - startTs) > 48 * 3600_000) continue;
-    const n = teamKey(entry.name);
-    if (n.includes(hLast) && n.includes(aLast)) {
+    const parts = entry.name.split(/\s+(?:@|at|vs\.?|v\.?)\s+/i);
+    if (parts.length === 2) {
+      const [p1, p2] = parts;
+      if (
+        (teamsMatchStrict(p1, awayName) && teamsMatchStrict(p2, homeName)) ||
+        (teamsMatchStrict(p1, homeName) && teamsMatchStrict(p2, awayName))
+      ) {
+        return entry;
+      }
+      continue;
+    }
+    if (teamsMatchStrict(entry.name, homeName) && teamsMatchStrict(entry.name, awayName)) {
       return entry;
     }
   }
@@ -324,18 +331,12 @@ function matchFdEntry(
 
 function buildFdOdds(homeName: string, awayName: string, fdEntry: FdBoardEntry): EventOdds | null {
   const ml = fdEntry.markets.MONEY_LINE || [];
-  const safe = (s: string) => (s || '').replace(/[^a-z]/gi, '').toLowerCase();
-  const hLast = safe(homeName.split(' ').pop() || homeName);
-  const aLast = safe(awayName.split(' ').pop() || awayName);
-
-  const homeR =
-    ml.find((r) => safe(r.name).includes(hLast)) ||
-    ml.find((r) => r.side === 'HOME') ||
-    null;
-  const awayR =
-    ml.find((r) => safe(r.name).includes(aLast)) ||
-    ml.find((r) => r.side === 'AWAY') ||
-    null;
+  const mlMatched = matchTwoWayOutcomes(ml, homeName, awayName, {
+    getLabel: (r) => r.name || '',
+    getSideHint: (r) => (r.side === 'HOME' ? 'home' : r.side === 'AWAY' ? 'away' : null),
+  });
+  const homeR = mlMatched?.home ?? null;
+  const awayR = mlMatched?.away ?? null;
 
   if (!homeR && !awayR && !fdEntry.markets['TOTAL_POINTS_(OVER/UNDER)']) return null;
 
@@ -343,14 +344,12 @@ function buildFdOdds(homeName: string, awayName: string, fdEntry: FdBoardEntry):
   const totalR = fdEntry.markets['TOTAL_POINTS_(OVER/UNDER)'] || [];
 
   const dv = multiplicativeDevigTwoWay(homeR?.american, awayR?.american);
-  const homeSpread =
-    spreadR.find((r) => safe(r.name).includes(hLast)) ||
-    spreadR.find((r) => r.side === 'HOME') ||
-    null;
-  const awaySpread =
-    spreadR.find((r) => safe(r.name).includes(aLast)) ||
-    spreadR.find((r) => r.side === 'AWAY') ||
-    null;
+  const spreadMatched = matchTwoWayOutcomes(spreadR, homeName, awayName, {
+    getLabel: (r) => r.name || '',
+    getSideHint: (r) => (r.side === 'HOME' ? 'home' : r.side === 'AWAY' ? 'away' : null),
+  });
+  const homeSpread = spreadMatched?.home ?? null;
+  const awaySpread = spreadMatched?.away ?? null;
 
   const overR =
     totalR.find((r) => r.name.toLowerCase().startsWith('o') || r.side?.toLowerCase() === 'over') ||

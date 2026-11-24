@@ -16,10 +16,10 @@ interface SpecHealthViewProps {
 }
 
 const PARITY_CHIPS: Array<{ key: 'ported' | 'reused' | 'bug-fixed' | 'divergence'; label: string; tone: string }> = [
-  { key: 'ported', label: 'ported', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900' },
-  { key: 'reused', label: 'reused', tone: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-900' },
-  { key: 'bug-fixed', label: 'bug-fixed', tone: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900' },
-  { key: 'divergence', label: 'divergence', tone: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200 dark:bg-fuchsia-950/40 dark:text-fuchsia-300 dark:border-fuchsia-900' },
+  { key: 'ported', label: 'Ported', tone: 'text-emerald-700 dark:text-emerald-400' },
+  { key: 'reused', label: 'Reused', tone: 'text-stone-700 dark:text-zinc-300' },
+  { key: 'bug-fixed', label: 'Bug-fixed', tone: 'text-amber-700 dark:text-amber-400' },
+  { key: 'divergence', label: 'Divergence', tone: 'text-stone-600 dark:text-zinc-400' },
 ];
 
 const DEFAULT_TOOL_ARGS = JSON.stringify({ prices: [1.91, 1.91] }, null, 2);
@@ -75,8 +75,8 @@ const WORKER_ENDPOINTS = [
   { label: 'Native FanDuel SGP Pricer', path: '/api/sgp', description: 'Correlated SGP pricer checking sgmMarket eligibility and trueOdds fair decimal' },
   { label: 'Cross-Book +EV Value Bets', path: '/api/value-bets?domain=nfl', description: 'Sharp fair-value edges and palp-risk flags across books' },
   { label: 'Game Segments Board', path: '/api/segments?domain=nfl', description: 'Live 1Q, 1H, F5, First Score, and Overtime lines' },
-  { label: 'Worker Desk Chat API', path: '/api/chat', description: 'POST calibrated desk with spec §4–§10 engine', isPost: true },
-  { label: 'Worker Standalone Chat UI', path: '/chat', description: 'Built-in BetsWorker standalone web chat interface' },
+  { label: 'Quant Desk Chat API', path: '/api/chat', description: 'POST calibrated desk with spec §4–§10 engine', isPost: true },
+  { label: 'Standalone Chat UI', path: '/chat', description: 'Built-in standalone web chat interface' },
   { label: 'Sources & Circuits', path: '/sources', description: 'Live upstream source registry and status page' },
   { label: 'Health Diagnostics', path: '/api/health', description: 'Circuit breaker counters, subrequest budget (N3), and key presence (N9)' },
   { label: 'ASCII Board', path: '/ascii', description: 'Plain-text terminal odds & picks board' },
@@ -171,12 +171,12 @@ export function SpecHealthView({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
         <div>
           <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
-            Protocol Spec &amp; Live Worker Health
+            Protocol Spec &amp; System Health
           </h1>
           <p className="text-sm text-stone-600 dark:text-zinc-400 mt-1">
             Live circuit breaker diagnostics from{' '}
             <span className="font-mono text-xs text-stone-800 dark:text-zinc-200">
-              {health?.engine || 'BetsWorker'}
+              {health?.engine || 'DVK Quant Engine'}
             </span>{' '}
             ({health?.runtime === 'embedded' ? 'embedded in-process' : 'remote'}) and active
             calibration rules.
@@ -213,18 +213,17 @@ export function SpecHealthView({
           <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-sm text-stone-900 dark:text-zinc-100">
-                BetsWorker Embedded
+                Quant Engine Core
               </span>
               <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 {health?.runtime === 'embedded' ? 'In-process' : 'Active'}
               </span>
             </div>
             <p className="text-xs text-stone-600 dark:text-zinc-400 leading-relaxed">
-              Native <span className="font-mono text-stone-800 dark:text-zinc-200">bets_worker.js</span>{' '}
-              mounted directly on Express with phased subrequest accounting (N3),{' '}
+              In-process quantitative modeling engine mounted directly on Express with phased subrequest accounting (N3),{' '}
               <span className="font-mono tabular-nums">{health?.domains ?? 17}</span> domains,{' '}
               <span className="font-mono tabular-nums">{health?.leagues ?? 35}</span> leagues,
-              Kalshi cross-venue matching, native FanDuel props, and{' '}
+              Kalshi cross-venue matching, live sportsbook props, and{' '}
               <span className="font-mono">/api/replay</span>.
             </p>
             <div className="space-y-1 pt-1 border-t border-stone-200/80 dark:border-zinc-800/80 text-[11px] font-mono tabular-nums text-stone-500 dark:text-zinc-400">
@@ -651,29 +650,34 @@ export function SpecHealthView({
 
         {spec && (
           <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono tabular-nums">
               <span
-                className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${
+                className={`font-semibold uppercase ${
                   spec.ok
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900'
-                    : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-rose-700 dark:text-rose-400'
                 }`}
               >
-                {spec.ok ? 'pass' : 'fail'}
+                {spec.ok ? 'Pass' : 'Fail'}
               </span>
-              <span className="text-xs text-stone-500 dark:text-zinc-500">
+              <span aria-hidden="true" className="text-stone-300 dark:text-zinc-700">·</span>
+              <span className="text-stone-600 dark:text-zinc-400">
                 {spec.core.passed}/{spec.core.vectors} golden · {spec.fixture.passed}/{spec.fixture.vectors} fixture-derived ·{' '}
                 {spec.core.divergences} divergence · run {new Date(spec.runAt).toLocaleTimeString()}
               </span>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {PARITY_CHIPS.map((chip) => (
-                <span key={chip.key} className={`text-xs font-mono px-2 py-0.5 rounded-full border ${chip.tone}`}>
-                  {chip.label} {spec.provenance.byParity[chip.key] ?? 0}
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums">
+              {PARITY_CHIPS.map((chip, idx) => (
+                <span key={chip.key} className="inline-flex items-center gap-2">
+                  {idx > 0 && <span aria-hidden="true" className="text-stone-300 dark:text-zinc-700">·</span>}
+                  <span className={chip.tone}>
+                    {chip.label} {spec.provenance.byParity[chip.key] ?? 0}
+                  </span>
                 </span>
               ))}
-              <span className="text-xs text-stone-500 dark:text-zinc-500 self-center">
+              <span aria-hidden="true" className="text-stone-300 dark:text-zinc-700">·</span>
+              <span className="text-stone-500 dark:text-zinc-500">
                 {spec.provenance.count} rules sourced
               </span>
             </div>
@@ -717,14 +721,15 @@ export function SpecHealthView({
             {tools.map((tool) => (
               <div key={tool.name} className="p-3 flex flex-wrap items-start gap-2">
                 <code className="font-mono text-xs text-stone-900 dark:text-zinc-100">{tool.name}</code>
+                <span aria-hidden="true" className="text-stone-300 dark:text-zinc-700 text-xs">·</span>
                 <span
-                  className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
+                  className={`font-mono text-[11px] font-medium ${
                     tool.spends
-                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900'
-                      : 'bg-stone-50 text-stone-500 border-stone-200 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-800'
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-stone-500 dark:text-zinc-400'
                   }`}
                 >
-                  {tool.spends ? 'spends' : 'free'}
+                  {tool.spends ? 'metered' : 'free'}
                 </span>
                 <p className="w-full text-xs text-stone-600 dark:text-zinc-400">{tool.description}</p>
               </div>

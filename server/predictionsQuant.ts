@@ -11,6 +11,7 @@ import type {
   NearArbOpportunity,
   NewsCatalystAttribution,
   PlayerPropQuote,
+  QuarantinedQuoteRecord,
   SgpEvaluation,
   SgpLegInput,
   SharpBenchmark,
@@ -18,6 +19,7 @@ import type {
 } from '../src/types/sports.ts';
 import type { WeatherContext } from '../src/types/prediction.ts';
 import { lostTruePrice } from '../src/lib/spec/clv.ts';
+import { devigAuto } from '../src/lib/spec/devig.ts';
 import { toDecimal } from '../src/lib/spec/oddsMath.ts';
 
 /**
@@ -27,6 +29,7 @@ import { toDecimal } from '../src/lib/spec/oddsMath.ts';
 
 export const QUANT_CONSTANTS = {
   PURE_ARB_IMPLIED_SUM_MAX: 0.996,
+  CORRUPT_ML_IMPLIED_SUM_MIN: 0.88,
   PALP_RISK_ROI_PCT: 8.5,
   STALE_QUOTE_AGE_MS: 10 * 60_000, // 10 minutes
   LIVE_STALE_AGE_MS: 20_000, // 20 seconds
@@ -37,6 +40,50 @@ export const QUANT_CONSTANTS = {
   CROSS_VENUE_DIVERGENCE_PTS: 4.0,
   CROSS_VENUE_MIN_LIQUIDITY_USD: 10_000,
 } as const;
+
+const SHARP_BOOK_LABELS: Record<string, string> = {
+  fanduel: 'FanDuel',
+  draftkings: 'DraftKings',
+  fanatics: 'Fanatics',
+  betmgm: 'BetMGM',
+  caesars: 'Caesars',
+  pinnacle_mirror: 'Pinnacle',
+  sgo_fair: 'SGO Fair',
+  espn: 'ESPN BET',
+  prizepicks: 'PrizePicks',
+  underdog: 'Underdog',
+};
+
+/**
+ * Quarantine check for corrupted two-way moneyline pairs (e.g., team-prefix outcome
+ * collision copying +2200 onto both sides, or severe PALP with impliedSum < 0.88).
+ */
+export function isCorruptTwoWayMoneyline(
+  priceA: number | null | undefined,
+  priceB: number | null | undefined
+): { corrupt: boolean; reason: string | null; impliedSum: number | null } {
+  const decA = americanToDecimal(priceA);
+  const decB = americanToDecimal(priceB);
+  if (!decA || !decB || priceA == null || priceB == null) {
+    return { corrupt: false, reason: null, impliedSum: null };
+  }
+  const impliedSum = Number((1 / decA + 1 / decB).toFixed(4));
+  if (priceA > 0 && priceB > 0 && priceA === priceB) {
+    return {
+      corrupt: true,
+      reason: `Identical underdog prices on both sides (+${priceA} / +${priceB})`,
+      impliedSum,
+    };
+  }
+  if (impliedSum < QUANT_CONSTANTS.CORRUPT_ML_IMPLIED_SUM_MIN) {
+    return {
+      corrupt: true,
+      reason: `Corrupt two-way moneyline impliedSum ${impliedSum.toFixed(4)} < ${QUANT_CONSTANTS.CORRUPT_ML_IMPLIED_SUM_MIN}`,
+      impliedSum,
+    };
+  }
+  return { corrupt: false, reason: null, impliedSum };
+}
 
 export function americanToDecimal(american: number | null | undefined): number | null {
   if (american == null || !Number.isFinite(american) || american === 0) return null;
@@ -74,15 +121,16 @@ export function devigTwoWay(
   priceA: number | null | undefined,
   priceB: number | null | undefined
 ): { probA: number; probB: number; vigPct: number; overround: number } | null {
-  const rawA = americanToRawImplied(priceA);
-  const rawB = americanToRawImplied(priceB);
-  if (rawA == null || rawB == null) return null;
-  const overround = rawA + rawB;
-  if (overround <= 0) return null;
+  const decA = americanToDecimal(priceA);
+  const decB = americanToDecimal(priceB);
+  if (decA == null || decB == null || decA <= 1 || decB <= 1) return null;
+  const dv = devigAuto([decA, decB]);
+  if (!dv || dv.probs.length < 2) return null;
+  const overround = 1 + dv.overround;
   return {
-    probA: Number((rawA / overround).toFixed(4)),
-    probB: Number((rawB / overround).toFixed(4)),
-    vigPct: Number((Math.max(0, overround - 1) * 100).toFixed(2)),
+    probA: Number(dv.probs[0].toFixed(4)),
+    probB: Number(dv.probs[1].toFixed(4)),
+    vigPct: Number((Math.max(0, dv.overround) * 100).toFixed(2)),
     overround: Number(overround.toFixed(4)),
   };
 }
@@ -135,139 +183,219 @@ export function analyzeCrossBookEfficiency(params: {
   domain: string;
   league: string;
   start: string;
+  startLocal?: string | null;
+  status?: 'scheduled' | 'in_progress' | 'final';
+  isLive?: boolean;
   homeName: string;
   awayName: string;
   quotes: BookQuote[];
   nowMs?: number;
 }): CrossBookEventAnalysis {
   const nowMs = params.nowMs ?? Date.now();
-  const quotes = params.quotes.filter(Boolean);
+  const rawQuotes = params.quotes.filter(Boolean);
+
+  // Quarantine corrupted single-book two-way moneylines (+X / +X or impliedSum < 0.88)
+  // so they NEVER pollute sharp consensus or generate fake top-board arbs.
+  const quarantinedQuotes: QuarantinedQuoteRecord[] = [];
+  const quotes: BookQuote[] = rawQuotes.map((q) => {
+    if (q.moneyline?.homePrice != null && q.moneyline.awayPrice != null) {
+      const check = isCorruptTwoWayMoneyline(q.moneyline.homePrice, q.moneyline.awayPrice);
+      if (check.corrupt) {
+        quarantinedQuotes.push({
+          book: q.book,
+          market: 'moneyline',
+          homePrice: q.moneyline.homePrice,
+          awayPrice: q.moneyline.awayPrice,
+          impliedSum: check.impliedSum,
+          reason: check.reason || 'Corrupt two-way moneyline quote',
+        });
+        return { ...q, moneyline: null };
+      }
+    }
+    return q;
+  });
+
+  // Collect all valid (non-quarantined) two-way moneyline de-vigged entries
+  interface DeviggedMlEntry {
+    book: BookKey;
+    probHome: number;
+    probAway: number;
+    vigPct: number;
+    homePrice: number;
+    awayPrice: number;
+    updatedAt: number;
+  }
+
+  const validMlEntries: DeviggedMlEntry[] = [];
+  const spreads: number[] = [];
+  const totals: number[] = [];
+  let latestTs = 0;
+
+  for (const q of quotes) {
+    latestTs = Math.max(latestTs, q.updatedAt || 0);
+    if (q.spread?.homePoint != null) spreads.push(q.spread.homePoint);
+    if (q.total?.point != null) totals.push(q.total.point);
+    if (q.moneyline?.homePrice != null && q.moneyline.awayPrice != null) {
+      const dv = devigTwoWay(q.moneyline.homePrice, q.moneyline.awayPrice);
+      if (dv) {
+        validMlEntries.push({
+          book: q.book,
+          probHome: dv.probA,
+          probAway: dv.probB,
+          vigPct: dv.vigPct,
+          homePrice: q.moneyline.homePrice,
+          awayPrice: q.moneyline.awayPrice,
+          updatedAt: q.updatedAt,
+        });
+      }
+    }
+  }
 
   // Build sharp consensus anchor (Pinnacle Mirror first, else de-vigged cross-book median)
   let sharpBenchmark: SharpBenchmark | null = null;
   const pinny = quotes.find((q) => q.book === 'pinnacle_mirror');
-  if (pinny?.moneyline?.homePrice != null && pinny.moneyline.awayPrice != null) {
-    const dv = devigTwoWay(pinny.moneyline.homePrice, pinny.moneyline.awayPrice);
-    if (dv) {
-      sharpBenchmark = {
-        anchorBook: 'pinnacle_mirror',
-        sourceType: 'pinnacle_mirror',
-        homeNoVigProb: dv.probA,
-        awayNoVigProb: dv.probB,
-        vigPct: dv.vigPct,
-        spreadPoint: pinny.spread?.homePoint ?? null,
-        totalPoint: pinny.total?.point ?? null,
-        lostTruePrice: lostTruePrice(toDecimal(pinny.moneyline.homePrice, 'american'), toDecimal(pinny.moneyline.awayPrice, 'american')),
-        updatedAt: pinny.updatedAt,
-      };
-    }
-  }
-
-  if (!sharpBenchmark) {
-    const homeProbs: number[] = [];
-    const awayProbs: number[] = [];
-    const vigs: number[] = [];
-    const spreads: number[] = [];
-    const totals: number[] = [];
-    let latestTs = 0;
-    let firstBook: BookKey = quotes[0]?.book ?? 'fanduel';
-    let anchorHomePrice: number | null = null;
-    let anchorAwayPrice: number | null = null;
-
-    for (const q of quotes) {
-      latestTs = Math.max(latestTs, q.updatedAt || 0);
-      if (q.spread?.homePoint != null) spreads.push(q.spread.homePoint);
-      if (q.total?.point != null) totals.push(q.total.point);
-      if (q.moneyline?.homePrice != null && q.moneyline.awayPrice != null) {
-        const dv = devigTwoWay(q.moneyline.homePrice, q.moneyline.awayPrice);
-        if (dv) {
-          homeProbs.push(dv.probA);
-          awayProbs.push(dv.probB);
-          vigs.push(dv.vigPct);
-          firstBook = q.book;
-          anchorHomePrice = q.moneyline.homePrice;
-          anchorAwayPrice = q.moneyline.awayPrice;
-        }
-      }
-    }
-
-    const medHome = median(homeProbs);
-    const medAway = median(awayProbs);
+  const pinnyMl = validMlEntries.find((e) => e.book === 'pinnacle_mirror');
+  if (pinny && pinnyMl) {
+    sharpBenchmark = {
+      anchorBook: 'pinnacle_mirror',
+      sourceType: 'pinnacle_mirror',
+      homeNoVigProb: pinnyMl.probHome,
+      awayNoVigProb: pinnyMl.probAway,
+      vigPct: pinnyMl.vigPct,
+      spreadPoint: pinny.spread?.homePoint ?? null,
+      totalPoint: pinny.total?.point ?? null,
+      lostTruePrice: lostTruePrice(
+        toDecimal(pinnyMl.homePrice, 'american'),
+        toDecimal(pinnyMl.awayPrice, 'american')
+      ),
+      updatedAt: pinnyMl.updatedAt,
+    };
+  } else if (validMlEntries.length > 0) {
+    const medHome = median(validMlEntries.map((e) => e.probHome));
+    const medAway = median(validMlEntries.map((e) => e.probAway));
     if (medHome != null && medAway != null) {
       const norm = medHome + medAway;
+      const rep = validMlEntries[0];
       sharpBenchmark = {
-        anchorBook: firstBook,
-        sourceType: homeProbs.length >= 2 ? 'consensus_devig' : 'single_book',
+        anchorBook: rep.book,
+        sourceType: validMlEntries.length >= 2 ? 'consensus_devig' : 'single_book',
         homeNoVigProb: Number((medHome / norm).toFixed(4)),
         awayNoVigProb: Number((medAway / norm).toFixed(4)),
-        vigPct: median(vigs) != null ? Number(median(vigs)!.toFixed(2)) : null,
+        vigPct: median(validMlEntries.map((e) => e.vigPct)) != null
+          ? Number(median(validMlEntries.map((e) => e.vigPct))!.toFixed(2))
+          : null,
         spreadPoint: median(spreads),
         totalPoint: median(totals),
-        lostTruePrice: lostTruePrice(toDecimal(anchorHomePrice, 'american'), toDecimal(anchorAwayPrice, 'american')),
+        lostTruePrice: lostTruePrice(
+          toDecimal(rep.homePrice, 'american'),
+          toDecimal(rep.awayPrice, 'american')
+        ),
         updatedAt: latestTs || nowMs,
       };
     }
   }
 
   const arbs: ArbOpportunity[] = [];
+  const quarantinedArbs: ArbOpportunity[] = [];
   const middles: MiddleOpportunity[] = [];
   const nearArbs: NearArbOpportunity[] = [];
   const sharpEdges: SharpRetailEdge[] = [];
   const altLadderFlags: string[] = [];
 
-  // Sharp-vs-Retail Edges & Opening Line Movement
-  if (sharpBenchmark && sharpBenchmark.homeNoVigProb != null && sharpBenchmark.awayNoVigProb != null) {
-    for (const q of quotes) {
-      if (q.book === sharpBenchmark.anchorBook && sharpBenchmark.sourceType === 'pinnacle_mirror') {
-        continue;
+  // Sharp-vs-Retail Edges & Opening Line Movement:
+  // 1) Prioritize Pinnacle de-vigged fair probs first (excluding Pinnacle itself)
+  // 2) Otherwise compute multi-book de-vigged median EXCLUDING the target book being evaluated
+  //    (never grade a book against itself, e.g., DraftKings vs DraftKings).
+  for (const q of quotes) {
+    if (!q.moneyline || (q.moneyline.homePrice == null && q.moneyline.awayPrice == null)) {
+      continue;
+    }
+
+    let refHomeProb: number | null = null;
+    let refAwayProb: number | null = null;
+    let refAnchorBook: BookKey | null = null;
+    let refSourceLabel = '';
+
+    if (pinnyMl) {
+      if (q.book === 'pinnacle_mirror') continue;
+      refHomeProb = pinnyMl.probHome;
+      refAwayProb = pinnyMl.probAway;
+      refAnchorBook = 'pinnacle_mirror';
+      refSourceLabel = 'Pinnacle';
+    } else {
+      const peers = validMlEntries.filter((entry) => entry.book !== q.book);
+      if (peers.length === 0) continue; // Never self-reference
+      const medH = median(peers.map((p) => p.probHome));
+      const medA = median(peers.map((p) => p.probAway));
+      if (medH == null || medA == null || medH + medA <= 0) continue;
+      const norm = medH + medA;
+      refHomeProb = Number((medH / norm).toFixed(4));
+      refAwayProb = Number((medA / norm).toFixed(4));
+      refAnchorBook = peers[0].book;
+      refSourceLabel =
+        peers.length === 1
+          ? SHARP_BOOK_LABELS[peers[0].book] || peers[0].book
+          : `Multi-Book Median (${peers.length} books)`;
+    }
+
+    if (refHomeProb == null || refAwayProb == null || !refAnchorBook) continue;
+
+    if (q.moneyline.homePrice != null) {
+      const rawHome = americanToRawImplied(q.moneyline.homePrice);
+      if (rawHome != null) {
+        const edgePts = Number(((rawHome - refHomeProb) * 100).toFixed(2));
+        const openMove =
+          q.openLine?.homeMl != null
+            ? Number((q.moneyline.homePrice - q.openLine.homeMl).toFixed(1))
+            : null;
+        sharpEdges.push({
+          eventId: params.eventId,
+          eventName: params.eventName,
+          domain: params.domain,
+          league: params.league,
+          market: 'moneyline',
+          sideLabel: `${params.homeName} ML`,
+          retailBook: q.book,
+          retailPrice: q.moneyline.homePrice,
+          retailImpliedProb: Number(rawHome.toFixed(4)),
+          sharpAnchorBook: refAnchorBook,
+          sharpSourceLabel: refSourceLabel,
+          sharpNoVigProb: refHomeProb,
+          edgeVsSharpPts: edgePts,
+          vigComponentPts: vigSharePts(q.moneyline.homePrice, q.moneyline.awayPrice),
+          openMovement: openMove,
+          isLive: params.isLive,
+          startLocal: params.startLocal ?? null,
+        });
       }
-      if (q.moneyline?.homePrice != null) {
-        const rawHome = americanToRawImplied(q.moneyline.homePrice);
-        if (rawHome != null) {
-          const edgePts = Number(((rawHome - sharpBenchmark.homeNoVigProb) * 100).toFixed(2));
-          const openMove =
-            q.openLine?.homeMl != null
-              ? Number((q.moneyline.homePrice - q.openLine.homeMl).toFixed(1))
-              : null;
-          sharpEdges.push({
-            eventId: params.eventId,
-            eventName: params.eventName,
-            market: 'moneyline',
-            sideLabel: `${params.homeName} ML`,
-            retailBook: q.book,
-            retailPrice: q.moneyline.homePrice,
-            retailImpliedProb: Number(rawHome.toFixed(4)),
-            sharpAnchorBook: sharpBenchmark.anchorBook,
-            sharpNoVigProb: sharpBenchmark.homeNoVigProb,
-            edgeVsSharpPts: edgePts,
-            vigComponentPts: vigSharePts(q.moneyline.homePrice, q.moneyline.awayPrice),
-            openMovement: openMove,
-          });
-        }
-      }
-      if (q.moneyline?.awayPrice != null) {
-        const rawAway = americanToRawImplied(q.moneyline.awayPrice);
-        if (rawAway != null) {
-          const edgePts = Number(((rawAway - sharpBenchmark.awayNoVigProb) * 100).toFixed(2));
-          const openMove =
-            q.openLine?.awayMl != null
-              ? Number((q.moneyline.awayPrice - q.openLine.awayMl).toFixed(1))
-              : null;
-          sharpEdges.push({
-            eventId: params.eventId,
-            eventName: params.eventName,
-            market: 'moneyline',
-            sideLabel: `${params.awayName} ML`,
-            retailBook: q.book,
-            retailPrice: q.moneyline.awayPrice,
-            retailImpliedProb: Number(rawAway.toFixed(4)),
-            sharpAnchorBook: sharpBenchmark.anchorBook,
-            sharpNoVigProb: sharpBenchmark.awayNoVigProb,
-            edgeVsSharpPts: edgePts,
-            vigComponentPts: vigSharePts(q.moneyline.homePrice, q.moneyline.awayPrice),
-            openMovement: openMove,
-          });
-        }
+    }
+    if (q.moneyline.awayPrice != null) {
+      const rawAway = americanToRawImplied(q.moneyline.awayPrice);
+      if (rawAway != null) {
+        const edgePts = Number(((rawAway - refAwayProb) * 100).toFixed(2));
+        const openMove =
+          q.openLine?.awayMl != null
+            ? Number((q.moneyline.awayPrice - q.openLine.awayMl).toFixed(1))
+            : null;
+        sharpEdges.push({
+          eventId: params.eventId,
+          eventName: params.eventName,
+          domain: params.domain,
+          league: params.league,
+          market: 'moneyline',
+          sideLabel: `${params.awayName} ML`,
+          retailBook: q.book,
+          retailPrice: q.moneyline.awayPrice,
+          retailImpliedProb: Number(rawAway.toFixed(4)),
+          sharpAnchorBook: refAnchorBook,
+          sharpSourceLabel: refSourceLabel,
+          sharpNoVigProb: refAwayProb,
+          edgeVsSharpPts: edgePts,
+          vigComponentPts: vigSharePts(q.moneyline.homePrice, q.moneyline.awayPrice),
+          openMovement: openMove,
+          isLive: params.isLive,
+          startLocal: params.startLocal ?? null,
+        });
       }
     }
   }
@@ -296,6 +424,46 @@ export function analyzeCrossBookEfficiency(params: {
       nowMs - Math.min(pair.updatedA || nowMs, pair.updatedB || nowMs)
     );
 
+    // Quarantine corrupt two-way moneyline pairs (+X / +X or impliedSum < 0.88)
+    if (pair.market === 'moneyline') {
+      const corruptCheck = isCorruptTwoWayMoneyline(pair.priceA, pair.priceB);
+      if (corruptCheck.corrupt) {
+        quarantinedArbs.push({
+          id: `quarantine-${params.eventId}-${pair.market}-${pair.bookA}-${pair.bookB}-${pair.line ?? 'ml'}`,
+          eventId: params.eventId,
+          eventName: params.eventName,
+          domain: params.domain,
+          league: params.league,
+          start: params.start,
+          startLocal: params.startLocal ?? null,
+          status: params.status,
+          isLive: params.isLive,
+          market: pair.market,
+          line: pair.line,
+          sideALabel: pair.sideALabel,
+          bookA: pair.bookA,
+          priceA: pair.priceA,
+          decimalA: decA,
+          sideBLabel: pair.sideBLabel,
+          bookB: pair.bookB,
+          priceB: pair.priceB,
+          decimalB: decB,
+          impliedSum: split.impliedSum,
+          roiPct: split.roiPct,
+          stakeA100: split.stakeA,
+          stakeB100: split.stakeB,
+          expectedProfit100: split.expectedProfit100,
+          palpRisk: true,
+          staleWarning: maxQuoteAgeMs > QUANT_CONSTANTS.STALE_QUOTE_AGE_MS,
+          maxQuoteAgeMs,
+          quarantined: true,
+          quarantineReason: corruptCheck.reason,
+          updatedAt: Math.min(pair.updatedA || nowMs, pair.updatedB || nowMs),
+        });
+        return;
+      }
+    }
+
     if (split.impliedSum < QUANT_CONSTANTS.PURE_ARB_IMPLIED_SUM_MAX) {
       arbs.push({
         id: `arb-${params.eventId}-${pair.market}-${pair.bookA}-${pair.bookB}-${pair.line ?? 'ml'}`,
@@ -304,6 +472,9 @@ export function analyzeCrossBookEfficiency(params: {
         domain: params.domain,
         league: params.league,
         start: params.start,
+        startLocal: params.startLocal ?? null,
+        status: params.status,
+        isLive: params.isLive,
         market: pair.market,
         line: pair.line,
         sideALabel: pair.sideALabel,
@@ -593,6 +764,9 @@ export function analyzeCrossBookEfficiency(params: {
     domain: params.domain,
     league: params.league,
     start: params.start,
+    startLocal: params.startLocal ?? null,
+    status: params.status,
+    isLive: params.isLive,
     books: quotes,
     sharpBenchmark,
     arbs,
@@ -600,6 +774,8 @@ export function analyzeCrossBookEfficiency(params: {
     nearArbs: nearArbs.slice(0, 6),
     sharpEdges: sharpEdges.slice(0, 6),
     altLadderFlags,
+    quarantinedQuotes,
+    quarantinedArbs,
   };
 }
 

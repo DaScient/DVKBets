@@ -34,6 +34,7 @@ import {
   evaluatePropsAndSgp,
 } from './predictionsQuant.ts';
 import { packForSport } from '../src/lib/desk/domainPacks.ts';
+import { formatEventDateInTimeZone } from './teamMatching.ts';
 
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 
@@ -94,7 +95,7 @@ function createGeminiClient(): GoogleGenAI | null {
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'aistudio-build',
+        'User-Agent': 'DVKbets/1.0',
       },
     },
   });
@@ -524,7 +525,7 @@ function buildConceptQaInstruction(sportDomain?: string): string {
 STYLE & BEHAVIOR
 - Be clear, human, insightful, and concise. Lead with intuition, then show clean math or a short example if it helps.
 - Keep answers focused (typically 1–3 short paragraphs or a tight list — never pad with filler or boilerplate).
-- Stay mathematically accurate to institutional betting standards: Shin/Power de-vigging on high-vig or 3-way markets, push-aware EV and break-even probability, quarter-Kelly sizing, key numbers (3/7 in NFL), Asian quarter-line split settlement, and SGP correlation tax.${sportNote}
+- Stay mathematically accurate to institutional betting standards: Shin/Power de-vigging on high-vig or 3-way markets, push-aware EV and break-even probability, quarter-Kelly sizing, key numbers (3/7 in NFL), Asian quarter-line split settlement, and SGP correlation tax. Always express probability differentials and edges in \`%\` or \`pp\` (percentage points) — NEVER \`pt\` or \`pts\` (reserve \`pts\` strictly for scoring lines like spreads/totals).${sportNote}
 - If the user is asking a follow-up about an earlier message in the conversation, stay strictly faithful to numbers already discussed. Never fabricate new live odds, scores, or current prices.
 - Do not append robotic audit headers or unsolicited disclaimers. If relevant, you can briefly offer to pull live lines for a specific game.`;
 }
@@ -541,6 +542,8 @@ function buildTargetedLookupInstruction(userState: string, sportDomain?: string)
 GROUNDING & MATH INVARIANTS
 - Quote ONLY fixtures, live scores, odds, probabilities, edges, latency, injuries, or state rules explicitly present in <market_briefing> or returned by tool calls. Never fabricate prices or do freehand odds/EV/Kelly arithmetic.
 - Maintain strict market & period isolation (never mix moneyline win% with spread/total/puck_line/run_line/F5/1H, and never collapse 3-way 1x2 soccer markets into 2-way moneylines).
+- Dimensional units: ALWAYS use \`%\` or \`pp\` (percentage points) for probability gaps, implied probability deltas, and edges — NEVER \`pt\` or \`pts\` (use \`pts\` strictly for scoring margins/spreads/totals).
+- Dates & LIVE labeling: Always cite the pre-formatted \`startLocal\` date/weekday (formatted in the user's timezone) rather than mixing local weekday with a UTC calendar date. If any game is in-progress (\`isLive: true\` or \`status: "in_progress"\`), explicitly label it **LIVE** in prose.
 - Use tools only if <market_briefing> is missing the specific team, player, game, or rule asked about.
 - User state context is ${userState}. Only bring up state legality if the user asked about it or if their state restricts the exact bet type they're looking at.${sportNote}
 
@@ -584,8 +587,9 @@ TOOL USE DISCIPLINE
 
 HARD GUARDRAILS
 1. Zero Fabrication & Zero Freehand Arithmetic: Quote ONLY fixtures, live game states, player stats, American/decimal odds, probabilities, EV %, Kelly stakes, liquidity figures, and telemetry explicitly present in <market_briefing> or tool outputs. NEVER compute odds conversions, de-vigged probabilities, edges, EV %, or Kelly stakes via freehand mental math.
-2. Strict Market & Period Isolation: Partition every claim by (event, sport, market_type, period, line_value, selection_side). NEVER cite moneyline win% when discussing spread/puck_line/run_line/total, NEVER collapse 3-way 1x2 soccer regulation markets into 2-way moneylines, and NEVER mix full-game metrics with period derivatives (1H/1Q/1P/F5). Use % / pp strictly for probabilities and sport-specific scoring units strictly for line differentials.
+2. Strict Market & Period Isolation: Partition every claim by (event, sport, market_type, period, line_value, selection_side). NEVER cite moneyline win% when discussing spread/puck_line/run_line/total, NEVER collapse 3-way 1x2 soccer regulation markets into 2-way moneylines, and NEVER mix full-game metrics with period derivatives (1H/1Q/1P/F5). ALWAYS use \`%\` or \`pp\` (percentage points) — NEVER \`pt\` or \`pts\` — for probability differentials and edges; reserve sport-specific scoring units (\`pts\`, \`goals\`, \`runs\`) strictly for line/projection differentials.
 3. Domain Standards:
+   - Dates & LIVE Badges: Always cite \`startLocal\` (same-timezone weekday + MM/DD) from <market_briefing>; never pair a local weekday with a UTC calendar date. Whenever citing an in-progress fixture (\`isLive: true\` or \`status: "in_progress"\`), explicitly include a **LIVE** label in prose and tables.
    - Arb / Line Shopping / Middles: Pure arb requires impliedSum < 0.996 on exact matching lines across distinct books with $100 integer stake splits. Mismatched lines MUST be labeled Middles (with gapPoints and holdCostPct), never pure arbs. Flag ROI or edge > 8.5% as palp-risk (likely pricing error / voidable).
    - Live / In-Play: Check oddsLatencyMs (oddsUpdatedAt - lastPlayTs). Warn if feed lags PBP or exceeds 20s.
    - Props & SGPs: Verify official injuryStatus first; flag QUESTIONABLE/DOUBTFUL/OUT or wind > 24 kph as void/usage risk, and explain SGP correlation tax.
@@ -644,7 +648,7 @@ function buildDeterministicBriefingReply(
     if (arbs.length > 0) {
       const top = arbs[0];
       lines.push(
-        `**Top Cross-Book Arb (${top.roiPct.toFixed(2)}% ROI${top.palpRisk ? ' — palp-risk' : ''}):** ${top.eventName} (${top.market}) — ${top.sideALabel} at ${top.bookA} (${top.priceA > 0 ? `+${top.priceA}` : top.priceA}, $${top.stakeA100}) vs ${top.sideBLabel} at ${top.bookB} (${top.priceB > 0 ? `+${top.priceB}` : top.priceB}, $${top.stakeB100}) · impliedSum ${top.impliedSum.toFixed(4)}.`
+        `**Top Cross-Book Arb (${top.roiPct.toFixed(2)}% ROI${top.isLive ? ' · LIVE' : ''}${top.palpRisk ? ' — palp-risk' : ''}):** ${top.eventName}${top.startLocal ? ` (${top.startLocal})` : ''} (${top.market}) — ${top.sideALabel} at ${top.bookA} (${top.priceA > 0 ? `+${top.priceA}` : top.priceA}, $${top.stakeA100}) vs ${top.sideBLabel} at ${top.bookB} (${top.priceB > 0 ? `+${top.priceB}` : top.priceB}, $${top.stakeB100}) · impliedSum ${top.impliedSum.toFixed(4)}.`
       );
     } else {
       lines.push(
@@ -1084,8 +1088,15 @@ export async function runTradingDeskChat(
     ...(shouldAttachCompliance ? { compliance } : {}),
   };
 
+  const userTimeZone = request.clientTimeZone || 'America/New_York';
+  const includeLiveMarkets = intent.domains.includes('live_inplay');
+  const nowLocal = formatEventDateInTimeZone(nowIso, userTimeZone);
+
   const briefingData: Record<string, unknown> = {
     timestampUtc: nowIso,
+    userTimeZone,
+    ...(nowLocal ? { currentLocalDate: nowLocal.fullLabel } : {}),
+    includeLiveMarkets,
     sport: intent.sportDomain,
     userState: intent.userState,
     ...(intent.slateDate ? { slateDate: intent.slateDate } : {}),
@@ -1125,6 +1136,8 @@ export async function runTradingDeskChat(
             ? intent.books
             : ['fanduel', 'draftkings', 'fanatics', 'betmgm', 'caesars', 'espn'],
         includeMiddles: isDeepResearch || intent.asksMiddles,
+        includeLive: includeLiveMarkets,
+        timeZone: userTimeZone,
       }).then((board) => {
         const entityFilter = (intent.team || intent.player || '').toLowerCase();
         const matchesEntity = (name: string) =>
@@ -1189,6 +1202,10 @@ export async function runTradingDeskChat(
               eventName: ev.eventName,
               league: ev.league,
               start: ev.start,
+              startLocal:
+                ev.startLocal ?? formatEventDateInTimeZone(ev.start, userTimeZone)?.fullLabel ?? null,
+              status: ev.status ?? 'scheduled',
+              isLive: Boolean(ev.isLive),
               sharpBenchmark: ev.sharpBenchmark,
               books: ev.books.slice(0, isDeepResearch ? 6 : 4).map((b) => ({
                 book: b.book,
@@ -1537,6 +1554,7 @@ export async function runTradingDeskChat(
                 {
                   defaultDomain: intent.sportDomain,
                   userState: intent.userState,
+                  userTimeZone,
                   deskCards,
                   invocations: toolInvocations,
                 }

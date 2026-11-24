@@ -566,8 +566,24 @@ async function startServer() {
       const minRoiRaw = Number(req.query.minRoi ?? 0);
       const minRoi = Number.isFinite(minRoiRaw) && minRoiRaw >= 0 && minRoiRaw <= 50 ? minRoiRaw : 0;
       const includeMiddles = req.query.includeMiddles !== '0';
+      const includeLive = req.query.includeLive === '1' || req.query.includeLive === 'true';
+      const includeQuarantined =
+        req.query.includeQuarantined === '1' || req.query.includeQuarantined === 'true';
+      const timeZone =
+        typeof req.query.timeZone === 'string' && req.query.timeZone.trim().length > 0
+          ? req.query.timeZone.trim().slice(0, 48)
+          : undefined;
 
-      const board = await buildArbBoard({ domain, slateDate, books, minRoi, includeMiddles });
+      const board = await buildArbBoard({
+        domain,
+        slateDate,
+        books,
+        minRoi,
+        includeMiddles,
+        includeLive,
+        includeQuarantined,
+        timeZone,
+      });
       res.json(board);
     } catch (err) {
       res.status(502).json({
@@ -595,7 +611,12 @@ async function startServer() {
   app.get('/api/value-bets', async (req, res) => {
     try {
       const domain = typeof req.query.domain === 'string' ? req.query.domain.trim().slice(0, 24) : 'all';
-      const data = await fetchProviderValueBets(domain);
+      const includeLive = req.query.includeLive === '1' || req.query.includeLive === 'true';
+      const timeZone =
+        typeof req.query.timeZone === 'string' && req.query.timeZone.trim().length > 0
+          ? req.query.timeZone.trim().slice(0, 48)
+          : undefined;
+      const data = await fetchProviderValueBets(domain, { includeLive, timeZone });
       res.json(data);
     } catch (err) {
       res.status(502).json({

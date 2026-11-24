@@ -232,6 +232,9 @@ export interface ProviderValueBet {
   expectedValueIndex: number;
   palpRisk: boolean;
   sourceProvider: string;
+  isLive?: boolean;
+  status?: 'scheduled' | 'in_progress' | 'final';
+  startLocal?: string | null;
   updatedAt: number;
 }
 
@@ -364,6 +367,11 @@ export interface ArbOpportunity {
   palpRisk: boolean;
   staleWarning: boolean;
   maxQuoteAgeMs: number;
+  isLive?: boolean;
+  status?: 'scheduled' | 'in_progress' | 'final';
+  startLocal?: string | null;
+  quarantined?: boolean;
+  quarantineReason?: string | null;
   updatedAt: number;
 }
 
@@ -413,12 +421,15 @@ export interface NearArbOpportunity {
 export interface SharpRetailEdge {
   eventId: string;
   eventName: string;
+  domain?: string;
+  league?: string;
   market: 'moneyline' | 'spread' | 'total';
   sideLabel: string;
   retailBook: BookKey;
   retailPrice: number;
   retailImpliedProb: number;
   sharpAnchorBook: BookKey;
+  sharpSourceLabel?: string;
   sharpNoVigProb: number;
   /** retailImpliedProb - sharpNoVigProb (negative means retail price is cheaper / +EV vs sharp) */
   edgeVsSharpPts: number;
@@ -429,6 +440,8 @@ export interface SharpRetailEdge {
    */
   vigComponentPts: number | null;
   openMovement: number | null;
+  isLive?: boolean;
+  startLocal?: string | null;
 }
 
 export interface NewsCatalystAttribution {
@@ -447,12 +460,24 @@ export interface NewsCatalystAttribution {
   summary: string;
 }
 
+export interface QuarantinedQuoteRecord {
+  book: BookKey;
+  market: 'moneyline';
+  homePrice: number | null;
+  awayPrice: number | null;
+  impliedSum: number | null;
+  reason: string;
+}
+
 export interface CrossBookEventAnalysis {
   eventId: string;
   eventName: string;
   domain: string;
   league: string;
   start: string;
+  startLocal?: string | null;
+  status?: 'scheduled' | 'in_progress' | 'final';
+  isLive?: boolean;
   books: BookQuote[];
   sharpBenchmark: SharpBenchmark | null;
   arbs: ArbOpportunity[];
@@ -460,6 +485,8 @@ export interface CrossBookEventAnalysis {
   nearArbs: NearArbOpportunity[];
   sharpEdges: SharpRetailEdge[];
   altLadderFlags: string[];
+  quarantinedQuotes?: QuarantinedQuoteRecord[];
+  quarantinedArbs?: ArbOpportunity[];
 }
 
 export interface ArbBoardResponse {
@@ -467,6 +494,8 @@ export interface ArbBoardResponse {
   generatedAt: string;
   domain: string;
   slateDate: string | null;
+  timeZone?: string;
+  includeLive?: boolean;
   requestedBooks: BookKey[];
   booksResponded: BookKey[];
   booksUnavailable: Array<{ book: BookKey; reason: string }>;
@@ -478,6 +507,8 @@ export interface ArbBoardResponse {
   valueBets?: ProviderValueBet[];
   segments?: GameSegmentEntry[];
   eventBoards: CrossBookEventAnalysis[];
+  quarantinedArbs?: ArbOpportunity[];
+  quarantinedQuotesCount?: number;
   telemetry: FeedTelemetry[];
   disclaimer: string;
 }

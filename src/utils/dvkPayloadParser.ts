@@ -449,6 +449,8 @@ function coerceClientPickCards(raw: unknown[]): DvkPickCard[] {
       rawProbPct: toNumOrNull(obj.rawProbPct),
       calibratedProbPct: toNumOrNull(obj.calibratedProbPct),
       impliedProbPct: toNumOrNull(obj.impliedProbPct),
+      breakEvenProbPct: toNumOrNull(obj.breakEvenProbPct),
+      pushProbPct: toNumOrNull(obj.pushProbPct),
       calibratedEdgePts: toNumOrNull(obj.calibratedEdgePts),
       calibratedEvPct: toNumOrNull(obj.calibratedEvPct),
       confidenceScore: toNumOrNull(obj.confidenceScore),
@@ -458,6 +460,9 @@ function coerceClientPickCards(raw: unknown[]): DvkPickCard[] {
         : 0,
       stakeDollars: toNumOrNull(obj.stakeDollars, 2),
       agreementSummary: clampStr(obj.agreementSummary, 90) || undefined,
+      evidenceDrivers: Array.isArray(obj.evidenceDrivers)
+        ? obj.evidenceDrivers.slice(0, 3).map((d) => clampStr(d, 180)).filter(Boolean)
+        : undefined,
       risks: Array.isArray(obj.risks)
         ? obj.risks.slice(0, 3).map((r) => clampStr(r, 180)).filter(Boolean)
         : [],

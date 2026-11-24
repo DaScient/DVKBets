@@ -32,8 +32,24 @@ import {
   attributeNewsCatalysts,
   checkJurisdictionCompliance,
   evaluatePlayerProps,
+  isCorruptTwoWayMoneyline,
   listAllJurisdictionRules,
 } from './predictionsQuant.ts';
+import { probToAmericanOdds } from '../src/lib/spec/oddsMath.ts';
+import {
+  formatEventDateInTimeZone,
+  isLiveInProgressEvent,
+  isMainFullGameMoneylineMarket,
+  isMainFullGameSpreadMarket,
+  isMainFullGameTotalMarket,
+  isPregameEvent,
+  matchTwoWayOutcomes,
+  matchesSlateDateInTimeZone,
+  normalizeEventLifecycleStatus,
+  resolveDisplayLeague,
+  teamsMatchStrict,
+  tokenizeTeamName,
+} from './teamMatching.ts';
 import {
   crossReferenceInjuryStatus,
   fetchGetOddsBundle,
@@ -447,60 +463,20 @@ export function getFeedTelemetrySnapshot(): FeedTelemetry[] {
 // ENTITY NORMALIZATION & MATCHING HELPERS
 // ============================================================================
 
-const TEAM_STOP_WORDS = new Set([
-  'the',
-  'fc',
-  'sc',
-  'cf',
-  'ac',
-  'at',
-  'vs',
-  'v',
-  'city',
-  'united',
-  'state',
-  'university',
-]);
-
 function normalizeTeamTokens(name: string): string[] {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 3 && !TEAM_STOP_WORDS.has(w));
+  return tokenizeTeamName(name);
 }
 
 function teamNamesMatch(a: string, b: string): boolean {
-  const la = a.toLowerCase().trim();
-  const lb = b.toLowerCase().trim();
-  if (!la || !lb) return false;
-  if (la === lb || la.includes(lb) || lb.includes(la)) return true;
-  const ta = normalizeTeamTokens(la);
-  const tb = new Set(normalizeTeamTokens(lb));
-  if (ta.length === 0 || tb.size === 0) return false;
-  // Last token (mascot like "Chiefs", "Bills", "Lakers") is strong match
-  const mascotA = ta[ta.length - 1];
-  if (mascotA && mascotA.length >= 4 && tb.has(mascotA)) return true;
-  const overlap = ta.filter((t) => tb.has(t)).length;
-  return overlap >= 1 && overlap / Math.min(ta.length, tb.size) >= 0.5;
+  return teamsMatchStrict(a, b);
 }
 
-function matchesSlateDate(isoStart: string | null | undefined, slateDate: string | null | undefined): boolean {
-  if (!slateDate) return true;
-  if (!isoStart) return false;
-  const cleaned = slateDate.trim();
-  // Support "11-22", "2026-11-22", "11/22"
-  const mdMatch = cleaned.match(/(\d{1,2})[-/](\d{1,2})$/);
-  if (!mdMatch) return true;
-  const targetM = String(Number(mdMatch[1])).padStart(2, '0');
-  const targetD = String(Number(mdMatch[2])).padStart(2, '0');
-  const mmdd = `${targetM}-${targetD}`;
-  // Check both UTC date and US Eastern (-5h) date so night games on 11-22 aren't missed
-  const ts = Date.parse(isoStart);
-  if (!Number.isFinite(ts)) return isoStart.includes(mmdd);
-  const utcDate = new Date(ts).toISOString().slice(5, 10);
-  const estDate = new Date(ts - 5 * 3600_000).toISOString().slice(5, 10);
-  return utcDate === mmdd || estDate === mmdd;
+function matchesSlateDate(
+  isoStart: string | null | undefined,
+  slateDate: string | null | undefined,
+  timeZone = 'America/New_York'
+): boolean {
+  return matchesSlateDateInTimeZone(isoStart, slateDate, timeZone);
 }
 
 function parseAmericanNumber(raw: unknown): number | null {
@@ -769,6 +745,8 @@ async function fetchDraftKingsPublicQuotes(domain: string): Promise<ExternalBook
     const awayP = participants.find((p) => String(p.venueRole || '').toLowerCase() === 'away') || participants[0];
     const homeName = String(homeP?.name || '');
     const awayName = String(awayP?.name || '');
+    const homeId = homeP?.id != null ? String(homeP.id) : null;
+    const awayId = awayP?.id != null ? String(awayP.id) : null;
     if (!homeName || !awayName) continue;
 
     const evMarkets = markets.filter((m) => String(m.eventId || '') === eid);
@@ -779,31 +757,43 @@ async function fetchDraftKingsPublicQuotes(domain: string): Promise<ExternalBook
     };
 
     for (const m of evMarkets) {
-      const mName = String(m.name || '').toLowerCase();
+      const mName = String(m.name || '').trim().toLowerCase();
       const sels = selectionsByMarket.get(String(m.id || '')) || [];
       if (sels.length < 2) continue;
 
       const getOdds = (sel: Record<string, unknown>) =>
         parseAmericanNumber((sel.displayOdds as Record<string, unknown>)?.american ?? sel.oddsAmerican);
 
-      if (mName === 'moneyline' || mName.includes('moneyline')) {
-        const hSel = sels.find((s) => teamNamesMatch(String(s.label || ''), homeName));
-        const aSel = sels.find((s) => teamNamesMatch(String(s.label || ''), awayName));
-        if (hSel && aSel) {
-          quote.moneyline = { homePrice: getOdds(hSel), awayPrice: getOdds(aSel) };
+      if (isMainFullGameMoneylineMarket(mName) && !quote.moneyline) {
+        const matched = matchTwoWayOutcomes(sels, homeName, awayName, {
+          getLabel: (s) => String(s.label || ''),
+          getCanonicalId: (s) => (s.participantId != null ? String(s.participantId) : null),
+          canonicalHomeId: homeId,
+          canonicalAwayId: awayId,
+        });
+        if (matched) {
+          quote.moneyline = { homePrice: getOdds(matched.home), awayPrice: getOdds(matched.away) };
         }
-      } else if (mName.includes('point spread') || mName === 'spread' || mName.includes('puck line') || mName.includes('run line')) {
-        const hSel = sels.find((s) => teamNamesMatch(String(s.label || ''), homeName));
-        const aSel = sels.find((s) => teamNamesMatch(String(s.label || ''), awayName));
-        if (hSel && aSel && typeof hSel.points === 'number' && typeof aSel.points === 'number') {
+      } else if (isMainFullGameSpreadMarket(mName) && !quote.spread) {
+        const matched = matchTwoWayOutcomes(sels, homeName, awayName, {
+          getLabel: (s) => String(s.label || ''),
+          getCanonicalId: (s) => (s.participantId != null ? String(s.participantId) : null),
+          canonicalHomeId: homeId,
+          canonicalAwayId: awayId,
+        });
+        if (
+          matched &&
+          typeof matched.home.points === 'number' &&
+          typeof matched.away.points === 'number'
+        ) {
           quote.spread = {
-            homePoint: hSel.points,
-            awayPoint: aSel.points,
-            homePrice: getOdds(hSel),
-            awayPrice: getOdds(aSel),
+            homePoint: matched.home.points,
+            awayPoint: matched.away.points,
+            homePrice: getOdds(matched.home),
+            awayPrice: getOdds(matched.away),
           };
         }
-      } else if (mName === 'total' || mName.includes('total points') || mName.includes('game total')) {
+      } else if (isMainFullGameTotalMarket(mName) && !quote.total) {
         const oSel = sels.find((s) => String(s.label || '').toLowerCase().startsWith('over'));
         const uSel = sels.find((s) => String(s.label || '').toLowerCase().startsWith('under'));
         if (oSel && uSel && typeof oSel.points === 'number') {
@@ -893,25 +883,31 @@ async function fetchTheOddsApiQuotes(domain: string): Promise<ExternalBookBoardR
         const mkKey = String(mk.key || '');
         const outcomes = Array.isArray(mk.outcomes) ? (mk.outcomes as Array<Record<string, unknown>>) : [];
         if (mkKey === 'h2h') {
-          const h = outcomes.find((o) => String(o.name) === homeName);
-          const a = outcomes.find((o) => String(o.name) === awayName);
-          const d = outcomes.find((o) => String(o.name).toLowerCase() === 'draw');
-          if (h && a) {
+          const matched = matchTwoWayOutcomes(outcomes, homeName, awayName, {
+            getLabel: (o) => String(o.name || ''),
+          });
+          const d = outcomes.find((o) => String(o.name || '').toLowerCase() === 'draw');
+          if (matched) {
             quote.moneyline = {
-              homePrice: parseAmericanNumber(h.price),
-              awayPrice: parseAmericanNumber(a.price),
+              homePrice: parseAmericanNumber(matched.home.price),
+              awayPrice: parseAmericanNumber(matched.away.price),
               ...(d ? { drawPrice: parseAmericanNumber(d.price) } : {}),
             };
           }
         } else if (mkKey === 'spreads') {
-          const h = outcomes.find((o) => String(o.name) === homeName);
-          const a = outcomes.find((o) => String(o.name) === awayName);
-          if (h && a && typeof h.point === 'number' && typeof a.point === 'number') {
+          const matched = matchTwoWayOutcomes(outcomes, homeName, awayName, {
+            getLabel: (o) => String(o.name || ''),
+          });
+          if (
+            matched &&
+            typeof matched.home.point === 'number' &&
+            typeof matched.away.point === 'number'
+          ) {
             quote.spread = {
-              homePoint: h.point,
-              awayPoint: a.point,
-              homePrice: parseAmericanNumber(h.price),
-              awayPrice: parseAmericanNumber(a.price),
+              homePoint: matched.home.point,
+              awayPoint: matched.away.point,
+              homePrice: parseAmericanNumber(matched.home.price),
+              awayPrice: parseAmericanNumber(matched.away.price),
             };
           }
         } else if (mkKey === 'totals') {
@@ -994,17 +990,25 @@ export async function buildArbBoard(options: {
   books?: BookKey[];
   minRoi?: number;
   includeMiddles?: boolean;
+  includeLive?: boolean;
+  includeQuarantined?: boolean;
+  timeZone?: string;
+  nowMs?: number;
 }): Promise<ArbBoardResponse> {
   registerOptionalKeyTelemetry();
   const domain = (options.domain || 'all').toLowerCase();
   const slateDate = options.slateDate || null;
+  const includeLive = options.includeLive === true;
+  const includeQuarantined = options.includeQuarantined === true;
+  const timeZone = options.timeZone || 'America/New_York';
+  const nowMs = options.nowMs ?? Date.now();
   const requestedBooks: BookKey[] =
     options.books && options.books.length > 0
       ? options.books
       : ['fanduel', 'draftkings', 'fanatics', 'espn'];
   const minRoi = options.minRoi ?? 0;
 
-  const cacheKey = `arbBoard:${domain}:${slateDate || 'all'}:${requestedBooks.join(',')}:${minRoi}`;
+  const cacheKey = `arbBoard:${domain}:${slateDate || 'all'}:${requestedBooks.join(',')}:${minRoi}:${includeLive ? 'live' : 'pre'}:${includeQuarantined ? 'q' : 'clean'}:${timeZone}`;
   const cached = getCached<ArbBoardResponse>(cacheKey);
   if (cached.hit && cached.value) return cached.value;
 
@@ -1053,6 +1057,7 @@ export async function buildArbBoard(options: {
     domain: string;
     league: string;
     start: string;
+    status: 'scheduled' | 'in_progress' | 'final';
     homeName: string;
     awayName: string;
     quotesByBook: Map<BookKey, BookQuote>;
@@ -1060,24 +1065,43 @@ export async function buildArbBoard(options: {
 
   const unified: UnifiedMatchup[] = [];
 
+  const statusPriority = (s: 'scheduled' | 'in_progress' | 'final') =>
+    s === 'final' ? 3 : s === 'in_progress' ? 2 : 1;
+
   const findOrAddMatchup = (m: {
     eventId: string;
     eventName: string;
     domain: string;
     league: string;
     start: string;
+    status?: string | null;
     homeName: string;
     awayName: string;
   }): UnifiedMatchup => {
+    const normalizedStatus = normalizeEventLifecycleStatus(m.status, m.start, null, nowMs);
     const existing = unified.find(
       (u) =>
         u.domain === m.domain &&
         teamNamesMatch(u.homeName, m.homeName) &&
         teamNamesMatch(u.awayName, m.awayName)
     );
-    if (existing) return existing;
+    if (existing) {
+      // Authoritative live/final status from ESPN or worker overrides generic scheduled
+      if (statusPriority(normalizedStatus) > statusPriority(existing.status)) {
+        existing.status = normalizedStatus;
+      }
+      if (!existing.start && m.start) existing.start = m.start;
+      return existing;
+    }
     const created: UnifiedMatchup = {
-      ...m,
+      eventId: m.eventId,
+      eventName: m.eventName,
+      domain: m.domain,
+      league: resolveDisplayLeague(m.domain, m.league),
+      start: m.start,
+      status: normalizedStatus,
+      homeName: m.homeName,
+      awayName: m.awayName,
       quotesByBook: new Map(),
     };
     unified.push(created);
@@ -1087,13 +1111,14 @@ export async function buildArbBoard(options: {
   for (const item of workerItems) {
     if (!item.home?.name || !item.away?.name) continue;
     if (item.domain === 'markets' || item.domain === 'world') continue;
-    if (!matchesSlateDate(item.start, slateDate)) continue;
+    if (!matchesSlateDate(item.start, slateDate, timeZone)) continue;
     const slot = findOrAddMatchup({
       eventId: item.id,
       eventName: item.name,
       domain: item.domain,
       league: item.leagueName || item.domainLabel,
       start: item.start,
+      status: item.status?.state || null,
       homeName: item.home.name,
       awayName: item.away.name,
     });
@@ -1102,13 +1127,14 @@ export async function buildArbBoard(options: {
   }
 
   for (const g of espnGames) {
-    if (!matchesSlateDate(g.date, slateDate)) continue;
+    if (!matchesSlateDate(g.date, slateDate, timeZone)) continue;
     const slot = findOrAddMatchup({
       eventId: g.id,
       eventName: g.name,
       domain: g.domain,
       league: g.league,
       start: g.date,
+      status: g.state,
       homeName: g.homeName,
       awayName: g.awayName,
     });
@@ -1119,7 +1145,7 @@ export async function buildArbBoard(options: {
 
   // Merge DraftKings Public + The Odds API v4
   for (const ext of [...dkRows, ...oddsApiRows]) {
-    if (!matchesSlateDate(ext.start, slateDate)) continue;
+    if (!matchesSlateDate(ext.start, slateDate, timeZone)) continue;
     const matched = unified.find(
       (u) => teamNamesMatch(u.homeName, ext.homeName) && teamNamesMatch(u.awayName, ext.awayName)
     );
@@ -1130,7 +1156,7 @@ export async function buildArbBoard(options: {
     }
   }
 
-  // Merge SportsGameOdds v2, Odds-API.io v3, GetOdds API v1, and PropLine API v1 events (can also create matchups if missing)
+  // Merge SportsGameOdds v2, Odds-API.io v3, GetOdds API v1, and PropLine API v1 events
   const premiumEvents = [
     ...sgoBundle.events,
     ...oioBundle.events,
@@ -1138,13 +1164,13 @@ export async function buildArbBoard(options: {
     ...propLineBundle.events,
   ];
   for (const pev of premiumEvents) {
-    if (pev.start && !matchesSlateDate(pev.start, slateDate)) continue;
+    if (pev.start && !matchesSlateDate(pev.start, slateDate, timeZone)) continue;
     const slot = findOrAddMatchup({
       eventId: pev.eventId,
       eventName: pev.eventName,
       domain: pev.domain,
       league: pev.league,
-      start: pev.start || new Date().toISOString(),
+      start: pev.start || '',
       homeName: pev.homeTeam,
       awayName: pev.awayTeam,
     });
@@ -1153,7 +1179,6 @@ export async function buildArbBoard(options: {
       if (!prev) {
         slot.quotesByBook.set(q.book, q);
       } else {
-        // Enrich missing markets/segments/altLines while preferring fresher quote
         const merged: BookQuote = {
           ...prev,
           ...(q.updatedAt >= prev.updatedAt ? q : {}),
@@ -1170,10 +1195,28 @@ export async function buildArbBoard(options: {
     }
   }
 
+  // Track excluded non-pregame event names so provider direct arbs / value bets don't bypass the pre-game gate
+  const excludedEventNames = new Set<string>();
+
   const booksRespondedSet = new Set<BookKey>();
   const eventBoards: CrossBookEventAnalysis[] = [];
 
   for (const u of unified) {
+    // Default pre-game gate: exclude live/in-progress and finished fixtures unless includeLive is true
+    if (!includeLive) {
+      if (!isPregameEvent({ status: u.status, start: u.start, nowMs })) {
+        excludedEventNames.add(u.eventName.toLowerCase());
+        continue;
+      }
+    } else if (u.status === 'final') {
+      excludedEventNames.add(u.eventName.toLowerCase());
+      continue;
+    }
+
+    const isLive = isLiveInProgressEvent({ status: u.status, start: u.start, nowMs });
+    const startLocal = formatEventDateInTimeZone(u.start, timeZone)?.fullLabel ?? null;
+    const cleanLeague = resolveDisplayLeague(u.domain, u.league);
+
     const quotes = Array.from(u.quotesByBook.values());
     for (const q of quotes) booksRespondedSet.add(q.book);
 
@@ -1201,11 +1244,15 @@ export async function buildArbBoard(options: {
       eventId: u.eventId,
       eventName: u.eventName,
       domain: u.domain,
-      league: u.league,
+      league: cleanLeague,
       start: u.start,
+      startLocal,
+      status: u.status,
+      isLive,
       homeName: u.homeName,
       awayName: u.awayName,
       quotes: quotesForAnalysis.length > 0 ? quotesForAnalysis : quotes,
+      nowMs,
     });
     // Preserve full book quotes (including segments) in eventBoards
     analysis.books = quotes;
@@ -1251,12 +1298,35 @@ export async function buildArbBoard(options: {
     }
   }
 
-  // Merge computed arbs + Odds-API.io direct verified arbs (deduped)
+  // Merge computed arbs + Odds-API.io direct verified arbs (deduped, pre-game gated, corrupt quarantined)
   const arbMap = new Map<string, ArbOpportunity>();
+  const quarantinedArbs: ArbOpportunity[] = eventBoards.flatMap((b) => b.quarantinedArbs || []);
+  const quarantinedQuotesCount = eventBoards.reduce(
+    (sum, b) => sum + (b.quarantinedQuotes?.length || 0),
+    0
+  );
+
   for (const a of [...eventBoards.flatMap((b) => b.arbs), ...oioBundle.directArbs]) {
+    if (!includeLive) {
+      if (excludedEventNames.has(a.eventName.toLowerCase())) continue;
+      if (a.start && !isPregameEvent({ status: a.status, start: a.start, nowMs })) continue;
+    }
+    if (a.market === 'moneyline') {
+      const corrupt = isCorruptTwoWayMoneyline(a.priceA, a.priceB);
+      if (corrupt.corrupt) {
+        quarantinedArbs.push({ ...a, quarantined: true, quarantineReason: corrupt.reason });
+        continue;
+      }
+    }
     if (a.roiPct < minRoi) continue;
     const dedupeKey = `${a.eventName.toLowerCase()}:${a.market}:${a.line ?? 'ml'}:${a.bookA}:${a.bookB}`;
-    if (!arbMap.has(dedupeKey)) arbMap.set(dedupeKey, a);
+    if (!arbMap.has(dedupeKey)) {
+      arbMap.set(dedupeKey, {
+        ...a,
+        league: resolveDisplayLeague(a.domain, a.league),
+        startLocal: a.startLocal ?? formatEventDateInTimeZone(a.start, timeZone)?.fullLabel ?? null,
+      });
+    }
   }
   const arbs = Array.from(arbMap.values()).sort((a, b) => b.roiPct - a.roiPct);
 
@@ -1273,33 +1343,56 @@ export async function buildArbBoard(options: {
     .sort((a, b) => a.edgeVsSharpPts - b.edgeVsSharpPts)
     .slice(0, 15);
 
+  const eventMetaById = new Map(eventBoards.map((ev) => [ev.eventId, ev]));
+
   // Merge Odds-API.io /v3/value-bets with sharp-vs-retail +EV candidates
-  const valueBets: ProviderValueBet[] = [...oioBundle.valueBets];
+  const valueBets: ProviderValueBet[] = oioBundle.valueBets
+    .filter((v) => includeLive || !excludedEventNames.has(v.eventName.toLowerCase()))
+    .map((v) => ({
+      ...v,
+      league: resolveDisplayLeague(v.domain, v.league),
+      fairOdds: v.fairOdds ?? probToAmericanOdds(v.fairProb),
+    }));
+
   for (const se of sharpEdges) {
+    // Guard: never emit a self-referenced sharp value bet
+    if (se.retailBook === se.sharpAnchorBook) continue;
     const edgePct = Number((-se.edgeVsSharpPts).toFixed(2));
     if (edgePct < 1.2) continue;
     const exists = valueBets.some(
       (v) => v.eventName.toLowerCase() === se.eventName.toLowerCase() && v.book === se.retailBook
     );
     if (!exists) {
+      const parentEvent = eventMetaById.get(se.eventId);
+      const resolvedDomain = se.domain || parentEvent?.domain || (domain === 'all' ? 'sports' : domain);
+      const resolvedLeague = resolveDisplayLeague(
+        resolvedDomain,
+        se.league || parentEvent?.league || null
+      );
+      const fairOdds = probToAmericanOdds(se.sharpNoVigProb);
+      const sourceLabel = se.sharpSourceLabel || se.sharpAnchorBook;
+
       valueBets.push({
         id: `sharp-ev:${se.eventId}:${se.retailBook}:${se.market}:${se.sideLabel}`,
         eventId: se.eventId,
         eventName: se.eventName,
-        domain: domain === 'all' ? 'sports' : domain,
-        league: domain.toUpperCase(),
+        domain: resolvedDomain,
+        league: resolvedLeague,
         market: se.market,
         selection: se.sideLabel,
         book: se.retailBook,
         bookLabel: se.retailBook.toUpperCase(),
         bookOdds: se.retailPrice,
-        fairOdds: null,
+        fairOdds,
         bookImpliedProb: se.retailImpliedProb,
         fairProb: se.sharpNoVigProb,
         edgePct,
         expectedValueIndex: Number((100 + edgePct).toFixed(2)),
         palpRisk: edgePct > 8.5,
-        sourceProvider: `Sharp Consensus (${se.sharpAnchorBook})`,
+        sourceProvider: `Sharp Consensus (${sourceLabel})`,
+        isLive: se.isLive ?? parentEvent?.isLive,
+        status: parentEvent?.status,
+        startLocal: se.startLocal ?? parentEvent?.startLocal ?? null,
         updatedAt: Date.now(),
       });
     }
@@ -1311,6 +1404,8 @@ export async function buildArbBoard(options: {
     generatedAt: new Date().toISOString(),
     domain,
     slateDate,
+    timeZone,
+    includeLive,
     requestedBooks,
     booksResponded,
     booksUnavailable,
@@ -1322,6 +1417,8 @@ export async function buildArbBoard(options: {
     valueBets: valueBets.slice(0, 20),
     segments: sgoBundle.segments.slice(0, 40),
     eventBoards: eventBoards.slice(0, 40),
+    ...(includeQuarantined ? { quarantinedArbs: quarantinedArbs.slice(0, 20) } : {}),
+    quarantinedQuotesCount: quarantinedQuotesCount + quarantinedArbs.length,
     telemetry: getFeedTelemetrySnapshot(),
     disclaimer: DESK_DISCLAIMER,
   };
@@ -2445,8 +2542,15 @@ export async function fetchGameSegmentsBoard(domain = 'all'): Promise<SegmentsBo
 /**
  * 5c. Value Bets & Sharp-vs-Retail +EV Board (`GET /api/value-bets`)
  */
-export async function fetchProviderValueBets(domain = 'all'): Promise<ValueBetsResponse> {
-  const arb = await buildArbBoard({ domain });
+export async function fetchProviderValueBets(
+  domain = 'all',
+  options?: { includeLive?: boolean; timeZone?: string }
+): Promise<ValueBetsResponse> {
+  const arb = await buildArbBoard({
+    domain,
+    includeLive: options?.includeLive ?? false,
+    timeZone: options?.timeZone,
+  });
   return {
     ok: true,
     generatedAt: arb.generatedAt,

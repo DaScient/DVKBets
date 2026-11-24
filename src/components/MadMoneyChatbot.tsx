@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowUp,
+  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   ExternalLink,
@@ -13,8 +14,10 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { fetchAuditedSlate } from '../services/dvkApi';
 import { DESK_DOMAIN_LABELS, type DeskStructuredCards } from '../types/chatbot';
 import type {
+  AuditedEventRow,
   DvkChatMessage,
   DvkChatMode,
   DvkConversation,
@@ -22,6 +25,7 @@ import type {
 } from '../types/dvk';
 import type { EngineStatusResponse } from '../types/insights';
 import { BOOK_LABELS } from '../types/sports';
+import { probToAmericanOdds } from '../lib/spec/oddsMath';
 import { normalizeAssistantMessage } from '../utils/dvkPayloadParser';
 import { DvkPickCards } from './dvk/DvkPickCards';
 import { MarkdownProse } from './dvk/MarkdownProse';
@@ -49,61 +53,54 @@ const US_STATE_OPTIONS = [
   { code: 'TX', label: 'TX — Texas' },
 ];
 
-const EIGHT_DOMAIN_PROMPTS: Array<{
+const DESK_STARTER_PROMPTS: Array<{
   domainLabel: string;
   label: string;
+  subtitle: string;
   prompt: string;
   sportDomain?: string;
 }> = [
   {
-    domainLabel: '1. Cross-Book Arb & Middles',
-    label: 'NFL arbs: FanDuel vs DraftKings vs Fanatics',
+    domainLabel: 'Calibrated +EV Edges',
+    label: "Today's highest-conviction value plays",
+    subtitle: 'Ranked by push-adjusted EV, de-vigged edge, and quarter-Kelly stake.',
     prompt:
-      'Find any pure arbitrage lines, cross-book middles, or tightest near-arbs for the 11-22 NFL slate across FanDuel, DraftKings, and Fanatics with $100 stake splits.',
-    sportDomain: 'nfl',
+      "Rank today's highest-EV qualifying plays across all active sports, showing calibrated win probability vs push-adjusted break-even, non-market signal evidence, and quarter-Kelly stake sizing.",
   },
   {
-    domainLabel: '2. Live In-Play & Latency',
-    label: 'Live red-zone latency & pace totals',
+    domainLabel: 'Cross-Book Arbs & Middles',
+    label: 'Line shopping across major US books',
+    subtitle: 'Pure exact-line arbs (<0.996), spread/total middles, and tightest near-arbs.',
     prompt:
-      'Check live in-play games right now, verify oddsLatencyMs against ESPN play-by-play for stale lines, and flag any pace-adjusted total divergence > 3.5 pts.',
+      "Scan today's slate for pure arbitrage lines, cross-book spread/total middles, and the tightest near-arbs across FanDuel, DraftKings, BetMGM, Caesars, and Fanatics with $100 stake splits.",
   },
   {
-    domainLabel: '3. Player Props & SGPs',
-    label: 'Player props, injury check & SGP tax',
+    domainLabel: 'Player Props & SGPs',
+    label: 'Injury-screened props & correlation tax',
+    subtitle: 'Checks official availability, weather risk, and same-game parlay pricing.',
     prompt:
-      'Evaluate available NFL player props, check injury status and weather void risks, and analyze QB passing yards + WR1 receiving yards SGP correlation tax.',
-    sportDomain: 'nfl',
+      "Evaluate today's active player props with injury status and weather void checks, and break down SGP correlation tax on paired offensive volume legs.",
   },
   {
-    domainLabel: '4. Team & Game Segments',
-    label: '1Q / 1H / F5 / First Score & OT lines',
+    domainLabel: 'Live In-Play & Pace',
+    label: 'Real-time score state & total divergence',
+    subtitle: 'Flags stale live odds lagging play-by-play and pace-adjusted total gaps.',
     prompt:
-      'Audit available 1Q, 1H, First 5 Innings, First Score, and Overtime segment lines on today’s slate and compare implied probabilities.',
+      'Audit active live in-play games right now, verify odds freshness against ESPN play-by-play, and flag any pace-adjusted total divergence > 3.5 pts.',
   },
   {
-    domainLabel: '5. News & Injury Attribution',
-    label: 'Breaking injury & line-move attribution',
+    domainLabel: 'Breaking Catalysts',
+    label: 'Official injury & line-move attribution',
+    subtitle: 'Separates confirmed league reports from unconfirmed media rumors.',
     prompt:
-      'Review breaking injury reports and news headlines, distinguish confirmed official/ESPN reports from unconfirmed social rumors, and report line-move reaction lag.',
+      'Review breaking injury reports and news headlines, distinguish confirmed official/ESPN reports from unconfirmed media rumors, and explain which live lines reacted.',
   },
   {
-    domainLabel: '6. Futures & Prediction Markets',
+    domainLabel: 'Futures & Exchanges',
     label: 'Sportsbooks vs Polymarket & Kalshi',
+    subtitle: 'Surfaces >= 4.0 pp probability divergences with liquidity and fee context.',
     prompt:
-      'Compare Championship and Super Bowl futures across sportsbooks vs Polymarket and Kalshi, highlighting divergences >= 4.0 pp, liquidity depth, and fee/settlement differences.',
-  },
-  {
-    domainLabel: '7. Stream Telemetry & Quality',
-    label: 'Upstream book circuits & latency audit',
-    prompt:
-      'Audit all upstream sportsbook feeds, circuit breaker states, stream latency telemetry, and which books are responding versus unavailable right now.',
-  },
-  {
-    domainLabel: '8. State Compliance',
-    label: 'Jurisdiction & college prop legality',
-    prompt:
-      'Check sportsbook legality, college player prop rules, live micro-bets, and prediction-market availability in my selected state.',
+      'Compare championship futures across sportsbooks vs Polymarket and Kalshi, highlighting divergences >= 4.0 pp, order-book liquidity, and fee/settlement differences.',
   },
 ];
 
@@ -168,7 +165,7 @@ function providerSummaryLabel(msg: DvkChatMessage): string {
   if (g && d) return 'Dual Agent (Gemini + DeepSeek)';
   if (d) return `DeepSeek (${msg.providers?.deepseek?.model || 'quant'})`;
   if (g) return `Gemini (${msg.providers?.gemini?.model || '8-Domain Desk'})`;
-  if (msg.mode === 'worker') return 'Worker Desk';
+  if (msg.mode === 'worker') return 'Quant Desk';
   if (msg.mode === 'dual') return 'Dual Agent';
   if (msg.mode === 'deepseek') return 'DeepSeek';
   return 'Gemini';
@@ -312,8 +309,14 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                           {a.eventName}
                         </div>
                         <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                          {a.isLive ? (
+                            <span className="font-mono font-semibold text-rose-700 dark:text-rose-400">
+                              LIVE ·{' '}
+                            </span>
+                          ) : null}
                           {a.league} · {a.market}
                           {a.line != null ? ` (${a.line})` : ''}
+                          {a.startLocal ? ` · ${a.startLocal}` : ''}
                           {a.palpRisk ? (
                             <span className="text-rose-700 dark:text-rose-400 font-semibold">
                               {' '}
@@ -340,13 +343,13 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                           {BOOK_LABELS[a.bookB] || a.bookB}
                         </div>
                       </td>
-                      <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                      <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap tabular-nums">
                         {a.impliedSum.toFixed(4)}
                       </td>
-                      <td className="py-2 px-2.5 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                      <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
                         +{a.roiPct.toFixed(2)}%
                       </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-stone-900 dark:text-zinc-100">
+                      <td className="py-2 px-3 text-right font-mono whitespace-nowrap tabular-nums text-stone-900 dark:text-zinc-100">
                         ${a.stakeA100} / ${a.stakeB100}
                       </td>
                     </tr>
@@ -432,38 +435,58 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
-              {cards.valueBets!.slice(0, 6).map((vb) => (
-                <tr key={vb.id}>
-                  <td className="py-2 px-3">
-                    <div className="font-medium text-stone-900 dark:text-zinc-100">
-                      {vb.eventName}
-                    </div>
-                    <div className="text-[11px] text-stone-500 dark:text-zinc-400">
-                      {vb.league} · {vb.market}
-                      {vb.palpRisk ? (
-                        <span className="text-rose-700 dark:text-rose-400 font-semibold">
-                          {' '}
-                          · PALP-RISK (&gt;8.5%)
-                        </span>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td className="py-2 px-2.5">
-                    <div className="font-medium text-stone-800 dark:text-zinc-200">
-                      {vb.selection}
-                    </div>
-                    <div className="text-[11px] text-stone-500 dark:text-zinc-400">
-                      {vb.bookLabel || BOOK_LABELS[vb.book] || vb.book} · {vb.sourceProvider}
-                    </div>
-                  </td>
-                  <td className="py-2 px-2.5 text-right font-mono tabular-nums">
-                    {fmtOdds(vb.bookOdds)} / {fmtOdds(vb.fairOdds)}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
-                    +{vb.edgePct.toFixed(1)}%
-                  </td>
-                </tr>
-              ))}
+              {cards.valueBets!.slice(0, 6).map((vb) => {
+                const resolvedFairOdds =
+                  vb.fairOdds != null
+                    ? vb.fairOdds
+                    : vb.fairProb != null
+                      ? probToAmericanOdds(vb.fairProb)
+                      : null;
+                const displayLeague =
+                  vb.league && vb.league.toUpperCase() !== 'ALL'
+                    ? vb.league
+                    : vb.domain && vb.domain.toUpperCase() !== 'ALL'
+                      ? vb.domain.toUpperCase()
+                      : 'Sports';
+                return (
+                  <tr key={vb.id}>
+                    <td className="py-2 px-3">
+                      <div className="font-medium text-stone-900 dark:text-zinc-100">
+                        {vb.isLive ? (
+                          <span className="font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+                            LIVE ·{' '}
+                          </span>
+                        ) : null}
+                        {vb.eventName}
+                      </div>
+                      <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                        {displayLeague} · {vb.market}
+                        {vb.startLocal ? ` · ${vb.startLocal}` : ''}
+                        {vb.palpRisk ? (
+                          <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                            {' '}
+                            · PALP-RISK (&gt;8.5%)
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5">
+                      <div className="font-medium text-stone-800 dark:text-zinc-200">
+                        {vb.selection}
+                      </div>
+                      <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                        {vb.bookLabel || BOOK_LABELS[vb.book] || vb.book} · {vb.sourceProvider}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-right font-mono whitespace-nowrap tabular-nums">
+                      {fmtOdds(vb.bookOdds)} / {fmtOdds(resolvedFairOdds)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono whitespace-nowrap tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                      +{vb.edgePct.toFixed(1)}%
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -537,7 +560,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
                 <span>
-                  oddsLatencyMs:{' '}
+                  Odds lag:{' '}
                   <strong
                     className={
                       g.staleLiveLine
@@ -1040,12 +1063,47 @@ export function MadMoneyChatbot({
 }: MadMoneyChatbotProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [bankrollDraft, setBankrollDraft] = useState(bankroll ? String(bankroll) : '');
+  const [topEdges, setTopEdges] = useState<AuditedEventRow[]>([]);
+  const [loadingEdges, setLoadingEdges] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Void unused prop warning cleanly while preserving public component contract
+  void engines;
 
   useEffect(() => {
     setBankrollDraft(bankroll ? String(bankroll) : '');
   }, [bankroll]);
+
+  // Fetch live qualifying edges for the Trading Desk landing overview
+  useEffect(() => {
+    if (activeConversation.messages.length > 0) return;
+    let cancelled = false;
+    setLoadingEdges(true);
+    fetchAuditedSlate({ domain: domainFocus, bankroll })
+      .then((res) => {
+        if (cancelled || !res.ok) return;
+        const qualifying = res.rows
+          .filter((r) => r.audit.auditedStatus === 'qualifies' && (r.audit.calibratedEv ?? 0) > 0)
+          .slice(0, 3);
+        const fallbackLeans =
+          qualifying.length > 0
+            ? qualifying
+            : res.rows
+                .filter((r) => r.audit.auditedStatus === 'lean' && (r.audit.calibratedEv ?? 0) > 0)
+                .slice(0, 3);
+        setTopEdges(fallbackLeans);
+      })
+      .catch(() => {
+        if (!cancelled) setTopEdges([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEdges(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConversation.messages.length, domainFocus, bankroll]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -1216,91 +1274,6 @@ export function MadMoneyChatbot({
           )}
         </div>
 
-        <div className="space-y-1 text-[11px] text-stone-500 dark:text-zinc-400">
-          <div className="font-medium text-stone-700 dark:text-zinc-300">Upstream &amp; Agents</div>
-          <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>BetsWorker</span>
-            <span className="text-emerald-700 dark:text-emerald-400">
-              {health?.runtime === 'embedded' ? `Embedded v${health.version || '1.0'}` : health ? 'Online' : 'Checking'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>FanDuel</span>
-            <span
-              className={
-                health?.fanduelCircuitOpen
-                  ? 'text-rose-700 dark:text-rose-400 font-semibold'
-                  : 'text-emerald-700 dark:text-emerald-400'
-              }
-            >
-              {health ? (health.fanduelCircuitOpen ? 'Circuit Open' : 'Nominal') : 'Checking'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>ESPN</span>
-            <span
-              className={
-                health?.espnCircuitOpen
-                  ? 'text-rose-700 dark:text-rose-400 font-semibold'
-                  : 'text-emerald-700 dark:text-emerald-400'
-              }
-            >
-              {health ? (health.espnCircuitOpen ? 'Circuit Open' : 'Nominal') : 'Checking'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>Gemini Desk</span>
-            <span
-              className={
-                engines?.gemini.configured
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-400'
-              }
-            >
-              {engines ? (engines.gemini.configured ? 'Ready' : 'Not set') : 'Checking'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>DeepSeek</span>
-            <span
-              className={
-                engines?.deepseek.configured
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-400'
-              }
-            >
-              {engines ? (engines.deepseek.configured ? 'Ready' : 'Not set') : 'Checking'}
-            </span>
-          </div>
-          {engines?.dataTiers && (
-            <div className="pt-2 mt-2 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1">
-              <div className="font-medium text-stone-700 dark:text-zinc-300">Market Data Tiers</div>
-              {(
-                [
-                  { label: 'PropLine API', item: engines.dataTiers.propLine },
-                  { label: 'Odds-API.io / v4', item: engines.dataTiers.oddsApi },
-                  { label: 'SportsGameOdds', item: engines.dataTiers.sportsGameOdds },
-                  { label: 'GetOdds API', item: engines.dataTiers.getOdds },
-                  { label: 'Realtime Sports', item: engines.dataTiers.realtimeSports },
-                ] as const
-              ).map(({ label, item }) => (
-                <div key={label} className="flex items-center justify-between font-mono tabular-nums">
-                  <span>{label}</span>
-                  <span
-                    className={
-                      item.configured
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-stone-400 dark:text-zinc-500'
-                    }
-                  >
-                    {item.configured ? 'Active' : 'Unset'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
         {/* Subtle DVKbets Legal & Contact Micro-Footer */}
         <div className="pt-3 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1 text-[11px] text-stone-500 dark:text-zinc-500">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -1430,77 +1403,166 @@ export function MadMoneyChatbot({
         <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
           <div className="max-w-3xl mx-auto">
             {!hasMessages ? (
-              <div className="py-6 sm:py-10 space-y-7">
+              <div className="py-5 sm:py-8 space-y-7">
                 <div className="space-y-2.5">
-                  <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-stone-950 dark:text-zinc-50">
-                    Don&apos;s Vegas Killer
+                  <h1 className="font-display text-3xl sm:text-[38px] font-bold tracking-tight leading-[1.1] text-stone-950 dark:text-zinc-50">
+                    Evidence-backed sports market intelligence
                   </h1>
-                  <p className="text-sm sm:text-base text-stone-600 dark:text-zinc-400 max-w-2xl leading-relaxed">
-                    Chat naturally, ask sports-betting math questions, check a specific matchup or
-                    player, or run deep 8-domain research across live odds, arbs, props, in-play
-                    latency, Polymarket/Kalshi futures, and{' '}
+                  <p className="text-sm sm:text-[15px] text-stone-600 dark:text-zinc-400 max-w-2xl leading-relaxed">
+                    Audit any matchup, player prop, or cross-book line with Shin/Power de-vigging,
+                    push-adjusted break-even thresholds, fractional Kelly sizing, and{' '}
                     <span className="font-mono text-[13px] text-stone-900 dark:text-zinc-100">
                       {userState}
                     </span>{' '}
-                    state rules.
+                    jurisdiction rules.
                   </p>
                 </div>
 
-                {/* 8-Domain Starter Grid */}
+                {/* Live Qualifying Edges Strip — immediate evidence-backed predictions */}
+                {(loadingEdges || topEdges.length > 0) && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="text-xs font-medium text-stone-500 dark:text-zinc-400">
+                        Live calibrated edges · {domainFocus === 'all' ? 'All sports' : domainFocus.toUpperCase()}
+                      </h2>
+                      <span className="text-[11px] font-mono tabular-nums text-stone-400 dark:text-zinc-500">
+                        Click any edge to audit
+                      </span>
+                    </div>
+
+                    {loadingEdges ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-pulse">
+                        {[0, 1, 2].map((i) => (
+                          <div
+                            key={i}
+                            className="h-28 rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-900/50"
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {topEdges.map((row) => {
+                          const a = row.audit;
+                          return (
+                            <div
+                              key={a.eventId}
+                              className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900/40 p-3.5 flex flex-col justify-between gap-2.5 hover:border-stone-300 dark:hover:border-zinc-700 transition-colors"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-zinc-400">
+                                  <span className="truncate">{a.leagueName}</span>
+                                  <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                                    EV +{((a.calibratedEv ?? 0) * 100).toFixed(1)}%
+                                  </span>
+                                </div>
+                                <div className="font-display text-sm font-bold text-stone-950 dark:text-zinc-50 leading-snug">
+                                  {a.pickLabel}{' '}
+                                  <span className="font-mono text-xs font-semibold text-stone-600 dark:text-zinc-300">
+                                    ({a.americanOdds || '—'})
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-stone-600 dark:text-zinc-400 truncate">
+                                  {a.eventName}
+                                </div>
+                              </div>
+
+                              <div className="space-y-2 pt-2 border-t border-stone-200/80 dark:border-zinc-800/80">
+                                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-600 dark:text-zinc-400">
+                                  <span>
+                                    {(a.calibratedProb * 100).toFixed(1)}% vs{' '}
+                                    {a.breakEvenProb != null ? `${(a.breakEvenProb * 100).toFixed(1)}% BE` : 'mkt'}
+                                  </span>
+                                  <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                                    {a.calibratedStakeUnits.toFixed(2)}u
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={sending}
+                                    onClick={() =>
+                                      onSendMessage(
+                                        `Audit ${a.eventName} (${a.leagueName}, eventId:${a.eventId}). Should I bet ${a.pickLabel} (${a.americanOdds || 'no line'}) or pass? Break down raw vs calibrated prob, push-adjusted break-even, non-market evidence, live injury/news catalysts, and Kelly sizing.`,
+                                        a.domain
+                                      )
+                                    }
+                                    className="flex-1 min-h-[30px] px-2.5 py-1 rounded-md bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-[11px] font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors whitespace-nowrap"
+                                  >
+                                    Audit Play
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onInspectEvent(a.eventId)}
+                                    aria-label={`Inspect ${a.eventName}`}
+                                    className="min-h-[30px] px-2 py-1 rounded-md border border-stone-200 dark:border-zinc-800 text-stone-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800 transition-colors"
+                                  >
+                                    <ArrowUpRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Curated Research Prompt Grid */}
                 <div className="space-y-2.5">
                   <div className="text-xs font-medium text-stone-500 dark:text-zinc-400">
-                    Query any of the 8 desk domains
+                    Start a research session
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {EIGHT_DOMAIN_PROMPTS.map((item) => (
+                    {DESK_STARTER_PROMPTS.map((item) => (
                       <button
                         key={item.domainLabel}
                         type="button"
                         disabled={sending}
                         onClick={() => onSendMessage(item.prompt, item.sportDomain)}
-                        className="text-left p-3.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/50 dark:bg-zinc-900/40 hover:border-stone-300 dark:hover:border-zinc-700 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        className="text-left p-3.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 hover:border-stone-300 dark:hover:border-zinc-700 hover:bg-stone-50/70 dark:hover:bg-zinc-900/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                       >
-                        <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                        <div className="text-[11px] font-mono font-medium text-emerald-700 dark:text-emerald-400">
                           {item.domainLabel}
                         </div>
                         <div className="mt-0.5 text-sm font-semibold text-stone-900 dark:text-zinc-100">
                           {item.label}
                         </div>
-                        <p className="mt-1 text-xs text-stone-600 dark:text-zinc-400 line-clamp-2 leading-relaxed">
-                          {item.prompt}
+                        <p className="mt-1 text-xs text-stone-500 dark:text-zinc-400 line-clamp-1 leading-relaxed">
+                          {item.subtitle}
                         </p>
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {/* Guardrail Summary */}
-                <div className="pt-4 border-t border-stone-200/80 dark:border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-stone-600 dark:text-zinc-400">
+                {/* Quantitative Standards Strip */}
+                <div className="pt-4 border-t border-stone-200/80 dark:border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-5 text-xs text-stone-600 dark:text-zinc-400">
                   <div>
-                    <div className="font-semibold text-stone-800 dark:text-zinc-200">
-                      Zero Fabrication &amp; Near-Misses
+                    <div className="font-semibold text-stone-900 dark:text-zinc-200">
+                      Unbiased Pricing &amp; Shrinkage
                     </div>
                     <p className="mt-0.5 leading-relaxed">
-                      Reports exact responding vs unavailable books, active middles, and tightest
-                      near-arbs whenever zero pure arbs (&lt;0.996) are open.
+                      Shin/Power de-vigging on skewed and 3-way markets with conservative shrinkage
+                      toward sharp consensus before sizing.
                     </p>
                   </div>
                   <div>
-                    <div className="font-semibold text-stone-800 dark:text-zinc-200">
-                      Latency &amp; Prop Risk Gates
+                    <div className="font-semibold text-stone-900 dark:text-zinc-200">
+                      Push-Aware EV &amp; Kelly Caps
                     </div>
                     <p className="mt-0.5 leading-relaxed">
-                      Flags stale live odds (&gt;20s old or lagging PBP), palp-risk arbs (&gt;8.5%
-                      ROI), injury void risk, and SGP correlation tax.
+                      Requires calibrated probability to clear break-even after push mass; halts
+                      sizing on stale quotes, injuries, or palp outliers.
                     </p>
                   </div>
                   <div>
-                    <div className="font-semibold text-stone-800 dark:text-zinc-200">
-                      Calibrated Shrinkage &amp; Compliance
+                    <div className="font-semibold text-stone-900 dark:text-zinc-200">
+                      Strict Market Isolation
                     </div>
                     <p className="mt-0.5 leading-relaxed">
-                      Quotes de-vigged consensus shrinkage on directional bets and applies{' '}
-                      {userState} regulatory availability rules automatically.
+                      Moneyline, spread, total, period, and prop signals stay strictly partitioned
+                      with {userState} compliance context applied.
                     </p>
                   </div>
                 </div>
@@ -1649,7 +1711,7 @@ export function MadMoneyChatbot({
                         { key: 'dual', label: 'Dual Agent' },
                         { key: 'gemini', label: 'Gemini' },
                         { key: 'deepseek', label: 'DeepSeek' },
-                        { key: 'worker', label: 'Worker Desk' },
+                        { key: 'worker', label: 'Quant Desk' },
                       ] as Array<{ key: DvkChatMode; label: string }>
                     ).map((opt) => {
                       const active = mode === opt.key;

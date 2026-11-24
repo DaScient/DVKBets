@@ -1013,11 +1013,11 @@ export default function App() {
                 <div className="px-4 sm:px-5 py-4 border-b border-stone-200 dark:border-zinc-800 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h1 className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50">
-                        Live Worker Feed
+                      <h1 className="font-display text-xl font-bold tracking-tight text-stone-950 dark:text-zinc-50">
+                        Live Signal Feed
                       </h1>
                       <p className="text-xs text-stone-500 dark:text-zinc-400 mt-0.5 font-mono tabular-nums">
-                        {predictions.items.length} embedded BetsWorker predictions
+                        {predictions.items.length} calibrated market signals
                         {feedFilters.domain !== 'all' ? ` · ${feedFilters.domain.toUpperCase()}` : ''}
                       </p>
                     </div>

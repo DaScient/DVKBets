@@ -58,6 +58,18 @@ export function decimalToAmerican(price: DecimalPrice): AmericanPrice {
   return round((decimal - 1) * 100, 2);
 }
 
+/**
+ * Convert an implied/fair win probability (0 < p < 1) to integer American odds
+ * with canonical pick'em symmetry (p = 0.5 -> +100). Returns null for out-of-range
+ * or missing probabilities.
+ */
+export function probToAmericanOdds(prob: number | null | undefined): number | null {
+  if (prob == null || !Number.isFinite(prob) || prob <= 0 || prob >= 1) return null;
+  if (Math.abs(prob - 0.5) < ODDS_EPSILON) return 100;
+  if (prob > 0.5) return -Math.round((prob / (1 - prob)) * 100);
+  return Math.round(((1 - prob) / prob) * 100);
+}
+
 export function fractionalToDecimal(numerator: number, denominator: number): DecimalPrice {
   if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) {
     return MIN_DECIMAL_PRICE;

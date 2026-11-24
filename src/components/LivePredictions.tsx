@@ -298,7 +298,7 @@ export function LivePredictions({
                 type="text"
                 value={slateDate}
                 onChange={(e) => setSlateDate(e.target.value)}
-                placeholder="Date e.g. 11-22"
+                placeholder="Date e.g. MM-DD"
                 aria-label="Filter by slate date"
                 className="min-h-[36px] w-32 px-3 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-mono text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
               />
@@ -376,7 +376,7 @@ export function LivePredictions({
                         type="button"
                         onClick={() =>
                           onAskPrompt(
-                            `${slateDate || '11-22'} ${sport.toUpperCase()} arbs: FD vs DK vs Fanatics`,
+                            `${slateDate ? `${slateDate} ` : "Today's "}${sport.toUpperCase()} arbs: FanDuel vs DraftKings vs Fanatics`,
                             sport
                           )
                         }

@@ -199,7 +199,7 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
               <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
-                  This player prop is an agent-side estimate, not a BetsWorker output. Sizing is halted until verified against live bookmaker lines.
+                  Agent-side player prop estimate — not priced by the primary model. Sizing is halted until verified against live bookmaker lines.
                 </span>
               </div>
             )}
@@ -213,9 +213,17 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
                 </div>
               </div>
               <div>
-                <div className="text-stone-500 dark:text-zinc-400">De-Vig Implied</div>
+                <div className="text-stone-500 dark:text-zinc-400">
+                  {card.breakEvenProbPct != null ? 'De-Vig / Break-Even' : 'De-Vig Implied'}
+                </div>
                 <div className="font-mono tabular-nums text-stone-900 dark:text-zinc-100 font-semibold mt-0.5">
                   {fmtPct(card.impliedProbPct)}
+                  {card.breakEvenProbPct != null ? (
+                    <span className="font-normal text-stone-500 dark:text-zinc-400">
+                      {' '}
+                      / {fmtPct(card.breakEvenProbPct)}
+                    </span>
+                  ) : null}
                 </div>
               </div>
               <div>
@@ -246,12 +254,19 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
               </div>
             </div>
 
-            {/* Footer details: agreement + risks */}
-            {(card.agreementSummary || card.risks.length > 0) && (
-              <div className="pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1 text-xs text-stone-600 dark:text-zinc-400">
+            {/* Footer details: market-scoped evidence drivers + agreement + risks */}
+            {(card.agreementSummary || (card.evidenceDrivers && card.evidenceDrivers.length > 0) || card.risks.length > 0) && (
+              <div className="pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1.5 text-xs text-stone-600 dark:text-zinc-400">
+                {card.evidenceDrivers && card.evidenceDrivers.length > 0 && (
+                  <p className="leading-relaxed">
+                    <span className="font-medium text-emerald-700 dark:text-emerald-400">Evidence: </span>
+                    {card.evidenceDrivers.join(' · ')}
+                  </p>
+                )}
                 {card.agreementSummary && (
                   <p className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
-                    Non-market agreement: {card.agreementSummary} · Signal score reflects coverage/agreement, not win probability
+                    Signal consensus: {card.agreementSummary}
+                    {card.pushProbPct != null ? ` · Push ${card.pushProbPct.toFixed(1)}%` : ''}
                   </p>
                 )}
                 {card.risks.length > 0 && (

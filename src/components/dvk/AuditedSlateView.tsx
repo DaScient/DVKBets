@@ -112,16 +112,12 @@ export function AuditedSlateView({
       {/* Header & Summary */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
         <div>
-          <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
-            Spec-Audited Live Slate
+          <h1 className="font-display text-2xl font-bold tracking-tight text-stone-950 dark:text-zinc-50">
+            Calibrated Live Edges
           </h1>
           <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400 mt-1">
-            Every live{' '}
-            <span className="font-mono text-xs text-stone-800 dark:text-zinc-200">
-              BetsWorker
-            </span>{' '}
-            quote screened through n-way Shin/Power de-vigging, push-aware EV &amp; Kelly,
-            shrinkage calibration, signal agreement, and refusal gates.
+            Live odds screened through Shin/Power de-vigging, push-adjusted break-even &amp; EV,
+            market shrinkage, non-market signal agreement, and fractional Kelly caps.
           </p>
         </div>
 
@@ -215,12 +211,99 @@ export function AuditedSlateView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter matchup or pick…"
-              aria-label="Filter audited slate"
+              aria-label="Filter calibrated slate"
               className="min-h-[36px] pl-8 pr-3 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
             />
           </div>
         </div>
       </div>
+
+      {/* Top Qualifying Edges Spotlight */}
+      {!loading && !error && statusFilter !== 'pass' && (() => {
+        const topActionable = filteredRows
+          .filter((r) => r.audit.auditedStatus === 'qualifies' && (r.audit.calibratedEv ?? 0) > 0)
+          .slice(0, 3);
+        if (topActionable.length === 0) return null;
+        return (
+          <section aria-label="Top qualifying edges" className="space-y-2.5">
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-display text-sm font-bold text-stone-900 dark:text-zinc-100">
+                Top Qualifying Edges
+              </h2>
+              <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-zinc-400">
+                Ranked by risk-adjusted EV
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {topActionable.map((row) => {
+                const a = row.audit;
+                return (
+                  <div
+                    key={`top-${a.eventId}`}
+                    className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-zinc-400">
+                        <span className="truncate">
+                          {a.leagueName} · {a.marketProviderLabel}
+                        </span>
+                        <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                          EV {fmtSignedPct(a.calibratedEv)}
+                        </span>
+                      </div>
+                      <div className="font-display text-base font-bold text-stone-950 dark:text-zinc-50 leading-snug">
+                        {a.pickLabel}{' '}
+                        <span className="font-mono text-sm font-semibold text-stone-600 dark:text-zinc-300">
+                          ({a.americanOdds || '—'})
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-600 dark:text-zinc-400 truncate">
+                        {a.eventName}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80">
+                      <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                        <span className="text-stone-600 dark:text-zinc-400">
+                          Calib {fmtPct(a.calibratedProb)}
+                          {a.breakEvenProb != null ? ` vs BE ${fmtPct(a.breakEvenProb)}` : ''}
+                        </span>
+                        <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                          {a.calibratedStakeUnits.toFixed(2)}u
+                          {a.calibratedStakeDollars != null ? ` ($${a.calibratedStakeDollars.toFixed(0)})` : ''}
+                        </span>
+                      </div>
+                      {a.evidenceDrivers && a.evidenceDrivers[0] && (
+                        <p className="text-[11px] text-stone-600 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                          {a.evidenceDrivers[0]}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => onAskAboutEvent(row)}
+                          className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 transition-colors"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Full Desk Audit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onInspectEvent(a.eventId)}
+                          aria-label={`Inspect ${a.eventName}`}
+                          className="min-h-[34px] px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors"
+                        >
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Table States */}
       {loading ? (
@@ -299,7 +382,12 @@ export function AuditedSlateView({
                       {fmtPct(a.rawProb)} → {fmtPct(a.calibratedProb)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-700 dark:text-zinc-300">
-                      {fmtPct(a.deviggedImpliedProb)}
+                      <div>{fmtPct(a.deviggedImpliedProb)}</div>
+                      {a.breakEvenProb != null && (
+                        <div className="text-[10px] text-stone-400 dark:text-zinc-500">
+                          BE {fmtPct(a.breakEvenProb)}
+                        </div>
+                      )}
                     </td>
                     <td
                       className={`py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
@@ -317,16 +405,23 @@ export function AuditedSlateView({
                       {a.calibratedStakeUnits.toFixed(2)}u
                       {a.calibratedStakeDollars != null ? ` ($${a.calibratedStakeDollars.toFixed(0)})` : ''}
                     </td>
-                    <td className="py-3 px-3 max-w-[200px]">
+                    <td className="py-3 px-3 max-w-[230px]">
                       <div className={st.className}>{st.label}</div>
-                      {a.refusalReasons[0] && (
+                      {a.auditedStatus === 'qualifies' && a.evidenceDrivers?.[0] ? (
+                        <div
+                          className="text-[11px] text-stone-600 dark:text-zinc-400 truncate mt-0.5"
+                          title={a.evidenceDrivers.join(' · ')}
+                        >
+                          {a.evidenceDrivers[0]}
+                        </div>
+                      ) : a.refusalReasons[0] ? (
                         <div
                           className="text-[11px] text-stone-500 dark:text-zinc-400 truncate mt-0.5"
                           title={a.refusalReasons.join(' ')}
                         >
                           {a.refusalReasons[0]}
                         </div>
-                      )}
+                      ) : null}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
