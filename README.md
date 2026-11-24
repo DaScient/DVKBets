@@ -1,106 +1,72 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Don's Vegas Killer (DVKbets™)
 
-# Run and deploy your AI Studio app
+**Conversational Prediction Agent · 8-Domain Quantitative Trading Desk**
 
-This contains everything you need to run your app locally.
+> A conversational quantitative sports and prediction-market trading desk powered by multi-agent AI, live web grounding, and calibrated edge auditing.
 
-View your app in AI Studio: https://ai.studio/apps/176e595f-6c04-4e52-95be-5a68eb9f0a6a
+---
 
-## Run Locally
+## Overview
 
-**Prerequisites:**  Node.js
+Operating under **DVKbets™** (a quantitative analytics initiative by **DaScient**), Don's Vegas Killer bridges the gap between institutional quantitative trading desks and modern conversational AI for sports bettors and prediction-market traders. 
 
+By combining an embedded deterministic worker (**BetsWorker™**) with live web-grounded **Gemini** search and **DeepSeek** calibrated edge auditing, the platform eliminates the guesswork, hidden vig, and hype typical of retail sports betting picks. Our core mission is to deliver mathematically rigorous, latency-verified, and jurisdiction-compliant market intelligence.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+*Disclaimer: Informational analytics only. DVKbets™ is not a sportsbook, exchange, or financial advisor.*
 
-## Agent surface (MCP)
+---
 
-The desk's maths is exposed to assistants over MCP on stdio:
+## Core Architecture & Multi-Engine Routing
 
-```bash
-npm run mcp
-```
+DVKbets™ operates on a zero-fabrication, deterministic-first execution model with real-time telemetry monitoring ("Upstream & Agents"). Users can route queries across four distinct execution modes via the workspace engine selector:
 
-Register it with a client as `npx tsx scripts/mcp.ts` from the repo root. Tools: `dvk_parse_american`,
-`dvk_quote`, `dvk_devig`, `dvk_kelly`, `dvk_spec_conformance`, and the spending pair
-`dvk_estimate_preparation` / `dvk_prepare`.
+1. **Dual Agent:** Combines live web-grounded search with calibrated edge auditing for end-to-end synthesis.
+2. **Gemini Engine:** Handles real-time news grounding, injury status verification, and live play-by-play synchronization.
+3. **DeepSeek Engine:** Executes multi-step quantitative reasoning, Bayesian shrinkage, and expected value (+EV) auditing.
+4. **Worker Desk (`BetsWorker™`):** An embedded deterministic computation engine responsible for exact arbitrage splits, de-vigging, Kelly criterion sizing, and SGP correlation tax calculations.
 
-**The spending rule.** `dvk_prepare` can bill a metered odds source, so it refuses unless `confirm_cost`
-covers the figure the estimate quoted. A refusal names the real cost and the shortfall; a free preparation
-needs no confirmation. The gate lives in code (`src/lib/spec/spend.ts`), not in a tool description — a
-docstring asking a model to check first is not a guardrail.
+---
 
-The confirmation is a **cap, not an equality**. Prepared items are cached for 12 minutes
-(`src/lib/spec/prepareCache.ts`), so they are never fetched or charged twice: a retry after a partial
-failure quotes only what is still missing, and a run that comes in under the quote spends the real figure
-and reports `overConfirmed`. Only the overspend direction refuses. Expired entries are priced as fetches
-again rather than served as if they were fresh, and `held` is now a hint for sources the cache cannot
-see rather than the figure the bill is computed from.
+## The 8 Analytical Domains
 
-The same tools are reachable in the browser at `GET /api/mcp/tools` and `POST /api/mcp/call`, and are
-listed in the desk's Spec Health view.
+The workspace is structured around an interactive **8-Domain Bento Grid**, providing instant prompt triggers and deep quantitative execution across:
 
-Checks:
+1. **Cross-Book Arbitrage & Middles:** Identifies real-time pricing discrepancies, calculates exact stake splits, and flags palp-risk (palpable error) arbs.
+2. **De-Vigged Consensus & +EV:** Strips sportsbook overround (vig) across sharp market-makers to establish true fair-value probabilities.
+3. **Prediction-Market & Futures Divergences:** Audits pricing gaps and liquidity spreads between traditional sportsbooks and event-contract exchanges (**Kalshi**, **Polymarket**).
+4. **SGP Correlation Tax Audits:** Evaluates Same-Game Parlay pricing against true joint probabilities to expose hidden correlation taxes.
+5. **Live Feed Latency & Stale Line Detection:** Benchmarks sportsbook odds latency (`oddsLatencyMs`) against live play-by-play feeds (e.g., ESPN) to detect stale lines.
+6. **Injury Void Protection & Roster Impact:** Cross-references breaking beat-writer reports with house void rules and player-level efficiency shifts.
+7. **Jurisdictional & Regulatory Compliance:** Dynamically filters markets, player props, and exchange availability based on user-selected state codes (e.g., `CA`, `NY`, `AZ`).
+8. **Bankroll Management & Unit Sizing:** Enforces disciplined fractional Kelly sizing and variance risk gates.
 
-```bash
-npm run check:spec   # conformance vectors, including the spending refusals
-npm run check:mcp    # stdio smoke test through a real MCP client
-npm run check:routes # sources and scouting routes, including the mount check
-```
+---
 
-## Sources & scouting
+## Key Principles
 
-The desk carries its own source registry and scouting composite rather than only proxying the worker.
+* **Quantitative Precision:** Every probability, hold percentage, and edge calculation relies on deterministic math (`BetsWorker™`), never LLM arithmetic.
+* **Zero Fabrication & Near-Misses:** Strict grounding rules prevent hallucinated odds, fake win rates, or unverified injury statuses.
+* **Regulatory Compliance:** Built-in state-level legal filtering ensures outputs respect local restrictions (such as restricted college player props or state-specific exchange rules).
+* **Institutional Aesthetic:** Designed with a daylight-first, paper-like Stone palette (`#FAFAF9` / `#FFFFFF`), stark Obsidian typography (`#0C0A09`), semantic Emerald health indicators (`#047857`), and tabular monospace telemetry (`IBM Plex Mono`).
 
-| Route | Behaviour |
-| --- | --- |
-| `GET /api/dvk/sources` | Registry filtered by `sport` / `command`, with the trust floor |
-| `POST /api/dvk/sources/trust` | Finalize a scrape summary; the rate divides by *requested* URLs |
-| `POST /api/dvk/scouting/scrape` | Parse oddsharvester rows into a board, thinnest match first |
-| `POST /api/dvk/scouting/predictor` | Expert probability band, agreement and leave-one-out accuracy |
-| `POST /api/dvk/scouting/recommend` | The composite call; a withheld bet answers **422** |
-| `GET /api/dvk/quote/:id?side=` | Stale-odds fallback ladder, always labelled with its rung |
+---
 
-A partial scrape is never reported clean: `successful / requested` means a run that loses half its pages
-reads 50%, and `degraded` stays set while any row sits in `failed[]`. The recommendation refuses more than
-it fires — thin field, wide band, price short of the fair, a parity-derived price (flagged with
-`needsDevig`), or a degraded feed halving the stake. `GET /api/dvk/event/:id?side=` returns the same ladder
-inline, so a caller asking for a price never has to guess whether the number was live.
+## Target Audience
 
-## Scoreboard — movement, calibration, backtest, CLV
+* **Quantitative Sports Bettors & Arbitrageurs:** Seeking cross-book discrepancies, middle opportunities, and sharp de-vigged lines.
+* **Prediction-Market & Event-Contract Traders:** Exploiting cross-platform divergences across Kalshi, Polymarket, and traditional books.
+* **Compliance-Conscious Handicappers:** Operating in complex regulatory jurisdictions requiring automated legal filtering and strict unit sizing.
 
-The desk scores its own prices, not just the result. Every route below answers with a flag rather than a
-bare number, and each one refuses to speak on a thin sample.
+---
 
-| Route | Behaviour |
-| --- | --- |
-| `POST /api/dvk/movement` | Read a price track: drift, steam, reversals, against-the-bet |
-| `POST /api/dvk/calibration` | Reliability bins, Brier, log loss, ECE, plus optional recalibration |
-| `POST /api/dvk/backtest` | Walk-forward tally with leak and thin-sample flags |
-| `POST /api/dvk/clv` | Closing-line value ledger, `thin_sample` under 30 priced bets |
+## Corporate & Contact Information
 
-Movement is measured on one side's implied probability so a change of vig cannot read as a change of
-opinion. A shortening price is `take_now` — it will not come back — while drift is `wait`; a two-point step
-inside three minutes raises `steam`, and half that is a `watch`.
+Developed and maintained by **DaScient**.
 
-Calibration needs 100 settled rows before it names a verdict; below that it says `thin_sample` and quotes
-nothing it cannot support. The recalibrator is always fit on one half of the split and applied to the
-other, with `leakage` reported as an index list, so a calibrator scored on its own answers is visible.
+* **Support:** support@dvkbets.com
+* **Legal:** legal@dvkbets.com
+* **Partnerships:** affiliates@dvkbets.com
+  
+---
 
-`POST /api/dvk/backtest` refuses a run whose betting window opens before the test window closes
-(`betting_before_test`) or outruns the whole warm-up (`overlapping_windows`) — those answer `usable:
-false`. A thin sample or an oversized average stake flags but stays readable.
-
-All four are readable in the app under **Intel Center → Scoreboard**, with a preset per behaviour so the
-refusals are as visible as the answers: a 40-row calibration says `thin_sample`, a leaking backtest says
-`not usable`, and the movement read always names its direction.
-
-`scripts/analyticsCheck.ts` (`npm run check:analytics`) drives all four shapers, boots the server to prove
-the mounts, and posts every Scoreboard preset over the wire — a preset that renders but cannot score is
-useless, so the check covers the UI path too.
+*2026 © DVKbets™ / DaScient. All rights reserved. Please gamble responsibly.*
