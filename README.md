@@ -8,7 +8,7 @@
 
 ## Overview
 
-Operating under **DVKbets™** (a quantitative analytics initiative by **DaScient**), Don's Vegas Killer bridges the gap between institutional quantitative trading desks and modern conversational AI for sports bettors and prediction-market traders. 
+Operating under **DVKbets™**, Don's Vegas Killer bridges the gap between institutional quantitative trading desks and modern conversational AI for sports bettors and prediction-market traders. 
 
 By combining an embedded deterministic worker (**BetsWorker™**) with live web-grounded **Gemini** search and **DeepSeek** calibrated edge auditing, the platform eliminates the guesswork, hidden vig, and hype typical of retail sports betting picks. Our core mission is to deliver mathematically rigorous, latency-verified, and jurisdiction-compliant market intelligence.
 
