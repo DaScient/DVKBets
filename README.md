@@ -63,13 +63,10 @@ The workspace is structured around an interactive **8-Domain Bento Grid**, provi
 
 Developed and maintained by **DaScient**.
 
-* **Address:** 222 W 6th St, Unit 400, San Pedro, CA 90731
-* **Phone:** (310) 220-0142
-* **Hours of Operation:**
-  * Friday: 4:00 PM – 10:00 PM
-  * Saturday – Sunday: 8:00 AM – 10:00 PM
-* **Social:** [LinkedIn](https://www.linkedin.com/company/dascient) | [Instagram](https://www.instagram.com/dascient/) | [Facebook](https://www.facebook.com/444542319422611) | [Pinterest](https://pinterest.com/dascient)
-
+* **Support:** support@dvkbets.com
+* **Legal:** legal@dvkbets.com
+* **Affiliates:** affiliates@dvkbets.com
+  
 ---
 
-*© DVKbets™ / DaScient. All rights reserved. Please gamble responsibly.*
+*2026 © DVKbets™ / DaScient, LLC. All rights reserved. Please gamble responsibly.*
