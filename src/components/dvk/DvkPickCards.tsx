@@ -1,0 +1,270 @@
+import { ArrowUpRight, AlertTriangle } from 'lucide-react';
+import { validateOddsEvConsistency } from '../../lib/marketIsolation';
+import type { DvkParlaySummary, DvkPickCard } from '../../types/dvk';
+
+function statusText(status: DvkPickCard['status']): { label: string; className: string } {
+  switch (status) {
+    case 'actionable':
+      return {
+        label: 'Qualifies',
+        className: 'text-emerald-700 dark:text-emerald-400 font-semibold',
+      };
+    case 'lean':
+      return {
+        label: 'Lean',
+        className: 'text-amber-700 dark:text-amber-400 font-semibold',
+      };
+    case 'agent_estimate':
+      return {
+        label: 'Agent-Side Prop Estimate',
+        className: 'text-amber-700 dark:text-amber-400 font-semibold',
+      };
+    case 'model_only':
+      return {
+        label: 'Model-Only (Do Not Size)',
+        className: 'text-stone-500 dark:text-zinc-400 font-medium',
+      };
+    default:
+      return {
+        label: 'Pass',
+        className: 'text-rose-700 dark:text-rose-400 font-semibold',
+      };
+  }
+}
+
+function fmtPct(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${v.toFixed(1)}%`;
+}
+
+function fmtSigned(v: number | null | undefined, suffix: string): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${v > 0 ? '+' : ''}${v.toFixed(1)}${suffix}`;
+}
+
+interface DvkPickCardsProps {
+  picks: DvkPickCard[];
+  parlay?: DvkParlaySummary | null;
+  onInspectEvent?: (eventId: string) => void;
+}
+
+export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProps) {
+  if ((!picks || picks.length === 0) && !parlay) return null;
+
+  return (
+    <div className="mt-4 space-y-3">
+      {/* Parlay Summary Sheet */}
+      {parlay && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200 dark:border-zinc-800">
+            <div>
+              <p className="text-xs text-stone-500 dark:text-zinc-400">
+                {parlay.legCount}-Leg Parlay Audit
+                <span aria-hidden="true"> · </span>
+                <span
+                  className={
+                    parlay.qualified
+                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                      : 'text-rose-700 dark:text-rose-400 font-semibold'
+                  }
+                >
+                  {parlay.qualified ? 'Qualifies (0.15x Kelly)' : 'Pass (No Qualifying Parlay)'}
+                </span>
+              </p>
+              <p className="text-sm font-medium text-stone-900 dark:text-zinc-100 mt-0.5">
+                {parlay.correlationTreatment}
+              </p>
+            </div>
+            <div className="font-mono tabular-nums text-right">
+              <div className="text-base font-semibold text-stone-950 dark:text-zinc-50">
+                {parlay.parlayAmericanOdds || '—'}
+                {parlay.parlayDecimalOdds != null && (
+                  <span className="text-xs font-normal text-stone-500 dark:text-zinc-400 ml-1.5">
+                    ({parlay.parlayDecimalOdds.toFixed(2)}x)
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-stone-500 dark:text-zinc-400">
+                Stake: {parlay.recommendedUnits.toFixed(2)}u
+                {parlay.recommendedDollars != null ? ` ($${parlay.recommendedDollars.toFixed(0)})` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 py-3 text-xs">
+            <div>
+              <div className="text-stone-500 dark:text-zinc-400">Adjusted Joint Prob</div>
+              <div className="font-mono tabular-nums text-sm font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
+                {fmtPct(parlay.jointProbPct)}
+              </div>
+            </div>
+            <div>
+              <div className="text-stone-500 dark:text-zinc-400">Parlay EV (Offered)</div>
+              <div
+                className={`font-mono tabular-nums text-sm font-semibold mt-0.5 ${
+                  (parlay.parlayEvPct ?? 0) > 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-rose-700 dark:text-rose-400'
+                }`}
+              >
+                {fmtSigned(parlay.parlayEvPct, '%')}
+              </div>
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <div className="text-stone-500 dark:text-zinc-400">Parlay Kelly Cap</div>
+              <div className="font-mono tabular-nums text-sm font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
+                {parlay.recommendedUnits.toFixed(2)}u / 2.0u max
+              </div>
+            </div>
+          </div>
+
+          {(parlay.jointProbNote || parlay.disclosure) && (
+            <div className="pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1 text-xs text-stone-600 dark:text-zinc-400">
+              {parlay.jointProbNote && <p>{parlay.jointProbNote}</p>}
+              {parlay.disclosure && <p className="text-stone-700 dark:text-zinc-300">{parlay.disclosure}</p>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Individual Audited Pick Cards */}
+      {picks.map((card, idx) => {
+        const isSyntheticOrModelOnly =
+          card.status === 'model_only' || card.origin === 'agent_side_prop';
+        const consistency = validateOddsEvConsistency({
+          odds: card.price,
+          modelProb: card.calibratedProbPct ?? card.rawProbPct,
+          evPct: card.calibratedEvPct,
+          marketType: card.market,
+          provenanceTier: card.status === 'model_only' ? 'model_only' : undefined,
+        });
+        const flagged = consistency.flagged_for_review;
+        const sizingHalted = flagged || isSyntheticOrModelOnly;
+        const st = flagged
+          ? {
+              label: 'Flagged for Review — Sizing Halted',
+              className: 'text-amber-700 dark:text-amber-400 font-semibold',
+            }
+          : statusText(card.status);
+        return (
+          <div
+            key={`${card.eventId || card.eventName}-${idx}`}
+            data-market-type={card.market}
+            className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4"
+          >
+            {/* Header row: quiet metadata + primary pick + inspect action */}
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-stone-200/80 dark:border-zinc-800/80">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-zinc-400">
+                  <span>{card.league}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{card.marketSource}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className={st.className}>{st.label}</span>
+                </div>
+                <h4 className="font-display text-sm sm:text-base font-bold text-stone-950 dark:text-zinc-50 mt-1">
+                  {card.pick}{' '}
+                  <span className="font-mono tabular-nums font-semibold text-stone-700 dark:text-zinc-300">
+                    ({card.price})
+                  </span>
+                </h4>
+                <p className="text-xs text-stone-600 dark:text-zinc-400 mt-0.5">
+                  {card.eventName}
+                </p>
+              </div>
+
+              {card.eventId && onInspectEvent && (
+                <button
+                  type="button"
+                  onClick={() => onInspectEvent(card.eventId!)}
+                  className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                >
+                  <span>Inspect Event</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {flagged && consistency.reason && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>Flagged for review (Sizing halted — 0.00u): {consistency.reason}</span>
+              </div>
+            )}
+
+            {card.origin === 'agent_side_prop' && (
+              <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>
+                  This player prop is an agent-side estimate, not a BetsWorker output. Sizing is halted until verified against live bookmaker lines.
+                </span>
+              </div>
+            )}
+
+            {/* Tabular Calibration Metrics Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 py-3 text-xs">
+              <div>
+                <div className="text-stone-500 dark:text-zinc-400">Model / Calib.</div>
+                <div className="font-mono tabular-nums text-stone-900 dark:text-zinc-100 font-semibold mt-0.5">
+                  {fmtPct(card.rawProbPct)} → {fmtPct(card.calibratedProbPct)}
+                </div>
+              </div>
+              <div>
+                <div className="text-stone-500 dark:text-zinc-400">De-Vig Implied</div>
+                <div className="font-mono tabular-nums text-stone-900 dark:text-zinc-100 font-semibold mt-0.5">
+                  {fmtPct(card.impliedProbPct)}
+                </div>
+              </div>
+              <div>
+                <div className="text-stone-500 dark:text-zinc-400">Prob Edge / EV</div>
+                <div
+                  className={`font-mono tabular-nums font-semibold mt-0.5 ${
+                    (card.calibratedEvPct ?? 0) > 0 && !flagged
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  {fmtSigned(card.calibratedEdgePts, ' pp')} / {fmtSigned(card.calibratedEvPct, '%')}
+                </div>
+              </div>
+              <div>
+                <div className="text-stone-500 dark:text-zinc-400">Signal Score</div>
+                <div className="font-mono tabular-nums text-stone-900 dark:text-zinc-100 font-semibold mt-0.5">
+                  {card.confidenceScore != null ? `${card.confidenceScore}` : '—'}
+                  {flagged ? ' (review)' : card.confidenceBand ? ` (${card.confidenceBand})` : ''}
+                </div>
+              </div>
+              <div>
+                <div className="text-stone-500 dark:text-zinc-400">Calib. Kelly</div>
+                <div className="font-mono tabular-nums text-stone-900 dark:text-zinc-100 font-semibold mt-0.5">
+                  {sizingHalted ? '0.00u' : `${card.stakeUnits.toFixed(2)}u`}
+                  {!sizingHalted && card.stakeDollars != null ? ` · $${card.stakeDollars.toFixed(0)}` : ''}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer details: agreement + risks */}
+            {(card.agreementSummary || card.risks.length > 0) && (
+              <div className="pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1 text-xs text-stone-600 dark:text-zinc-400">
+                {card.agreementSummary && (
+                  <p className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+                    Non-market agreement: {card.agreementSummary} · Signal score reflects coverage/agreement, not win probability
+                  </p>
+                )}
+                {card.risks.length > 0 && (
+                  <p className="leading-relaxed">
+                    <span className="font-medium text-stone-800 dark:text-zinc-300">Key risks: </span>
+                    {card.risks.join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

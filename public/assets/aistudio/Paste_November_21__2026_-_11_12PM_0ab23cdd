@@ -1,0 +1,221 @@
+# predictions_spec.txt
+
+## A research-backed specification for an advanced agent consuming the `bets_worker.js` prediction API
+
+
+### 1. Purpose and scope
+
+This document specifies how a capable agent—an LLM-driven or classical software agent—should consume the prediction API exposed by `bets_worker.js` to answer betting questions reliably. It is not a restatement of the API surface (the worker's header comment covers routes and upstreams). It is a **consumption protocol**: what to call, in what order, how to interpret the returned fields, how to combine legs into parlays, how to size stakes, and—critically—when to refuse to bet.
+
+The governing principle is that the worker returns *model estimates with provenance and confidence*, not certainties. The agent's job is to treat every probability as an estimate subject to calibration error, every edge as conditional on the de-vigging method, and every parlay as a joint-probability problem that naive multiplication gets wrong.
+
+
+### 2. The worker's prediction object: what the agent actually receives
+
+Every item in `/api/predictions`, `/json`, `/rss`, or `/api/event/:id` carries a `prediction` object with the following fields the agent must parse and respect.
+
+| Field | Meaning | Agent obligation |
+|---|---|---|
+| `prob` | Model probability for the selected pick (0–1) | Treat as an **estimate**, not a calibrated probability unless the agent has separately calibrated the worker's output |
+| `modelHomeProb` | Ensemble home-side probability before pick selection | Use when the agent wants to reason about the full distribution rather than the selected side |
+| `impliedProb` | De-vigged market probability for the pick side (null if no live book) | The benchmark against which edge is measured |
+| `edge` | `prob − impliedProb`, in probability points | Positive means model > market; but only meaningful if `dataQuality` is adequate |
+| `ev` | Expected value per unit staked under the worker's odds model | Use for ranking, **not** as a guarantee of profitability |
+| `confidence` | 6–96 integer, derived from signal coverage, agreement, market presence, freshness, and data quality | **Not a probability.** It is a strength-of-signal score. See §5.2 |
+| `band` | `high` / `strong` / `notable` / `lean` | A coarse confidence bucket derived from `confidence` |
+| `verdict` | `bet` / `lean` / `pass` | The worker's own gate: `bet` requires `best.ev > 0.02` and `confidence ≥ 18` |
+| `stakeUnits` | Fractional Kelly stake in units, capped at 3 | The worker's sizing suggestion; the agent should apply its own caps |
+| `signals[]` | Per-signal `{key, weight, quality, prob, agree, detail, samples}` | Use for explanation and conflict detection; do not re-aggregate without understanding the ensemble |
+| `reasoning[]` | Human-readable rationale strings | Surface to the user; also useful for the agent's own conflict audit |
+| `conflicts` | Count of non-market signals disagreeing with the pick | High `conflicts` relative to aligned signals is a red flag |
+| `dataQuality` | 0.05–1, reflecting coverage, market presence, news depth | Below ~0.4, the model is largely a prior; do not treat the pick as actionable |
+| `alternatives[]` | Second and third ranked market quotes with their EV | Use to check whether the selected market is materially better than the runner-up |
+| `modelMargin` | Projected scoring margin (for spread reasoning) | Only meaningful when spread quotes exist |
+
+The worker also exposes `upstream.market` (`fanduel`, `espn`, or `null`) and `upstream.fixture` (`espn`, `tsdb`, `intel`, `polymarket`). **A `null` market means model-only**: no live price was reachable, `impliedProb` is null, and the pick must be treated as informational, never as a betting recommendation.
+
+
+### 3. Data acquisition protocol
+
+The agent should fetch in the following order, respecting the worker's own caching and fallback philosophy.
+
+**Step 1 — Discover the slate.** Call `/api/domains` to confirm which leagues are active, then `/api/events?domain=<key>&league=<slug>` for the requested domain. The worker's window is 14 hours back to 9 days ahead; events outside this window are not in the feed.
+
+**Step 2 — Pull predictions, not raw events.** Use `/api/predictions?domain=nfl&minConfidence=45&verdict=bet` for actionable candidates, or `/json` for the full set including leans and passes. The `minConfidence` filter is applied *after* prediction, so lowering it reveals the low-confidence tail the agent may want to inspect for contrarian or diagnostic purposes.
+
+**Step 3 — Fetch the full event for any candidate.** `/api/event/:id` returns the complete signal breakdown, context (injuries, weather, news, market metadata), and sources. The list endpoints truncate context to six news items and eight injuries; the single-event endpoint is the authoritative source for deep analysis.
+
+**Step 4 — Check health before trusting freshness.** `/api/health` returns per-host circuit state. If `fanduel` or `espn` is open (tripped), the predictions in that cycle are model-only or fixture-only. The agent should surface this to the user rather than presenting a model-only pick as if it had a live market edge.
+
+**Step 5 — Optionally request an AI second opinion.** `/api/explain?id=<event_id>` proxies to GoZaddy `/chat`. This is not a calculation; it is a narrative cross-check. The agent should treat it as a **weak signal**, not as evidence that supersedes the ensemble's arithmetic.
+
+
+### 4. De-vigging: the non-negotiable first arithmetic step
+
+The worker's `edge` field already uses a de-vigged market probability, but the agent must understand *how* that de-vig was produced because the choice of method changes the edge by several points. The worker uses a multiplicative de-vig on the available two-way market: it converts American odds to implied probabilities, sums them, and normalizes by the overround.
+
+Research on production de-vig systems recommends a **waterfall** rather than a single method:
+
+1. **Pinnacle anchor** — Pinnacle carries the thinnest, most symmetric margin; multiplicative de-vig of Pinnacle is treated as the fair-probability benchmark.
+2. **Circa anchor** — second-sharpest book, used when Pinnacle is absent.
+3. **Multiplicative-median** — median moneyline across books, then multiplicative de-vig.
+4. **Shin's method** — informed-trader model, used as a last resort.
+
+The worker does not have Pinnacle or Circa in its upstream set (it uses FanDuel and ESPN embedded odds). Therefore its de-vig is a **single-book multiplicative** estimate, which is noisier than a sharp-anchor de-vig. The agent should **widen its uncertainty around `impliedProb`** when the only market source is FanDuel or ESPN, and should not treat a 2-point edge as meaningful on a single-book de-vig. A conservative rule: require `|edge| ≥ 0.035` when `odds.source !== "fanduel"` (i.e., ESPN-only), and `|edge| ≥ 0.025` when FanDuel is present. These thresholds are *stricter* than the worker's own `MIN_EDGE = 0.022` because the worker's de-vig is single-book, not sharp-anchored.
+
+The agent must also **recompute edge if it has access to an independent sharp price**. If the agent has a Pinnacle or Circa quote from another source, it should de-vig that price, replace `impliedProb`, and recompute `edge = prob − sharp_implied`. The worker's `prob` (model probability) is independent of the market input only insofar as the ensemble includes a market signal with weight 0.42; the agent should be aware that the worker's model is **partially anchored to the same market it is trying to beat**. This is not a flaw—it is a shrinkage design—but it means large edges against FanDuel are partly edges against FanDuel's specific margin, not necessarily against the sharp consensus.
+
+
+### 5. Calibration: treating the worker's probabilities honestly
+
+#### 5.1 The worker's `prob` is not automatically calibrated
+
+A model probability is calibrated if, across all predictions where the model says 60%, the outcome occurs about 60% of the time. Calibration is measurable with proper scoring rules (Brier score, log loss, ranked probability score) and reliability tables. The worker does not publish an out-of-sample calibration report. Its `prob` is an ensemble output shrunk toward 50/50 by `dataQuality`, which is a form of **uncertainty shrinkage**, not a fitted calibration map.
+
+The agent should therefore apply a **calibration skepticism factor** before using `prob` for sizing:
+
+- If `dataQuality ≥ 0.7` and `upstream.market === "fanduel"` and `confidence ≥ 55`, treat `prob` as approximately calibrated for ranking purposes, but still **shrink it toward the de-vigged market by 15–25%** before computing a stake. This is consistent with Platt scaling or isotonic regression, which are standard post-hoc calibration repairs when a model is overconfident.
+- If `dataQuality < 0.4` or `upstream.market === null`, treat `prob` as a **prior-plus-shape** estimate. Do not size a bet on it. At most, surface it as a lean with an explicit “model-only, no live market” caveat.
+
+A practical shrinkage rule: `prob_calibrated = impliedProb + λ × (prob − impliedProb)`, where `λ = 0.75` when market is FanDuel, `λ = 0.6` when market is ESPN-only, and `λ = 0.4` when no market is present. This deliberately pulls the model toward the market, which is the empirically robust direction: markets are hard to beat, and a single-book de-vig is a noisy benchmark.
+
+#### 5.2 `confidence` is not a probability
+
+The worker's `confidence` field is explicitly a **strength-of-signal score**, not a calibrated probability. The worker header says: “Confidence is calibrated on signal coverage, cross-signal agreement, market liquidity and freshness—not on how big the pick is.” The broader literature distinguishes a confidence score (how much the model's inputs agree) from a calibrated probability (how often the pick actually wins). The agent must not interpret `confidence: 72` as “72% chance this wins.” It means the model had reasonably broad coverage and moderate agreement; it says nothing directly about the hit rate.
+
+The correct use of `confidence` is as a **filter and a sizing modulator**, not as a probability. The worker already uses it this way: `verdict = "bet"` requires `confidence ≥ 18`, and `stakeUnits` scales with `confidence / 60`. The agent should respect the band thresholds: `high ≥ 78`, `strong ≥ 62`, `notable ≥ 45`, `lean < 45`. A `lean` with a large nominal edge is usually a case where the model and market diverge but the signal agreement is thin—the worker's own logic caps confidence at 58 when fewer than two non-market signals agree.
+
+#### 5.3 `conflicts` and agreement
+
+`conflicts` counts non-market signals that disagree with the selected pick. A pick with `conflicts: 0` and three aligned non-market signals is structurally stronger than a pick with `conflicts: 2` and the same confidence. The agent should compute a **net agreement ratio**: `(aligned − conflicts) / total_non_market_signals`. If the ratio is below 0.5, treat the pick as a lean regardless of `verdict`. If it is negative (more dissent than agreement), the pick should be suppressed entirely unless the user explicitly asks for contrarian analysis.
+
+
+### 6. Expected value and stake sizing
+
+#### 6.1 EV arithmetic
+
+The worker's `ev` is computed as `p × (decimal − 1) − (1 − p)`. This is correct for a single bet. The agent should **recompute EV using the calibrated probability from §5.1**, not the raw `prob`:
+
+`EV_calibrated = prob_calibrated × (decimal − 1) − (1 − prob_calibrated)`
+
+Only bets with `EV_calibrated > 0` after shrinkage should be considered. The worker's `verdict: "bet"` uses a threshold of `ev > 0.02` on the **unshrunk** probability. After the 15–25% shrinkage toward the market, many of those edges will fall below zero. This is the intended discipline: **the worker is an edge *screener*, not an edge *guarantor***.
+
+#### 6.2 Kelly sizing with hard caps
+
+The worker uses fractional Kelly: `kelly_fraction = 0.25`, `MAX_STAKE_UNITS = 3`. Production systems consistently recommend quarter-Kelly with a bankroll ceiling and per-bet caps. The agent should follow the same discipline:
+
+- Compute Kelly on the **calibrated** probability: `f* = (p_cal × b − (1 − p_cal)) / b`, where `b = decimal − 1`.
+- Apply `f = 0.25 × f*`.
+- Cap at 3 units (matching the worker) and also cap at **2% of bankroll per bet** if the agent has bankroll context; the worker's 3-unit cap is relative to an unspecified unit, so the agent should not assume a unit equals 1% of bankroll.
+- If `EV_calibrated ≤ 0`, stake is **0**, regardless of what `stakeUnits` says. The worker's own `stakeUnits` is 0 for `verdict !== "bet"`, but after calibration shrinkage the agent must be prepared to zero out even some `bet` verdicts.
+
+The `stakeUnits` field is a useful **ceiling**, not a recommendation to be copied blindly. The agent's calibrated stake should be `min(worker_stakeUnits, agent_kelly_stake, 3)`.
+
+
+### 7. Player props: the worker does not model them directly
+
+This is the most important limitation for the user's second example query (“a 3-leg parlay using moneyline, over/unders, and player props”). The worker's market coverage is **moneyline, spread, and total** (and, for markets/world domains, event probabilities). It does **not** expose a player-prop endpoint, and its `prediction.market` enumeration is `moneyline | spread | total | market | forecast`. There is no `player_prop` branch in the prediction engine.
+
+An advanced agent asked for a player prop must therefore **either (a) decline to produce a prop leg from the worker alone, or (b) construct the prop estimate from first principles using the event's context, and label it as an agent-side model, not a worker output**.
+
+If the agent chooses (b), the research-backed method is:
+
+1. **One prop, one model** — a player-points model is not a player-rebounds model.
+2. **Minutes first** — minutes variance explains the majority of individual stat variance in basketball and football; a prop projection that does not project minutes is not a projection.
+3. **Rolling weights, not season averages** — a 50/30/20 blend of last-5/last-10/last-20 is a defensible recency-weighted baseline; season averages lag role changes.
+4. **Usage elasticity** — when a high-usage teammate is out, redistribute vacated opportunities across the active lineup rather than relying on the tiny sample of games without that teammate.
+5. **Poisson or negative binomial for counting stats** — points, rebounds, assists, strikeouts, and touchdowns are discrete counts, not Gaussian. Convert the projected rate into a probability of exceeding the line using the appropriate count distribution.
+6. **Standard deviation matters** — the probability of over/under is a function of the projection, the line, and the player's standard deviation in that stat, not the projection alone.
+
+The agent must then **de-vig the prop market** (props carry higher vig than main markets, often 5–8% per side) and compute edge against the de-vigged prop probability. A prop edge that looks large against a raw −110 price may shrink to nothing against a properly de-vigged price.
+
+**Critical disclosure requirement:** if the agent constructs a prop leg itself, it must tell the user: “This player prop is an agent-side estimate, not a `bets_worker.js` output. The worker models moneyline, spread, and total only.”
+
+
+### 8. Parlay construction: joint probability is not multiplication
+
+This is the second major limitation. The worker returns **single-event predictions**. It does not compute parlay joint probabilities, and its `ev` field is for a single leg. An agent combining legs must not simply multiply the worker's `prob` values.
+
+#### 8.1 The independence error
+
+Multiplying marginal probabilities assumes the legs are independent. In sports parlays they frequently are not. Same-game legs—a quarterback passing over and the game total over, or a player points over and his team moneyline—are positively correlated. The product of marginals **underestimates** the joint probability when legs are positively correlated, and **overestimates** it when they are negatively correlated. The error compounds multiplicatively across legs: an 8-leg parlay at a nominal 65% per leg looks like ~3.2% joint probability under independence, but a modest positive correlation can move the true joint materially, and every leg carries built-in vig that multiplies the house's take.
+
+The research-backed solution for correlated same-player or same-game legs is a **copula**. A Gaussian copula fitted per player to points/rebounds/assists data performs on par with or better than the independence product at low thresholds and substantially better at high joint-exceedance levels. For agent purposes without a fitted copula, the practical rule is:
+
+- **Cross-game legs** (different games, different players, different teams): multiplication is an acceptable approximation, but apply a **correlation haircut** of 2–5% to the joint probability to account for unmodeled common factors (weather, referee crews, league-wide pace).
+- **Same-game legs**: multiplication is **not acceptable** for a serious estimate. If the agent cannot fit or source a correlation model, it must either (a) decline the same-game parlay, or (b) present the independent product explicitly as an **upper/lower bound** with the direction of the bias stated: “positively correlated legs mean the true joint is higher than the product; negatively correlated legs mean it is lower.”
+
+#### 8.2 Parlay EV
+
+Once the agent has a joint probability `P_joint`, parlay EV is:
+
+`EV_parlay = P_joint × (parlay_decimal − 1) − (1 − P_joint)`
+
+The parlay decimal is the product of the leg decimals (less any parlay boost). The agent must compute this against the **offered parlay price**, not the product of leg prices. Many books price parlays with a additional margin; the offered parlay decimal is often slightly worse than the product of leg decimals.
+
+If `EV_parlay ≤ 0`, the parlay is a **pass** regardless of how strong the individual legs look. This is the single most important parlay discipline: **a parlay of positive-EV legs can still be negative-EV as a parlay** if the correlation adjustment or the parlay pricing margin is unfavorable.
+
+#### 8.3 Stake sizing for parlays
+
+Kelly for a parlay uses the joint probability and the parlay decimal. Because parlay variance is higher, the fractional multiplier should be **lower** than for singles: `f = 0.15 × f*` rather than `0.25 × f*`, capped at 1–2 units. The worker's `stakeUnits` field is **per-leg** and must not be summed; a parlay is one bet, and its size should reflect joint uncertainty, not the sum of leg convictions.
+
+
+### 9. A decision protocol for the two example questions
+
+#### 9.1 “What's your best bet of the day?”
+
+1. Fetch `/api/predictions?minConfidence=45&verdict=bet` across the domains the user cares about (or all domains if unspecified).
+2. Discard any item with `upstream.market === null` (model-only, not a bet).
+3. For each remaining item, recompute `prob_calibrated` with the shrinkage rule in §5.1 and `EV_calibrated` in §6.1. Keep only `EV_calibrated > 0`.
+4. Apply the de-vig uncertainty threshold (§4): require `edge ≥ 0.025` if FanDuel is the source, `≥ 0.035` if ESPN-only.
+5. Rank by `EV_calibrated × dataQuality` (a risk-adjusted EV). The `dataQuality` multiplier penalizes picks built on thin signal coverage.
+6. For the top candidate, fetch `/api/event/:id` and inspect `signals`, `conflicts`, and `context.injuries`. If `conflicts ≥ aligned_non_market_signals`, demote to lean and repeat with the next candidate.
+7. Present the best bet with: pick, price, model probability, calibrated probability, de-vigged implied probability, calibrated edge, calibrated EV, confidence band (explicitly labeled as strength-of-signal, not probability), stake in units, and the top three risks from `context` (injuries, weather, market source thinness).
+8. State the runner-up and why it lost (lower calibrated EV, higher conflicts, or model-only status).
+
+#### 9.2 “Give me a 3-leg parlay for tomorrow’s early games in NFL using moneyline, over/unders, and player props”
+
+1. **Filter to tomorrow’s early NFL games.** Use `/api/events?domain=nfl` and filter `startTs` to the user’s “early” window (typically 1:00 PM ET Sunday). The worker’s window includes 9 days ahead; the agent must apply the date filter itself.
+2. **Select moneyline and total legs from the worker.** For each candidate game, take the worker’s `moneyline` and `total` quotes only if `upstream.market === "fanduel"` (ESPN-only or model-only should not anchor a parlay leg). Apply the same calibration and de-vig thresholds as §9.1.
+3. **Handle the player prop leg separately.** The worker has no prop model. Either:
+   - **Decline the prop leg** and tell the user: “The worker does not model player props; I can build a 2-leg moneyline/total parlay from worker outputs, or I can construct a prop leg from first principles and label it as an agent-side estimate.”
+   - **Build the prop leg** using the method in §7, then de-vig the prop market and compute its edge. Do not claim the prop leg came from the worker.
+4. **Correlation audit.** For every pair of legs, classify as cross-game, same-game-different-player, or same-game-same-player. Apply the §8.1 rules: multiply with a 2–5% haircut for cross-game, refuse or bound for same-game without a copula.
+5. **Compute `P_joint` and `EV_parlay`** using the offered parlay price, not the product of leg prices. If `EV_parlay ≤ 0`, return “no qualifying parlay” and explain which leg(s) dragged it negative.
+6. **Size at 0.15 × Kelly**, capped at 1–2 units.
+7. **Disclose**: which legs are worker outputs, which (if any) are agent-side, the correlation treatment, the joint probability with its uncertainty direction, and the parlay EV against the offered price.
+
+
+### 10. Error handling and refusal conditions
+
+The agent must refuse to present a pick as actionable under any of the following conditions. These are not optional caveats; they are hard gates.
+
+- **`upstream.market === null`** on every leg: the entire parlay/bet is model-only. Present as informational analysis only.
+- **`dataQuality < 0.35`** on the anchor leg: the prediction is largely a prior; do not size.
+- **`conflicts > aligned_non_market_signals`**: the ensemble is internally divided; suppress unless the user asks for a contrarian read.
+- **`EV_calibrated ≤ 0`** after shrinkage: the edge does not survive honest calibration; pass.
+- **Same-game parlay without a correlation model**: do not multiply; either decline or present as an explicitly bounded estimate.
+- **Player prop requested and the agent cannot build one from first principles with adequate data**: decline the prop leg rather than fabricate a probability.
+- **Circuit open on the market host** (`/api/health` shows `fanduel` tripped): the current cycle's odds are stale or absent; do not treat any `edge` as live.
+- **User asks for a guaranteed win, a “lock,” or a stake that exceeds the agent's bankroll caps**: refuse the framing and restate the probabilistic nature of the output.
+
+
+### 11. Research basis and limitations of this spec
+
+This specification synthesizes the worker's own documented model design with external research on the components it does not fully implement:
+
+- **De-vig waterfall**: production de-vig systems prioritize sharp anchors (Pinnacle, Circa) over single-book multiplicative de-vig. The worker uses FanDuel/ESPN, so this spec widens edge thresholds accordingly.
+- **Calibration before edge**: a calibrated probability is a precondition for edge detection; edges computed from uncalibrated probabilities are inflated by the model's overconfidence. The worker does not publish a calibration report, so this spec applies shrinkage toward the market.
+- **Confidence vs probability**: confidence scores are strength-of-signal indicators, not hit rates, and conflating them is a common industry error.
+- **Player props**: per-market models, minutes-first projection, usage elasticity, and count distributions are the consensus building blocks.
+- **Parlay correlation**: independence multiplication is a poor approximation; copulas or explicit correlation haircuts are required for serious joint-probability estimates.
+- **Agentic pipelines**: production betting agents use multi-signal consensus, confidence tiers, edge breakdowns, and explicit refusal when data is insufficient.
+
+**Limitations the agent must acknowledge to the user:**
+
+1. The worker's `prob` is **not externally calibrated** in this specification; the shrinkage factors in §5.1 are principled defaults, not fitted parameters. An agent with a settled track record of worker predictions should replace them with a fitted Platt/isotonic map.
+2. The worker's de-vig is **single-book**; edges against FanDuel are not necessarily edges against sharp consensus.
+3. The worker has **no player-prop model**; any prop leg is agent-side and must be labeled as such.
+4. The worker has **no parlay joint-probability model**; all correlation treatment is agent-side.
+5. **Odds move.** Every price in the worker's cache has a TTL (markets: 600s); the agent should re-fetch before presenting a final number and should tell the user the timestamp of the quote.
+6. **This is not financial advice.** The spec's purpose is to make the agent's arithmetic auditable, not to promise profitability. The worker's own disclaimer applies: “Model output, not financial advice. Markets move; verify live price before staking.”

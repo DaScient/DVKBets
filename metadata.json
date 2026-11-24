@@ -1,0 +1,8 @@
+{
+  "name": "Signal Wire",
+  "description": "Mobile-friendly RSS prediction feed powered by live sports and world event forecasts and real-time market movers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

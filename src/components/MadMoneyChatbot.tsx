@@ -1,0 +1,1769 @@
+import {
+  AlertTriangle,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  History,
+  MessageSquare,
+  Plus,
+  RotateCcw,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { DESK_DOMAIN_LABELS, type DeskStructuredCards } from '../types/chatbot';
+import type {
+  DvkChatMessage,
+  DvkChatMode,
+  DvkConversation,
+  WorkerHealthSummary,
+} from '../types/dvk';
+import type { EngineStatusResponse } from '../types/insights';
+import { BOOK_LABELS } from '../types/sports';
+import { normalizeAssistantMessage } from '../utils/dvkPayloadParser';
+import { DvkPickCards } from './dvk/DvkPickCards';
+import { MarkdownProse } from './dvk/MarkdownProse';
+import type { LegalDocSection } from './LegalComplianceModal';
+
+const US_STATE_OPTIONS = [
+  { code: 'CA', label: 'CA — California' },
+  { code: 'NY', label: 'NY — New York' },
+  { code: 'NJ', label: 'NJ — New Jersey' },
+  { code: 'PA', label: 'PA — Pennsylvania' },
+  { code: 'OH', label: 'OH — Ohio' },
+  { code: 'MA', label: 'MA — Massachusetts' },
+  { code: 'IL', label: 'IL — Illinois' },
+  { code: 'VA', label: 'VA — Virginia' },
+  { code: 'CO', label: 'CO — Colorado' },
+  { code: 'MI', label: 'MI — Michigan' },
+  { code: 'AZ', label: 'AZ — Arizona' },
+  { code: 'FL', label: 'FL — Florida' },
+  { code: 'NV', label: 'NV — Nevada' },
+  { code: 'MD', label: 'MD — Maryland' },
+  { code: 'LA', label: 'LA — Louisiana' },
+  { code: 'NC', label: 'NC — North Carolina' },
+  { code: 'IN', label: 'IN — Indiana' },
+  { code: 'TN', label: 'TN — Tennessee' },
+  { code: 'TX', label: 'TX — Texas' },
+];
+
+const EIGHT_DOMAIN_PROMPTS: Array<{
+  domainLabel: string;
+  label: string;
+  prompt: string;
+  sportDomain?: string;
+}> = [
+  {
+    domainLabel: '1. Cross-Book Arb & Middles',
+    label: 'NFL arbs: FanDuel vs DraftKings vs Fanatics',
+    prompt:
+      'Find any pure arbitrage lines, cross-book middles, or tightest near-arbs for the 11-22 NFL slate across FanDuel, DraftKings, and Fanatics with $100 stake splits.',
+    sportDomain: 'nfl',
+  },
+  {
+    domainLabel: '2. Live In-Play & Latency',
+    label: 'Live red-zone latency & pace totals',
+    prompt:
+      'Check live in-play games right now, verify oddsLatencyMs against ESPN play-by-play for stale lines, and flag any pace-adjusted total divergence > 3.5 pts.',
+  },
+  {
+    domainLabel: '3. Player Props & SGPs',
+    label: 'Player props, injury check & SGP tax',
+    prompt:
+      'Evaluate available NFL player props, check injury status and weather void risks, and analyze QB passing yards + WR1 receiving yards SGP correlation tax.',
+    sportDomain: 'nfl',
+  },
+  {
+    domainLabel: '4. Team & Game Segments',
+    label: '1Q / 1H / F5 / First Score & OT lines',
+    prompt:
+      'Audit available 1Q, 1H, First 5 Innings, First Score, and Overtime segment lines on today’s slate and compare implied probabilities.',
+  },
+  {
+    domainLabel: '5. News & Injury Attribution',
+    label: 'Breaking injury & line-move attribution',
+    prompt:
+      'Review breaking injury reports and news headlines, distinguish confirmed official/ESPN reports from unconfirmed social rumors, and report line-move reaction lag.',
+  },
+  {
+    domainLabel: '6. Futures & Prediction Markets',
+    label: 'Sportsbooks vs Polymarket & Kalshi',
+    prompt:
+      'Compare Championship and Super Bowl futures across sportsbooks vs Polymarket and Kalshi, highlighting divergences >= 4.0 pp, liquidity depth, and fee/settlement differences.',
+  },
+  {
+    domainLabel: '7. Stream Telemetry & Quality',
+    label: 'Upstream book circuits & latency audit',
+    prompt:
+      'Audit all upstream sportsbook feeds, circuit breaker states, stream latency telemetry, and which books are responding versus unavailable right now.',
+  },
+  {
+    domainLabel: '8. State Compliance',
+    label: 'Jurisdiction & college prop legality',
+    prompt:
+      'Check sportsbook legality, college player prop rules, live micro-bets, and prediction-market availability in my selected state.',
+  },
+];
+
+const FOCUS_DOMAINS = [
+  { key: 'all', label: 'All sports' },
+  { key: 'nfl', label: 'NFL' },
+  { key: 'nba', label: 'NBA' },
+  { key: 'nhl', label: 'NHL' },
+  { key: 'mlb', label: 'MLB' },
+  { key: 'ncaaf', label: 'NCAAF' },
+  { key: 'ncaab', label: 'NCAAB' },
+  { key: 'soccer', label: 'Soccer' },
+  { key: 'mma', label: 'MMA / UFC' },
+  { key: 'tennis', label: 'Tennis' },
+  { key: 'markets', label: 'Markets' },
+];
+
+function isSafeHttpUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function fmtOdds(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return v > 0 ? `+${v}` : `${v}`;
+}
+
+function fmtPct(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${(v * 100).toFixed(1)}%`;
+}
+
+function fmtUsd(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
+  return `$${Math.round(v)}`;
+}
+
+function formatShortTime(iso?: string | null): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function providerSummaryLabel(msg: DvkChatMessage): string {
+  const g = msg.providers?.gemini?.used;
+  const d = msg.providers?.deepseek?.used;
+  const w = msg.providers?.workerDesk?.used;
+  if (w) return msg.providers?.workerDesk?.model || 'Quantitative Desk';
+  if (g && d) return 'Dual Agent (Gemini + DeepSeek)';
+  if (d) return `DeepSeek (${msg.providers?.deepseek?.model || 'quant'})`;
+  if (g) return `Gemini (${msg.providers?.gemini?.model || '8-Domain Desk'})`;
+  if (msg.mode === 'worker') return 'Worker Desk';
+  if (msg.mode === 'dual') return 'Dual Agent';
+  if (msg.mode === 'deepseek') return 'DeepSeek';
+  return 'Gemini';
+}
+
+interface DeskStructuredCardsViewProps {
+  cards: DeskStructuredCards;
+}
+
+function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
+  const hasArbSection =
+    (cards.arbs && cards.arbs.length > 0) ||
+    (cards.middles && cards.middles.length > 0) ||
+    (cards.nearArbs && cards.nearArbs.length > 0) ||
+    (cards.booksResponded && cards.booksResponded.length > 0) ||
+    (cards.booksUnavailable && cards.booksUnavailable.length > 0);
+  const hasValueBets = Boolean(cards.valueBets && cards.valueBets.length > 0);
+  const hasSegments = Boolean(cards.segments && cards.segments.length > 0);
+  const hasOfficialInjuries = Boolean(cards.officialInjuries && cards.officialInjuries.length > 0);
+  const hasLive = Boolean(cards.liveSnapshots && cards.liveSnapshots.length > 0);
+  const hasProps = Boolean(cards.props && cards.props.length > 0);
+  const hasSgp = Boolean(cards.sgpEvaluation);
+  const hasCrossVenue = Boolean(cards.crossVenue && cards.crossVenue.length > 0);
+  const hasCatalysts = Boolean(cards.catalysts && cards.catalysts.length > 0);
+  const hasTelemetry = Boolean(cards.telemetry && cards.telemetry.length > 0);
+  const hasCompliance = Boolean(cards.compliance);
+
+  if (
+    !hasArbSection &&
+    !hasValueBets &&
+    !hasSegments &&
+    !hasOfficialInjuries &&
+    !hasLive &&
+    !hasProps &&
+    !hasSgp &&
+    !hasCrossVenue &&
+    !hasCatalysts &&
+    !hasTelemetry &&
+    !hasCompliance
+  ) {
+    return null;
+  }
+
+  return (
+    <div className="mt-4 space-y-3">
+      {/* Matched domain metadata line (zero pills) */}
+      {cards.matchedDomains.length > 0 && (
+        <div className="text-[11px] font-mono text-stone-500 dark:text-zinc-400">
+          Desk context:{' '}
+          <span className="text-stone-800 dark:text-zinc-200">
+            {cards.matchedDomains.map((d) => DESK_DOMAIN_LABELS[d] || d).join(' · ')}
+          </span>
+        </div>
+      )}
+
+      {/* Domain 8: State Compliance Card */}
+      {cards.compliance && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 p-3.5 text-xs space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              Jurisdiction Compliance · {cards.compliance.stateName} ({cards.compliance.stateCode})
+            </span>
+            <span
+              className={`font-mono font-semibold ${
+                cards.compliance.sportsbookLegal
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-amber-700 dark:text-amber-400'
+              }`}
+            >
+              {cards.compliance.sportsbookLegal ? 'Regulated Sportsbooks' : 'Unregulated / Informational Only'}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono tabular-nums text-[11px] text-stone-600 dark:text-zinc-400">
+            <span>
+              College Props:{' '}
+              <strong className="text-stone-900 dark:text-zinc-200">
+                {cards.compliance.collegePropsAllowed ? 'Allowed' : 'Restricted'}
+              </strong>
+            </span>
+            <span>
+              Live Micro-Bets:{' '}
+              <strong className="text-stone-900 dark:text-zinc-200">
+                {cards.compliance.liveMicroBetsAllowed ? 'Allowed' : 'Restricted'}
+              </strong>
+            </span>
+            <span>
+              SGPs:{' '}
+              <strong className="text-stone-900 dark:text-zinc-200">
+                {cards.compliance.sgpAllowed ? 'Allowed' : 'Restricted'}
+              </strong>
+            </span>
+          </div>
+          <p className="text-stone-600 dark:text-zinc-400 leading-relaxed">
+            {cards.compliance.notes} {cards.compliance.predictionMarketsNote}
+          </p>
+        </div>
+      )}
+
+      {/* Domain 1: Cross-Book Arbs, Middles & Near-Arbs */}
+      {hasArbSection && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden text-xs">
+          <div className="px-3.5 py-2.5 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              Cross-Book Efficiency Audit
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+              Responded:{' '}
+              {cards.booksResponded && cards.booksResponded.length > 0
+                ? cards.booksResponded.map((b) => BOOK_LABELS[b] || b).join(', ')
+                : 'None'}
+            </span>
+          </div>
+
+          {cards.booksUnavailable && cards.booksUnavailable.length > 0 && (
+            <div className="px-3.5 py-2 border-b border-stone-200/80 dark:border-zinc-800/80 text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50/50 dark:bg-amber-950/20">
+              Unavailable books:{' '}
+              {cards.booksUnavailable
+                .map((b) => `${BOOK_LABELS[b.book] || b.book} (${b.reason})`)
+                .join(' · ')}
+            </div>
+          )}
+
+          {cards.arbs && cards.arbs.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                    <th className="py-2 px-3 font-medium">Event / Market</th>
+                    <th className="py-2 px-2.5 font-medium">Leg A</th>
+                    <th className="py-2 px-2.5 font-medium">Leg B</th>
+                    <th className="py-2 px-2.5 font-medium text-right">Implied Sum</th>
+                    <th className="py-2 px-2.5 font-medium text-right">ROI</th>
+                    <th className="py-2 px-3 font-medium text-right">$100 Split</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                  {cards.arbs.slice(0, 6).map((a) => (
+                    <tr key={a.id}>
+                      <td className="py-2 px-3">
+                        <div className="font-medium text-stone-900 dark:text-zinc-100">
+                          {a.eventName}
+                        </div>
+                        <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                          {a.league} · {a.market}
+                          {a.line != null ? ` (${a.line})` : ''}
+                          {a.palpRisk ? (
+                            <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                              {' '}
+                              · PALP-RISK (&gt;8.5%)
+                            </span>
+                          ) : null}
+                          {a.staleWarning ? (
+                            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                              {' '}
+                              · STALE (&gt;10m)
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="py-2 px-2.5 font-mono tabular-nums text-stone-800 dark:text-zinc-200">
+                        {a.sideALabel} {fmtOdds(a.priceA)}
+                        <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                          {BOOK_LABELS[a.bookA] || a.bookA}
+                        </div>
+                      </td>
+                      <td className="py-2 px-2.5 font-mono tabular-nums text-stone-800 dark:text-zinc-200">
+                        {a.sideBLabel} {fmtOdds(a.priceB)}
+                        <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                          {BOOK_LABELS[a.bookB] || a.bookB}
+                        </div>
+                      </td>
+                      <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                        {a.impliedSum.toFixed(4)}
+                      </td>
+                      <td className="py-2 px-2.5 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                        +{a.roiPct.toFixed(2)}%
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-stone-900 dark:text-zinc-100">
+                        ${a.stakeA100} / ${a.stakeB100}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-3.5 py-2.5 text-stone-600 dark:text-zinc-400 border-b border-stone-200/80 dark:border-zinc-800/80">
+              Zero qualifying pure arbs (impliedSum &lt; 0.996 across distinct books on exact lines)
+              are open right now.
+            </div>
+          )}
+
+          {cards.middles && cards.middles.length > 0 && (
+            <div className="px-3.5 py-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                Active Cross-Book Middles (Not Pure Arbs)
+              </div>
+              {cards.middles.slice(0, 4).map((m) => (
+                <div
+                  key={m.id}
+                  className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                >
+                  <span className="text-stone-800 dark:text-zinc-200">
+                    <strong>{m.eventName}</strong> · {m.sideALabel} ({BOOK_LABELS[m.bookA]}{' '}
+                    {fmtOdds(m.priceA)}) vs {m.sideBLabel} ({BOOK_LABELS[m.bookB]}{' '}
+                    {fmtOdds(m.priceB)})
+                  </span>
+                  <span className="font-mono tabular-nums text-[11px] text-stone-600 dark:text-zinc-400">
+                    Gap {m.gapPoints} pts · Hold {m.holdCostPct.toFixed(2)}% · ${m.stakeA100}/$
+                    {m.stakeB100}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {cards.nearArbs && cards.nearArbs.length > 0 && (
+            <div className="px-3.5 py-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                Tightest Near-Arbs (Lowest Implied Sum)
+              </div>
+              {cards.nearArbs.slice(0, 4).map((n) => (
+                <div
+                  key={n.id}
+                  className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                >
+                  <span className="text-stone-800 dark:text-zinc-200">
+                    <strong>{n.eventName}</strong> ({n.market}) · {n.sideALabel}{' '}
+                    {fmtOdds(n.priceA)} ({BOOK_LABELS[n.bookA]}) / {n.sideBLabel}{' '}
+                    {fmtOdds(n.priceB)} ({BOOK_LABELS[n.bookB]})
+                  </span>
+                  <span className="font-mono tabular-nums text-[11px] text-stone-600 dark:text-zinc-400">
+                    Sum {n.impliedSum.toFixed(4)} · Hold {n.holdPct.toFixed(2)}% · ${n.stakeA100}/$
+                    {n.stakeB100}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Multi-Provider +EV Value Bets */}
+      {hasValueBets && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              +EV Sharp Value Bets (Multi-Book Consensus)
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+              {cards.valueBets!.length} flagged
+            </span>
+          </div>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                <th className="py-2 px-3 font-medium">Event · Market</th>
+                <th className="py-2 px-2.5 font-medium">Selection &amp; Book</th>
+                <th className="py-2 px-2.5 font-medium text-right">Book / Fair</th>
+                <th className="py-2 px-3 font-medium text-right">Edge</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              {cards.valueBets!.slice(0, 6).map((vb) => (
+                <tr key={vb.id}>
+                  <td className="py-2 px-3">
+                    <div className="font-medium text-stone-900 dark:text-zinc-100">
+                      {vb.eventName}
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                      {vb.league} · {vb.market}
+                      {vb.palpRisk ? (
+                        <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                          {' '}
+                          · PALP-RISK (&gt;8.5%)
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td className="py-2 px-2.5">
+                    <div className="font-medium text-stone-800 dark:text-zinc-200">
+                      {vb.selection}
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                      {vb.bookLabel || BOOK_LABELS[vb.book] || vb.book} · {vb.sourceProvider}
+                    </div>
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                    {fmtOdds(vb.bookOdds)} / {fmtOdds(vb.fairOdds)}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                    +{vb.edgePct.toFixed(1)}%
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Domain 4: Game Segments (1Q / 1H / F5 / First Score / OT) */}
+      {hasSegments && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              Game Segments (1Q / 1H / F5 / First Score / OT)
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+              {cards.segments!.length} lines
+            </span>
+          </div>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                <th className="py-2 px-3 font-medium">Event · Segment</th>
+                <th className="py-2 px-2.5 font-medium">Book</th>
+                <th className="py-2 px-2.5 font-medium text-right">Line</th>
+                <th className="py-2 px-3 font-medium text-right">Prices</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              {cards.segments!.slice(0, 8).map((seg) => (
+                <tr key={seg.id}>
+                  <td className="py-2 px-3">
+                    <div className="font-medium text-stone-900 dark:text-zinc-100">
+                      {seg.eventName}
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                      {seg.league} · {seg.segment} · {seg.marketType}
+                    </div>
+                  </td>
+                  <td className="py-2 px-2.5 text-stone-700 dark:text-zinc-300">
+                    {seg.bookLabel || BOOK_LABELS[seg.book] || seg.book}
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                    {seg.line != null ? seg.line : '—'}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">
+                    {seg.sideALabel} {fmtOdds(seg.sideAPrice)} / {seg.sideBLabel}{' '}
+                    {fmtOdds(seg.sideBPrice)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Domain 2: Live In-Play Latency & Pace */}
+      {hasLive && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs">
+          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+            Live In-Play Feed &amp; Latency Status
+          </div>
+          {cards.liveSnapshots!.slice(0, 5).map((g) => (
+            <div key={g.eventId} className="px-3.5 py-2.5 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-stone-900 dark:text-zinc-100">
+                  {g.eventName || `${g.awayTeam || 'Away'} @ ${g.homeTeam || 'Home'}`}
+                </span>
+                <span className="font-mono tabular-nums text-stone-800 dark:text-zinc-200">
+                  {g.awayScore ?? 0}–{g.homeScore ?? 0} · {g.periodLabel || `P${g.period ?? 0}`}{' '}
+                  {g.clock || ''}
+                  {g.isRedZone ? ' · RED ZONE' : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+                <span>
+                  oddsLatencyMs:{' '}
+                  <strong
+                    className={
+                      g.staleLiveLine
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }
+                  >
+                    {g.oddsLatencyMs != null ? `${(g.oddsLatencyMs / 1000).toFixed(1)}s` : 'N/A'}
+                  </strong>
+                </span>
+                {g.paceAdjustedTotal != null && (
+                  <span>
+                    Pace Proj: {g.paceAdjustedTotal.toFixed(1)}
+                    {g.liveTotal != null ? ` vs Live ${g.liveTotal}` : ''}
+                    {g.totalDivergencePts != null
+                      ? ` (${g.totalDivergencePts > 0 ? '+' : ''}${g.totalDivergencePts.toFixed(1)} pts)`
+                      : ''}
+                  </span>
+                )}
+              </div>
+              {g.latencyWarning && (
+                <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                  {g.latencyWarning}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Domain 3: SGP Evaluation & Player Props */}
+      {hasSgp && cards.sgpEvaluation && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3.5 text-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              SGP Correlation &amp; Tax Audit
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-stone-700 dark:text-zinc-300">
+              Uncorrelated: {cards.sgpEvaluation.uncorrelatedCombinedDecimal.toFixed(2)}x (
+              {cards.sgpEvaluation.uncorrelatedAmericanOdds}) · Correlation Tax:{' '}
+              <strong>{cards.sgpEvaluation.correlationTaxPct.toFixed(1)}%</strong>
+            </span>
+          </div>
+          {cards.sgpEvaluation.correlationNotes.length > 0 && (
+            <ul className="space-y-1 text-stone-600 dark:text-zinc-400 list-disc pl-4">
+              {cards.sgpEvaluation.correlationNotes.map((note, idx) => (
+                <li key={idx}>{note}</li>
+              ))}
+            </ul>
+          )}
+          {cards.sgpEvaluation.voidAndWeatherFlags.length > 0 && (
+            <div className="text-amber-800 dark:text-amber-300">
+              Risk flags: {cards.sgpEvaluation.voidAndWeatherFlags.join(' · ')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {hasProps && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 text-[11px] text-stone-500 dark:text-zinc-400">
+                <th className="py-2 px-3 font-medium">Player · Team</th>
+                <th className="py-2 px-2.5 font-medium">Market / Line</th>
+                <th className="py-2 px-2.5 font-medium">Status</th>
+                <th className="py-2 px-2.5 font-medium text-right">Proj vs Line</th>
+                <th className="py-2 px-3 font-medium text-right">O/U Price</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              {cards.props!.slice(0, 6).map((p, idx) => (
+                <tr key={p.id || `${p.playerId}-${idx}`}>
+                  <td className="py-2 px-3">
+                    <span className="font-medium text-stone-900 dark:text-zinc-100">
+                      {p.playerName}
+                    </span>{' '}
+                    <span className="text-stone-500 dark:text-zinc-400">
+                      {p.position} · {p.team}
+                    </span>
+                  </td>
+                  <td className="py-2 px-2.5 font-mono tabular-nums">
+                    <div>
+                      {p.marketType.replace(/_/g, ' ')} {p.line}
+                    </div>
+                    <div className="text-[10px] text-stone-500 dark:text-zinc-400">
+                      {BOOK_LABELS[p.book] || p.book}
+                      {p.ladders && p.ladders.length > 0 ? ` · ${p.ladders.length} ladders` : ''}
+                    </div>
+                  </td>
+                  <td
+                    className={`py-2 px-2.5 font-mono ${
+                      p.voidUsageRisk
+                        ? 'text-rose-700 dark:text-rose-400 font-semibold'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    {p.injuryStatus}
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                    {p.blendedProjection != null ? p.blendedProjection.toFixed(1) : '—'}
+                    {p.lineDelta != null
+                      ? ` (${p.lineDelta > 0 ? '+' : ''}${p.lineDelta.toFixed(1)})`
+                      : ''}
+                    {p.edgePct != null && Number.isFinite(p.edgePct) ? (
+                      <div className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                        Edge {p.edgePct > 0 ? '+' : ''}
+                        {p.edgePct.toFixed(1)}%
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">
+                    {fmtOdds(p.overPrice)} / {fmtOdds(p.underPrice)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Official League Injury & Availability Alerts (Realtime Sports API) */}
+      {hasOfficialInjuries && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs">
+          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-zinc-900/50 flex items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              Official League Injury &amp; Availability Feed
+            </span>
+            <span className="font-mono text-[11px] text-stone-500 dark:text-zinc-400">
+              {cards.officialInjuries!.length} reports
+            </span>
+          </div>
+          {cards.officialInjuries!.slice(0, 6).map((inj, idx) => (
+            <div
+              key={`${inj.playerId}-${idx}`}
+              className="px-3.5 py-2 flex flex-wrap items-baseline justify-between gap-2"
+            >
+              <span className="text-stone-800 dark:text-zinc-200">
+                <strong>{inj.playerName}</strong> ({inj.team} · {inj.position || inj.league}) —{' '}
+                {inj.injury || inj.detail || 'Availability update'}
+              </span>
+              <span
+                className={`font-mono text-[11px] font-semibold ${
+                  inj.status === 'OUT' || inj.status === 'DOUBTFUL' || inj.status === 'SUSPENDED'
+                    ? 'text-rose-700 dark:text-rose-400'
+                    : inj.status === 'QUESTIONABLE' || inj.status === 'DAY_TO_DAY'
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {inj.status}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Domain 6: Cross-Venue Futures & Prediction Markets */}
+      {hasCrossVenue && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+            Cross-Venue Futures &amp; Prediction Markets
+          </div>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                <th className="py-2 px-3 font-medium">Market</th>
+                <th className="py-2 px-2.5 font-medium text-right">Book</th>
+                <th className="py-2 px-2.5 font-medium text-right">Poly / Kalshi</th>
+                <th className="py-2 px-2.5 font-medium text-right">Delta</th>
+                <th className="py-2 px-3 font-medium text-right">Liquidity</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              {cards.crossVenue!.slice(0, 6).map((m) => (
+                <tr key={m.id}>
+                  <td className="py-2 px-3">
+                    <div className="font-medium text-stone-900 dark:text-zinc-100">
+                      {m.eventTitle}
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                      {m.feeStructureNote}
+                    </div>
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                    {fmtPct(m.sportsbookProb)}
+                    <div className="text-[10px] text-stone-500 dark:text-zinc-400">
+                      {BOOK_LABELS[m.sportsbookBook]}
+                    </div>
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                    {m.polymarketProb != null ? `P ${fmtPct(m.polymarketProb)}` : '—'}
+                    {m.kalshiProb != null ? ` · K ${fmtPct(m.kalshiProb)}` : ''}
+                  </td>
+                  <td
+                    className={`py-2 px-2.5 text-right font-mono tabular-nums font-semibold ${
+                      m.flaggedDivergence
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-stone-700 dark:text-zinc-300'
+                    }`}
+                  >
+                    {m.divergencePts > 0 ? '+' : ''}
+                    {m.divergencePts.toFixed(1)} pp
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums">
+                    {fmtUsd(m.liquidityUsd)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Domain 5: Breaking News & Injury Attribution */}
+      {hasCatalysts && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs">
+          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+            News &amp; Injury Catalysts
+          </div>
+          {cards.catalysts!.slice(0, 5).map((c) => (
+            <div key={c.id} className="px-3.5 py-2 space-y-0.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-medium text-stone-900 dark:text-zinc-100">
+                  {isSafeHttpUrl(c.url) ? (
+                    <a
+                      href={c.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>{c.headline}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0 text-stone-400" />
+                    </a>
+                  ) : (
+                    c.headline
+                  )}
+                </span>
+                <span
+                  className={`font-mono text-[11px] shrink-0 ${
+                    c.confirmed
+                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                      : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  {c.confirmed ? 'OFFICIAL / ESPN' : 'UNCONFIRMED MEDIA'}
+                </span>
+              </div>
+              <div className="text-[11px] font-mono text-stone-500 dark:text-zinc-400">
+                {c.source} · {c.catalystCategory}
+                {c.matchedEventName ? ` · Matched: ${c.matchedEventName}` : ''}
+                {c.reactionSeconds != null ? ` · Line lag: ${c.reactionSeconds}s` : ''}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Domain 7: Stream Telemetry */}
+      {hasTelemetry && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+            Multi-Tier Stream Telemetry
+          </div>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                <th className="py-1.5 px-3 font-medium">Feed</th>
+                <th className="py-1.5 px-2 font-medium">Tier</th>
+                <th className="py-1.5 px-2 font-medium">Status</th>
+                <th className="py-1.5 px-2 font-medium text-right">Latency</th>
+                <th className="py-1.5 px-3 font-medium">Note</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              {cards.telemetry!.slice(0, 8).map((t, idx) => (
+                <tr key={t.key || `${t.source}-${idx}`}>
+                  <td className="py-1.5 px-3 font-medium text-stone-900 dark:text-zinc-100">
+                    {t.source}
+                  </td>
+                  <td className="py-1.5 px-2 font-mono tabular-nums text-stone-500 dark:text-zinc-400">
+                    T{t.tier}
+                  </td>
+                  <td
+                    className={`py-1.5 px-2 font-mono font-semibold ${
+                      t.status === 'healthy'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : t.status === 'open'
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {t.status}
+                  </td>
+                  <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                    {t.latencyMs != null ? `${t.latencyMs}ms` : '—'}
+                  </td>
+                  <td className="py-1.5 px-3 text-[11px] text-stone-500 dark:text-zinc-400">
+                    {t.note || (t.configured ? 'Active' : 'Optional key unset')}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface AssistantAuditDrawerProps {
+  message: DvkChatMessage;
+}
+
+function AssistantAuditDrawer({ message }: AssistantAuditDrawerProps) {
+  const [open, setOpen] = useState(false);
+  const [showReasoning, setShowReasoning] = useState(false);
+
+  const stepCount = message.protocolSteps?.length ?? 0;
+  const toolCount = message.toolCalls?.length ?? 0;
+  const sourceCount = message.groundingSources?.length ?? 0;
+  const hasReasoning = Boolean(message.deepseekReasoning);
+
+  if (stepCount === 0 && toolCount === 0 && sourceCount === 0 && !hasReasoning) return null;
+
+  return (
+    <div className="mt-3 pt-2.5 border-t border-stone-200/70 dark:border-zinc-800/70">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100 transition-colors py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded"
+      >
+        {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        <span>
+          Audit trail
+          {toolCount > 0 ? ` · ${toolCount} live tools` : ''}
+          {stepCount > 0 ? ` · ${stepCount} steps` : ''}
+          {sourceCount > 0 ? ` · ${sourceCount} web sources` : ''}
+          {hasReasoning ? ' · DeepSeek reasoning' : ''}
+        </span>
+      </button>
+
+      {open && (
+        <div className="mt-2.5 space-y-3 text-xs">
+          {toolCount > 0 && (
+            <div className="space-y-1.5">
+              <div className="font-medium text-stone-700 dark:text-zinc-300">
+                Agentic tool invocations
+              </div>
+              <ol className="space-y-1 text-stone-600 dark:text-zinc-400">
+                {message.toolCalls!.map((tc, idx) => {
+                  const isErr = tc.summary.toLowerCase().startsWith('tool error');
+                  return (
+                    <li key={`${tc.tool}-${idx}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span
+                        className={`font-mono text-[11px] shrink-0 ${
+                          isErr
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {isErr ? 'ERR' : 'TOOL'}
+                      </span>
+                      <span className="font-mono text-[11px] font-medium text-stone-800 dark:text-zinc-200">
+                        {tc.tool}
+                      </span>
+                      <span className="font-mono tabular-nums text-[10px] text-stone-400 dark:text-zinc-500">
+                        ({tc.latencyMs}ms)
+                      </span>
+                      <span className="text-stone-600 dark:text-zinc-400">{tc.summary}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          )}
+
+          {stepCount > 0 && (
+            <div className="space-y-1.5">
+              <div className="font-medium text-stone-700 dark:text-zinc-300">Protocol execution</div>
+              <ol className="space-y-1 text-stone-600 dark:text-zinc-400">
+                {message.protocolSteps!.map((s, idx) => (
+                  <li key={idx} className="flex items-baseline gap-2">
+                    <span
+                      className={`font-mono text-[11px] shrink-0 ${
+                        s.status === 'warn'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {s.status === 'warn' ? 'WARN' : 'OK'}
+                    </span>
+                    <span className="font-medium text-stone-800 dark:text-zinc-200">{s.step}:</span>
+                    <span className="text-stone-600 dark:text-zinc-400">{s.detail}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          {sourceCount > 0 && (
+            <div className="space-y-1.5">
+              <div className="font-medium text-stone-700 dark:text-zinc-300">
+                Live web grounding sources
+              </div>
+              <ul className="space-y-1">
+                {message.groundingSources!.map((src, idx) =>
+                  isSafeHttpUrl(src.uri) ? (
+                    <li key={idx}>
+                      <a
+                        href={src.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline break-all"
+                      >
+                        <span>{src.title}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    </li>
+                  ) : null
+                )}
+              </ul>
+            </div>
+          )}
+
+          {hasReasoning && (
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => setShowReasoning((v) => !v)}
+                className="font-medium text-stone-700 dark:text-zinc-300 hover:text-stone-950 dark:hover:text-zinc-100 underline underline-offset-2"
+              >
+                {showReasoning ? 'Hide DeepSeek reasoning trace' : 'Show DeepSeek reasoning trace'}
+              </button>
+              {showReasoning && (
+                <pre className="p-3 rounded-lg bg-stone-100 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-[11px] leading-relaxed font-mono text-stone-700 dark:text-zinc-300 whitespace-pre-wrap overflow-x-auto max-h-64">
+                  {message.deepseekReasoning}
+                </pre>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface MadMoneyChatbotProps {
+  conversations: DvkConversation[];
+  activeConversation: DvkConversation;
+  sending: boolean;
+  mode: DvkChatMode;
+  domainFocus: string;
+  userState: string;
+  bankroll: number | null;
+  health: WorkerHealthSummary | null;
+  engines: EngineStatusResponse | null;
+  draftInput: string;
+  onDraftChange: (value: string) => void;
+  onModeChange: (mode: DvkChatMode) => void;
+  onDomainFocusChange: (domain: string) => void;
+  onUserStateChange: (stateCode: string) => void;
+  onBankrollChange: (bankroll: number | null) => void;
+  onSelectConversation: (id: string) => void;
+  onNewConversation: () => void;
+  onDeleteConversation: (id: string) => void;
+  onSendMessage: (overrideText?: string, overrideDomain?: string) => void;
+  onRetryMessage?: (messageId: string) => void;
+  onStopRequest: () => void;
+  onInspectEvent: (eventId: string) => void;
+  onOpenLegal?: (section: LegalDocSection) => void;
+  onOpenDonation?: () => void;
+}
+
+export function MadMoneyChatbot({
+  conversations,
+  activeConversation,
+  sending,
+  mode,
+  domainFocus,
+  userState,
+  bankroll,
+  health,
+  engines,
+  draftInput,
+  onDraftChange,
+  onModeChange,
+  onDomainFocusChange,
+  onUserStateChange,
+  onBankrollChange,
+  onSelectConversation,
+  onNewConversation,
+  onDeleteConversation,
+  onSendMessage,
+  onRetryMessage,
+  onStopRequest,
+  onInspectEvent,
+  onOpenLegal,
+  onOpenDonation,
+}: MadMoneyChatbotProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [bankrollDraft, setBankrollDraft] = useState(bankroll ? String(bankroll) : '');
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    setBankrollDraft(bankroll ? String(bankroll) : '');
+  }, [bankroll]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [activeConversation.messages.length, sending]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(180, Math.max(48, el.scrollHeight))}px`;
+  }, [draftInput]);
+
+  const handleBankrollBlur = () => {
+    const cleaned = bankrollDraft.replace(/[^0-9.]/g, '');
+    if (!cleaned) {
+      onBankrollChange(null);
+      return;
+    }
+    const n = Number(cleaned);
+    if (Number.isFinite(n) && n >= 10 && n <= 10_000_000) {
+      onBankrollChange(Math.round(n));
+    } else {
+      setBankrollDraft(bankroll ? String(bankroll) : '');
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (!sending && draftInput.trim().length >= 2) {
+        onSendMessage();
+      }
+    }
+  };
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full">
+      <div className="p-4 border-b border-stone-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            onNewConversation();
+            setSidebarOpen(false);
+          }}
+          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold text-stone-900 dark:text-zinc-100 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>New conversation</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(false)}
+          aria-label="Close sidebar"
+          className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-zinc-100"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Conversation list */}
+      <div className="flex-1 min-h-[120px] overflow-y-auto p-3 space-y-1">
+        <div className="px-2 py-1 text-xs font-medium text-stone-500 dark:text-zinc-400">
+          Desk Sessions
+        </div>
+        {conversations.map((conv) => {
+          const active = conv.id === activeConversation.id;
+          const isRunning = conv.messages.some(
+            (m) => m.role === 'assistant' && m.status === 'pending'
+          );
+          return (
+            <div
+              key={conv.id}
+              className={`group flex items-center gap-1 rounded-lg transition-colors ${
+                active
+                  ? 'bg-stone-200/80 dark:bg-zinc-800/90 text-stone-950 dark:text-zinc-50'
+                  : 'text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-900'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectConversation(conv.id);
+                  setSidebarOpen(false);
+                }}
+                className="flex-1 min-w-0 min-h-[40px] px-2.5 py-2 text-left flex items-center gap-2 text-xs font-medium"
+              >
+                <MessageSquare
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isRunning
+                      ? 'text-emerald-600 dark:text-emerald-400 animate-pulse'
+                      : 'text-stone-400 dark:text-zinc-500'
+                  }`}
+                />
+                <span className="truncate flex-1">{conv.title}</span>
+                {isRunning && (
+                  <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 shrink-0">
+                    Running
+                  </span>
+                )}
+              </button>
+              {conversations.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteConversation(conv.id)}
+                  aria-label={`Delete ${conv.title}`}
+                  className="min-h-[36px] min-w-[32px] inline-flex items-center justify-center text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 opacity-70 group-hover:opacity-100 transition-opacity"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Jurisdiction, Bankroll & Live Worker Readiness */}
+      <div className="p-4 border-t border-stone-200 dark:border-zinc-800 space-y-4 overflow-y-auto max-h-[68%]">
+        <div>
+          <label
+            htmlFor="dvk-user-state"
+            className="block text-xs font-medium text-stone-700 dark:text-zinc-300"
+          >
+            Jurisdiction (compliance context)
+          </label>
+          <select
+            id="dvk-user-state"
+            value={userState}
+            onChange={(e) => onUserStateChange(e.target.value)}
+            className="mt-1.5 w-full min-h-[38px] px-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-900 dark:text-zinc-100 focus:outline-none focus:border-emerald-600"
+          >
+            {US_STATE_OPTIONS.map((st) => (
+              <option key={st.code} value={st.code}>
+                {st.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="dvk-bankroll"
+            className="block text-xs font-medium text-stone-700 dark:text-zinc-300"
+          >
+            Bankroll cap (optional, 2% max)
+          </label>
+          <div className="mt-1.5 relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-stone-400 dark:text-zinc-500">
+              $
+            </span>
+            <input
+              id="dvk-bankroll"
+              type="text"
+              inputMode="numeric"
+              value={bankrollDraft}
+              onChange={(e) => setBankrollDraft(e.target.value)}
+              onBlur={handleBankrollBlur}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleBankrollBlur();
+              }}
+              placeholder="Unit sizing only"
+              className="w-full min-h-[38px] pl-6 pr-3 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs font-mono tabular-nums text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-emerald-600"
+            />
+          </div>
+          {bankroll && (
+            <p className="mt-1 text-[11px] font-mono tabular-nums text-stone-500 dark:text-zinc-400">
+              Single max: ${(bankroll * 0.02).toFixed(0)} · Parlay max: ${(bankroll * 0.015).toFixed(0)}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1 text-[11px] text-stone-500 dark:text-zinc-400">
+          <div className="font-medium text-stone-700 dark:text-zinc-300">Upstream &amp; Agents</div>
+          <div className="flex items-center justify-between font-mono tabular-nums">
+            <span>BetsWorker</span>
+            <span className="text-emerald-700 dark:text-emerald-400">
+              {health?.runtime === 'embedded' ? `Embedded v${health.version || '1.0'}` : health ? 'Online' : 'Checking'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between font-mono tabular-nums">
+            <span>FanDuel</span>
+            <span
+              className={
+                health?.fanduelCircuitOpen
+                  ? 'text-rose-700 dark:text-rose-400 font-semibold'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }
+            >
+              {health ? (health.fanduelCircuitOpen ? 'Circuit Open' : 'Nominal') : 'Checking'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between font-mono tabular-nums">
+            <span>ESPN</span>
+            <span
+              className={
+                health?.espnCircuitOpen
+                  ? 'text-rose-700 dark:text-rose-400 font-semibold'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }
+            >
+              {health ? (health.espnCircuitOpen ? 'Circuit Open' : 'Nominal') : 'Checking'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between font-mono tabular-nums">
+            <span>Gemini Desk</span>
+            <span
+              className={
+                engines?.gemini.configured
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-amber-700 dark:text-amber-400'
+              }
+            >
+              {engines ? (engines.gemini.configured ? 'Ready' : 'Not set') : 'Checking'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between font-mono tabular-nums">
+            <span>DeepSeek</span>
+            <span
+              className={
+                engines?.deepseek.configured
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-amber-700 dark:text-amber-400'
+              }
+            >
+              {engines ? (engines.deepseek.configured ? 'Ready' : 'Not set') : 'Checking'}
+            </span>
+          </div>
+          {engines?.dataTiers && (
+            <div className="pt-2 mt-2 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1">
+              <div className="font-medium text-stone-700 dark:text-zinc-300">Market Data Tiers</div>
+              {(
+                [
+                  { label: 'PropLine API', item: engines.dataTiers.propLine },
+                  { label: 'Odds-API.io / v4', item: engines.dataTiers.oddsApi },
+                  { label: 'SportsGameOdds', item: engines.dataTiers.sportsGameOdds },
+                  { label: 'GetOdds API', item: engines.dataTiers.getOdds },
+                  { label: 'Realtime Sports', item: engines.dataTiers.realtimeSports },
+                ] as const
+              ).map(({ label, item }) => (
+                <div key={label} className="flex items-center justify-between font-mono tabular-nums">
+                  <span>{label}</span>
+                  <span
+                    className={
+                      item.configured
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-stone-400 dark:text-zinc-500'
+                    }
+                  >
+                    {item.configured ? 'Active' : 'Unset'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Subtle DVKbets Legal & Contact Micro-Footer */}
+        <div className="pt-3 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1 text-[11px] text-stone-500 dark:text-zinc-500">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                onOpenLegal?.('terms');
+              }}
+              className="hover:text-stone-900 dark:hover:text-zinc-200 hover:underline underline-offset-2 transition-colors"
+            >
+              Terms
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                onOpenLegal?.('privacy');
+              }}
+              className="hover:text-stone-900 dark:hover:text-zinc-200 hover:underline underline-offset-2 transition-colors"
+            >
+              Privacy
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                onOpenLegal?.('responsible');
+              }}
+              className="hover:text-stone-900 dark:hover:text-zinc-200 hover:underline underline-offset-2 transition-colors"
+            >
+              Responsible Gaming
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <a
+              href="mailto:support@dvkbets.com"
+              className="hover:text-stone-900 dark:hover:text-zinc-200 hover:underline underline-offset-2 transition-colors"
+            >
+              Support
+            </a>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                onOpenLegal?.('contact');
+              }}
+              className="hover:text-stone-900 dark:hover:text-zinc-200 hover:underline underline-offset-2 transition-colors"
+            >
+              Affiliates &amp; Legal
+            </button>
+            <span aria-hidden="true">·</span>
+            {onOpenDonation && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    onOpenDonation();
+                  }}
+                  className="hover:text-stone-900 dark:hover:text-zinc-200 hover:underline underline-offset-2 transition-colors"
+                >
+                  Donate
+                </button>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            <span>DVKbets™ 18+</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const hasMessages = activeConversation.messages.length > 0;
+
+  return (
+    <div className="flex-1 flex min-h-0 max-w-[1440px] w-full mx-auto">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col w-[272px] shrink-0 border-r border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-950">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Slide-Over Thread Drawer */}
+      {sidebarOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-black/40"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 w-[284px] max-w-[85vw] bg-stone-50 dark:bg-zinc-950 border-r border-stone-200 dark:border-zinc-800 h-full">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Conversational Canvas */}
+      <section className="flex-1 flex flex-col min-w-0 bg-white dark:bg-zinc-950/60">
+        {/* Mobile compact bar */}
+        <div className="lg:hidden flex items-center justify-between px-4 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-950">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            className="min-h-[38px] inline-flex items-center gap-1.5 text-xs font-medium text-stone-700 dark:text-zinc-300"
+          >
+            <History className="w-4 h-4" />
+            <span className="truncate max-w-[180px]">{activeConversation.title}</span>
+          </button>
+          <span className="text-[11px] font-mono text-stone-500 dark:text-zinc-400">
+            State: {userState}
+          </span>
+        </div>
+
+        {/* Circuit breaker banner if upstream market is tripped */}
+        {health?.marketCircuitWarning && (
+          <div className="px-4 sm:px-6 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-900/50 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{health.marketCircuitWarning}</span>
+          </div>
+        )}
+
+        {/* Message Scroll Area */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+          <div className="max-w-3xl mx-auto">
+            {!hasMessages ? (
+              <div className="py-6 sm:py-10 space-y-7">
+                <div className="space-y-2.5">
+                  <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-stone-950 dark:text-zinc-50">
+                    Don&apos;s Vegas Killer
+                  </h1>
+                  <p className="text-sm sm:text-base text-stone-600 dark:text-zinc-400 max-w-2xl leading-relaxed">
+                    Chat naturally, ask sports-betting math questions, check a specific matchup or
+                    player, or run deep 8-domain research across live odds, arbs, props, in-play
+                    latency, Polymarket/Kalshi futures, and{' '}
+                    <span className="font-mono text-[13px] text-stone-900 dark:text-zinc-100">
+                      {userState}
+                    </span>{' '}
+                    state rules.
+                  </p>
+                </div>
+
+                {/* 8-Domain Starter Grid */}
+                <div className="space-y-2.5">
+                  <div className="text-xs font-medium text-stone-500 dark:text-zinc-400">
+                    Query any of the 8 desk domains
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {EIGHT_DOMAIN_PROMPTS.map((item) => (
+                      <button
+                        key={item.domainLabel}
+                        type="button"
+                        disabled={sending}
+                        onClick={() => onSendMessage(item.prompt, item.sportDomain)}
+                        className="text-left p-3.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/50 dark:bg-zinc-900/40 hover:border-stone-300 dark:hover:border-zinc-700 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                      >
+                        <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                          {item.domainLabel}
+                        </div>
+                        <div className="mt-0.5 text-sm font-semibold text-stone-900 dark:text-zinc-100">
+                          {item.label}
+                        </div>
+                        <p className="mt-1 text-xs text-stone-600 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                          {item.prompt}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Guardrail Summary */}
+                <div className="pt-4 border-t border-stone-200/80 dark:border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-stone-600 dark:text-zinc-400">
+                  <div>
+                    <div className="font-semibold text-stone-800 dark:text-zinc-200">
+                      Zero Fabrication &amp; Near-Misses
+                    </div>
+                    <p className="mt-0.5 leading-relaxed">
+                      Reports exact responding vs unavailable books, active middles, and tightest
+                      near-arbs whenever zero pure arbs (&lt;0.996) are open.
+                    </p>
+                  </div>
+                  <div>
+                    <div className="font-semibold text-stone-800 dark:text-zinc-200">
+                      Latency &amp; Prop Risk Gates
+                    </div>
+                    <p className="mt-0.5 leading-relaxed">
+                      Flags stale live odds (&gt;20s old or lagging PBP), palp-risk arbs (&gt;8.5%
+                      ROI), injury void risk, and SGP correlation tax.
+                    </p>
+                  </div>
+                  <div>
+                    <div className="font-semibold text-stone-800 dark:text-zinc-200">
+                      Calibrated Shrinkage &amp; Compliance
+                    </div>
+                    <p className="mt-0.5 leading-relaxed">
+                      Quotes de-vigged consensus shrinkage on directional bets and applies{' '}
+                      {userState} regulatory availability rules automatically.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-8 pb-4">
+                {activeConversation.messages.map((msg) => {
+                  if (msg.role === 'user') {
+                    return (
+                      <div key={msg.id} className="flex justify-end">
+                        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-4 py-3 text-sm sm:text-[15px] leading-relaxed">
+                          {msg.content}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (msg.status === 'pending') {
+                    const stageLabel = msg.pendingStage || 'Thinking…';
+                    const isDeepStage =
+                      stageLabel !== 'Thinking…' && stageLabel !== 'Retrying…';
+                    return (
+                      <article key={msg.id} className="space-y-2 py-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-zinc-400">
+                          <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                            Don&apos;s Vegas Killer
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-stone-700 dark:text-zinc-300">
+                            {stageLabel}
+                          </span>
+                        </div>
+                        <div className="space-y-2 animate-pulse max-w-xl">
+                          <div className="h-3.5 w-full rounded bg-stone-200 dark:bg-zinc-800" />
+                          <div className="h-3.5 w-5/6 rounded bg-stone-200 dark:bg-zinc-800" />
+                          {isDeepStage && (
+                            <div className="h-3.5 w-2/3 rounded bg-stone-100 dark:bg-zinc-900" />
+                          )}
+                        </div>
+                        {isDeepStage && (
+                          <p className="text-[11px] font-mono text-stone-500 dark:text-zinc-400">
+                            Running on server — safe to switch tabs or leave the app; response resumes automatically when you return.
+                          </p>
+                        )}
+                      </article>
+                    );
+                  }
+
+                  const normalizedMsg = normalizeAssistantMessage(msg);
+
+                  return (
+                    <article key={normalizedMsg.id} className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-zinc-400">
+                        <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                          Don&apos;s Vegas Killer
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{providerSummaryLabel(normalizedMsg)}</span>
+                        {normalizedMsg.quoteTimestamp && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">
+                              Quote {formatShortTime(normalizedMsg.quoteTimestamp)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {normalizedMsg.error ? (
+                        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-4 text-sm text-rose-900 dark:text-rose-200 flex flex-wrap items-center justify-between gap-3">
+                          <span>{normalizedMsg.error}</span>
+                          {onRetryMessage && !sending && (
+                            <button
+                              type="button"
+                              onClick={() => onRetryMessage(normalizedMsg.id)}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-zinc-900 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Retry</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {normalizedMsg.warnings && normalizedMsg.warnings.length > 0 && (
+                            <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 space-y-1 text-xs text-amber-900 dark:text-amber-200">
+                              {normalizedMsg.warnings.map((w, idx) => (
+                                <div key={idx} className="flex items-start gap-2">
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                  <span>{w}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          <MarkdownProse content={normalizedMsg.content} />
+
+                          {normalizedMsg.deskCards && (
+                            <DeskStructuredCardsView cards={normalizedMsg.deskCards} />
+                          )}
+
+                          <DvkPickCards
+                            picks={normalizedMsg.picks || []}
+                            parlay={normalizedMsg.parlay}
+                            onInspectEvent={onInspectEvent}
+                          />
+
+                          <AssistantAuditDrawer message={normalizedMsg} />
+                        </>
+                      )}
+                    </article>
+                  );
+                })}
+
+                <div ref={bottomRef} />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Composer Dock */}
+        <div className="border-t border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-950/90 px-4 sm:px-8 py-3.5">
+          <div className="max-w-3xl mx-auto space-y-2.5">
+            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus-within:border-stone-400 dark:focus-within:border-zinc-600 transition-colors p-2">
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={draftInput}
+                onChange={(e) => onDraftChange(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Chat naturally, ask about betting math, check a game or player, or run a deep multi-book audit…"
+                aria-label="Message Don's Vegas Killer trading desk"
+                className="w-full resize-none bg-transparent px-2.5 py-1.5 text-sm sm:text-[15px] text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none leading-relaxed"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 px-1 border-t border-stone-100 dark:border-zinc-800/80">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Agent Engine Segmented Control */}
+                  <div
+                    role="group"
+                    aria-label="Agent engine"
+                    className="inline-flex items-center p-0.5 rounded-lg bg-stone-100 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800"
+                  >
+                    {(
+                      [
+                        { key: 'dual', label: 'Dual Agent' },
+                        { key: 'gemini', label: 'Gemini' },
+                        { key: 'deepseek', label: 'DeepSeek' },
+                        { key: 'worker', label: 'Worker Desk' },
+                      ] as Array<{ key: DvkChatMode; label: string }>
+                    ).map((opt) => {
+                      const active = mode === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => onModeChange(opt.key)}
+                          className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                            active
+                              ? 'bg-white dark:bg-zinc-800 text-stone-950 dark:text-zinc-50 shadow-xs'
+                              : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Sport Domain Select */}
+                  <select
+                    aria-label="Sport focus"
+                    value={domainFocus}
+                    onChange={(e) => onDomainFocusChange(e.target.value)}
+                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-300 focus:outline-none focus:border-emerald-600"
+                  >
+                    {FOCUS_DOMAINS.map((d) => (
+                      <option key={d.key} value={d.key}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {sending ? (
+                  <button
+                    type="button"
+                    onClick={onStopRequest}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSendMessage()}
+                    disabled={draftInput.trim().length < 2}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>Send</span>
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-stone-500 dark:text-zinc-500 text-center">
+              <span>
+                Informational analytics only (not a sportsbook or financial advice) · 18+/21+
+              </span>
+              {onOpenLegal && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('terms')}
+                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                  >
+                    Terms
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('privacy')}
+                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                  >
+                    Privacy
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('responsible')}
+                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                  >
+                    Responsible Gaming
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('contact')}
+                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                  >
+                    Contact
+                  </button>
+                </>
+              )}
+              {onOpenDonation && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={onOpenDonation}
+                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                  >
+                    Donate
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,1100 @@
+Directory structure:
+└── sedemmler-wagerbrain/
+    ├── README.md
+    ├── CODE_OF_CONDUCT.md
+    ├── CONTRIBUTING.md
+    ├── LICENSE
+    ├── WagerBrain/
+    │   ├── __init__.py
+    │   ├── bankroll.py
+    │   ├── odds.py
+    │   ├── payouts.py
+    │   ├── probs.py
+    │   ├── utils.py
+    │   ├── data/
+    │   │   └── scraper.py
+    │   ├── strats/
+    │   │   ├── arb.py
+    │   │   └── value.py
+    │   └── tests/
+    │       ├── __init__.py
+    │       ├── test_odds.py
+    │       ├── test_payouts.py
+    │       └── test_probs.py
+    └── .github/
+        └── ISSUE_TEMPLATE/
+            ├── bug_report.md
+            └── feature_request.md
+
+================================================
+FILE: README.md
+================================================
+# WagerBrain
+A package containing the essential math and tools required for sports betting and gambling. Once you've scraped odds from Covers.com, Pinnacle, Betfair, or wherever, import WagerBrain and start hunting for value bets.
+
+![Image of The Big Board](https://miro.medium.com/max/1312/1*bGOGcEPpsa0tetM5u-J9NA.jpeg)
+
+**Phase 1 (_complete_):** 
+ - Convert Odds between American, Decimal, Fractional
+ - Convert Odds to Implied Win Probabilities and back to Odds
+ - Calculate Profit and Total Payouts
+ - Calculate Expected Value
+ - Calculate Kelly Criterion
+ - Calculate Parlay Odds, Total Payout, Profit
+
+ 
+ **Phase 2 (_complete_):**
+ - Evaluate Wager-Arbitrage Opportunities
+ - Calculate bookmaker spread/cost
+ - Calculate the Bookmaker's Vig
+ - Calculate Win Probability from a team's ELO (538-style)
+
+ 
+ **Phase 3 (_in progress_):**
+ - Scrapers to gather data (Basketball Reference, KenPom etc.)  [_Partially implemented_]
+ - Value Bets (take in sets of odds, probabilities and output the most effective betting implementation)
+ - Scan for Arbitrage (search scrape bookmakers to feed into Phase 2's Arbitrage evaluator)
+
+
+# Examples
+
+Parlay 3 wagers from different sites offering different odds-styles:
+```
+odds = [1.91, -110, '9/10']
+parlay_odds(odds)
+>>>> 6.92
+```
+No clue how to read decimal odds because you're American? (wager * decimals odds, though...super simple), then convert them back to American-style odds:
+```
+american_odds(6.92)
+>>>> +592
+``` 
+What's the Vig on the Yankees vs Dodgers?
+```
+Yankees -115
+Dodgers +105
+Betting 115 to win 100 on Yankees
+Betting 100 to win 205 on Dodgers
+
+vig(115,215,100,205)
+>>>> 2.26%
+```
+Arbitrage Example
+```
+            5Dimes	Pinnacle
+Djokovic    *1.360*	1.189
+Nadal	    3.170	*5.500*
+
+odds = [1.36, 5.5]
+stake = 1000
+basic_arbitrage(odds, stake)
+
+>>>> Bet $801.53 on Djokovic
+>>>> Bet $198.47 on Nadal
+>>>> Win $90.51 regardless of the outcome
+```
+KenPom NCAAB Scraper
+```
+ken_pom_scrape()
+>>>>
+        Rk                    Team  Conf  ...   OppO   OppD  NCOS AdjEM
+0      1.0                  Kansas   B12  ...  107.4   94.7        9.58
+1      2.0                 Gonzaga   WCC  ...  103.5  101.0       -2.09
+2      3.0                  Baylor   B12  ...  106.4   96.2        1.38
+3      4.0                  Dayton   A10  ...  104.1  101.3       -0.74
+4      5.0                    Duke   ACC  ...  106.0   98.7        2.60
+..     ...                     ...   ...  ...    ...    ...         ...
+364  349.0  Maryland Eastern Shore  MEAC  ...   97.6  104.1        7.78
+365  350.0                  Howard  MEAC  ...   96.7  105.0        0.96
+366  351.0  Mississippi Valley St.  SWAC  ...   97.8  103.9        5.14
+367  352.0            Kennesaw St.  ASun  ...  102.0  103.7        4.10
+368  353.0             Chicago St.   WAC  ...  100.6  104.3       -0.75
+```
+
+
+
+================================================
+FILE: CODE_OF_CONDUCT.md
+================================================
+# Contributor Covenant Code of Conduct
+
+## Our Pledge
+
+In the interest of fostering an open and welcoming environment, we as
+contributors and maintainers pledge to making participation in our project and
+our community a harassment-free experience for everyone, regardless of age, body
+size, disability, ethnicity, sex characteristics, gender identity and expression,
+level of experience, education, socio-economic status, nationality, personal
+appearance, race, religion, or sexual identity and orientation.
+
+## Our Standards
+
+Examples of behavior that contributes to creating a positive environment
+include:
+
+* Using welcoming and inclusive language
+* Being respectful of differing viewpoints and experiences
+* Gracefully accepting constructive criticism
+* Focusing on what is best for the community
+* Showing empathy towards other community members
+
+Examples of unacceptable behavior by participants include:
+
+* The use of sexualized language or imagery and unwelcome sexual attention or
+ advances
+* Trolling, insulting/derogatory comments, and personal or political attacks
+* Public or private harassment
+* Publishing others' private information, such as a physical or electronic
+ address, without explicit permission
+* Other conduct which could reasonably be considered inappropriate in a
+ professional setting
+
+## Our Responsibilities
+
+Project maintainers are responsible for clarifying the standards of acceptable
+behavior and are expected to take appropriate and fair corrective action in
+response to any instances of unacceptable behavior.
+
+Project maintainers have the right and responsibility to remove, edit, or
+reject comments, commits, code, wiki edits, issues, and other contributions
+that are not aligned to this Code of Conduct, or to ban temporarily or
+permanently any contributor for other behaviors that they deem inappropriate,
+threatening, offensive, or harmful.
+
+## Scope
+
+This Code of Conduct applies both within project spaces and in public spaces
+when an individual is representing the project or its community. Examples of
+representing a project or community include using an official project e-mail
+address, posting via an official social media account, or acting as an appointed
+representative at an online or offline event. Representation of a project may be
+further defined and clarified by project maintainers.
+
+## Enforcement
+
+Instances of abusive, harassing, or otherwise unacceptable behavior may be
+reported by contacting the project team at sedemmler@gmail.com. All
+complaints will be reviewed and investigated and will result in a response that
+is deemed necessary and appropriate to the circumstances. The project team is
+obligated to maintain confidentiality with regard to the reporter of an incident.
+Further details of specific enforcement policies may be posted separately.
+
+Project maintainers who do not follow or enforce the Code of Conduct in good
+faith may face temporary or permanent repercussions as determined by other
+members of the project's leadership.
+
+## Attribution
+
+This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 1.4,
+available at https://www.contributor-covenant.org/version/1/4/code-of-conduct.html
+
+[homepage]: https://www.contributor-covenant.org
+
+For answers to common questions about this code of conduct, see
+https://www.contributor-covenant.org/faq
+
+
+
+================================================
+FILE: CONTRIBUTING.md
+================================================
+This should be simple. Anything proposed on the readme list is fair game, as are improvements to what exists. 
+Anything that improves what I have done is wonderful.
+Everything should try to be written as brief and efficient as possible.
+Everything shoud be written as discrete as possible with flexibility of use in mind.
+
+
+
+================================================
+FILE: LICENSE
+================================================
+MIT License
+
+Copyright (c) 2020 Steven Demmler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+
+================================================
+FILE: WagerBrain/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: WagerBrain/bankroll.py
+================================================
+from WagerBrain.odds import decimal_odds
+"""
+
+Bankroll management functions
+
+"""
+
+
+def basic_kelly_criterion(prob, odds, kelly_size=1):
+    """
+    :param prob: Float. Estimated probability of winning the wager
+    :param odds: Integer (American), Float(Decimal), String or Fraction Class (Fractional). Stated odds from bookmaker
+    :param kelly_size: Integer. Risk management. (e.g., 1 is Kelly Criterion, .5 is Half Kelly, 2+ is Levered Kelly)
+    :return: Float. % of bankroll one should commit to wager
+    """
+    b = decimal_odds(odds) - 1
+    q = 1 - prob
+    return ((b * q - prob) / b) * kelly_size
+
+
+def fibonacci_bankroll(odds, bet_num=1, unit_size=.01):
+    """
+    :param odds: Integer (American), Float(Decimal), String or Fraction Class (Fractional). Stated odds from bookmaker
+    :param bet_num: Integer. How many bets you've made so far
+    :param unit_size: Float. % of bankroll wagered per bet
+    :return: Float. Fibonacci multiplied bet size
+    """
+    fib = [1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 100]
+    if bet_num > len(fib):
+        bet_num = fib[-1]
+
+    if decimal_odds(odds) > 2.618:
+        return unit_size * fib[bet_num]
+    else:
+        return None
+
+
+def five_bet_labouchere_bankroll(target):
+    """
+    Pick a target $-amount you want to win. and then make a sequence of bets that follows the ratio output below.
+
+    Each wager must be at odds such that the profit (payout) is the sum of the first and last number in your list.
+    If bet 1 wins 20 (.1 + .1) then cross off the first and last numbers.
+
+    If you lose add your stake to the list below.
+
+    :param target: Integer. How much do you want to win?
+    :return: List. Sequence of $ amount bets to make.
+    """
+    labouchere_div = [.1, .2, .4, .2, .1]
+    return [target * x for x in labouchere_div]
+
+
+
+
+================================================
+FILE: WagerBrain/odds.py
+================================================
+from fractions import Fraction
+from math import gcd
+import numpy as np
+
+
+"""
+Convert the style of gambling odds to Function Name (Decimal, American, Fractional).
+
+TO DO: Fix edge case related to Fraction module that causes weird rounding / slightly off output    
+"""
+
+
+def american_odds(odds):
+    """
+    :param odds: Float (e.g., 2.25) or String (e.g., '3/1' or '5/4').
+    :return: Integer. Odds expressed in American terms.
+    """
+    if isinstance(odds, int):
+        return odds
+
+    elif isinstance(odds, float):
+        if odds > 2.0:
+            return round((odds - 1) * 100, 0)
+        else:
+            return round(-100 / (odds - 1), 0)
+
+    elif "/" in odds:
+        odds = Fraction(odds)
+
+        if odds.numerator > odds.denominator:
+            return (odds.numerator / odds.denominator) * 100
+        else:
+            return -100 / (odds.numerator / odds.denominator)
+
+
+def decimal_odds(odds):
+    """
+    :param odds: Integer (e.g., -350) or String (e.g., '3/1' or '5/4').
+    :return: Float. Odds expressed in Decimal terms.
+    """
+    if isinstance(odds, float):
+        return odds
+
+    elif isinstance(odds, int):
+        if odds >= 100:
+            return abs(1 + (odds / 100))
+        elif odds <= -101 :
+            return 100 / abs(odds) + 1
+        else:
+            return float(odds)
+
+    elif "/" in odds:
+        odds = Fraction(odds)
+        return round((odds.numerator / odds.denominator) + 1, 2)
+
+
+def fractional_odds(odds):
+    """
+    :param odds: Numeric. (e.g., 2.25 or -350).
+    :return: Fraction Class. Odds expressed in Fractional terms.
+    """
+    if isinstance(odds, str):
+        return Fraction(odds)
+
+    elif isinstance(odds, int):
+        if odds > 0:
+            denom = 100
+            g_cd = gcd(odds, denom)
+            num = int(odds / g_cd)
+            denom = int(denom / g_cd)
+
+            return Fraction(num, denom)
+
+        else:
+            num = 100
+            g_cd = gcd(num, odds)
+            num = int(num / g_cd)
+            denom = int(odds / g_cd)
+
+            return -Fraction(num, denom)
+
+    elif isinstance(odds, float):
+        new_odds = int((odds - 1) * 100)
+        g_cd = gcd(new_odds, 100)
+        return Fraction(int(new_odds/g_cd), int(100/g_cd))
+
+
+def parlay_odds(odds):
+    """
+    :param odds: List. A list of odds for wagers to be included in parlay
+    :return: Parlay odds in Decimal terms
+    """
+    return np.prod(np.array([decimal_odds(x) for x in odds]))
+
+
+def convert_odds(odds, odds_style='a'):
+    """
+    :param odds: Stated odds from bookmaker (American, Decimal, or Fractional)
+    :param odds_style: American ('a', 'amer', 'american'), Decimal ('d', dec','decimal) Fractional ('f','frac','fractional)
+    :return: Numeric. Odds converted to selected style.
+    """
+    try:
+        if odds_style.lower() == "american" or odds_style.lower() == 'amer' or odds_style.lower() == 'a':
+            return american_odds(odds)
+
+        elif odds_style.lower() == "decimal" or odds_style.lower() == 'dec' or odds_style.lower() == 'd':
+            return decimal_odds(odds)
+
+        elif odds_style.lower() == "fractional" or odds_style.lower() == 'frac' or odds_style.lower() == 'f':
+            return fractional_odds(odds)
+
+    except (ValueError, KeyError, NameError):
+        return None
+
+
+
+================================================
+FILE: WagerBrain/payouts.py
+================================================
+from fractions import Fraction
+from WagerBrain.odds import parlay_odds
+"""
+
+Calculate payouts and profits.
+--- Payout = Stake + Profit
+--- Profit = Payout - Stake
+
+"""
+
+
+def american_payout(stake, odds):
+    if odds > 0:
+        return (stake * (odds / 100)) + stake
+    else:
+        return abs((stake / (odds / 100))) + stake
+
+
+def decimal_payout(stake, odds):
+    return stake * odds
+
+
+def fractional_payout(stake, odds):
+    odds = Fraction(odds)
+    return (stake * (odds.numerator / odds.denominator)) + stake
+
+
+def american_profit(stake, odds):
+    if odds > 0:
+        return stake * (odds / 100)
+    else:
+        return abs(stake / (odds / 100))
+
+
+def decimal_profit(stake, odds):
+    return stake * (odds - 1)
+
+
+def fractional_profit(stake, odds):
+    odds = Fraction(odds)
+    return stake * (odds.numerator / odds.denominator)
+
+
+def get_payout(odds, stake, odds_style='a'):
+    try:
+        if odds_style.lower() == "american" or odds_style.lower() == 'amer' or odds_style.lower() == 'a':
+            return american_payout(stake, odds)
+
+        elif odds_style.lower() == "decimal" or odds_style.lower() == 'dec' or odds_style.lower() == 'd':
+            return decimal_payout(stake, odds)
+
+        elif odds_style.lower() == "fractional" or odds_style.lower() == 'frac' or odds_style.lower() == 'f':
+            return fractional_payout(stake, odds)
+
+    except (ValueError, KeyError, NameError):
+        return None
+
+
+def get_profit(odds, stake, odds_style='a'):
+    try:
+        if odds_style.lower() == "american" or odds_style.lower() == 'amer' or odds_style.lower() == 'a':
+            return american_profit(stake, odds)
+
+        elif odds_style.lower() == "decimal" or odds_style.lower() == 'dec' or odds_style.lower() == 'd':
+            return decimal_profit(stake, odds)
+
+        elif odds_style.lower() == "fractional" or odds_style.lower() == 'frac' or odds_style.lower() == 'f':
+            return fractional_profit(stake, odds)
+
+    except (ValueError, KeyError, NameError):
+        return None
+
+
+def parlay_profit(odds, stake):
+    """
+    :param odds: List. A list of odds for wagers to be included in parlay
+    :param stake: Float. How much cash you're throwing down on this ill-advised parlay
+    :return: Float. Net profit = profit - stake
+    """
+    odds = parlay_odds(odds)
+    return (odds * stake) - stake
+
+
+def parlay_payout(odds, stake):
+    """
+    :param odds: List. A list of odds for wagers to be included in parlay
+    :param stake: Float. How much cash you're throwing down on this ill-advised parlay
+    :return: Float. Your total payout (stake + profit)
+    """
+    odds = parlay_odds(odds)
+    return odds * stake
+
+
+
+================================================
+FILE: WagerBrain/probs.py
+================================================
+from fractions import Fraction
+from math import gcd
+from WagerBrain.payouts import decimal_profit, decimal_payout
+from WagerBrain.odds import fractional_odds, decimal_odds, american_odds
+from WagerBrain.utils import break_even_pct
+
+"""
+
+Calculate Implied Win %'s from American, Decimal, Fractional odds
+Calculate Expected Value of a wager
+Calculate Odds (Amer, Dec, Frac) from Implied Win %'s
+
+"""
+
+
+def decimal_implied_win_prob(odds):
+    """
+    :param odds: Float. Odds expressed in Decimal terms.
+    :return: Float. The implied win % of stated odds.
+    """
+    return round(1 / decimal_odds(odds), 3)
+
+
+def american_implied_win_prob(odds):
+    """
+    :param odds: Integer. Odds expressed in American terms.
+    :return: Float. The implied win % of stated odds.
+    """
+    if odds > 0:
+        return round(100 / (american_odds(odds) + 100), 3)
+    else:
+        return round(abs(american_odds(odds)) / (abs(american_odds(odds)) + 100), 3)
+
+
+def fractional_implied_win_prob(odds):
+    """
+    :param odds: String (e.g., '3/1') or Python Fraction Class.
+    :return: Float. The implied win % of stated odds.
+    """
+    odds = fractional_odds(odds)
+    return round(1 / ((odds.numerator / odds.denominator) + 1), 3)
+
+
+def stated_odds_ev(stake_win,  profit_win, stake_lose, profit_lose):
+    """
+    This is the Expected Value (ev) derived from stated odds at a bookmaker. It uses implied win % break-evens. This adds to more than
+    100% because it incorporates the Vig. Use "true_odds_ev" to plug in user-calculated odds.
+    Most stated odds will produce negative EV. The edge is in your own work and could be seen in true_odds_ev.
+    :param stake_win: Float. Amount wagered on FAVORITE.
+    :param profit_win: Float. Net amount won on FAVORITE.
+    :param stake_lose: Float. Float. Amount wagered on UNDERDOG.
+    :param profit_lose: Float. Net amount won on UNDERDOG.
+    :return: Float. The expected value of wagering on winner.
+    """
+    payout_win = stake_win + profit_win
+    payout_lose = stake_lose + profit_lose
+
+    win_prob = break_even_pct(stake_win, payout_win)
+    lose_prob = break_even_pct(stake_lose, payout_lose)
+
+    return (win_prob * profit_win) - (lose_prob * stake_win)
+
+
+def true_odds_ev(stake, profit, prob):
+    """
+    This is the Expected Value (ev) derived from user-calculated odds. For EV on stated odds and implied win % from a
+    bookmaker, use 'stated_odds_ev.
+    :param stake: Float. Amount wagered.
+    :param profit: Float. Net amount returned by wager.
+    :param prob: Float. % chance of winning outcome.
+    :return: Float. The expected value of wagering on winner.
+    """
+    return (profit * prob) - (stake * (1 - prob))
+
+
+def win_prob_to_odds(prob, odds_style="a"):
+    """
+    :param prob: Float. Implied winning % of a given wager
+    :param odds_style: Integer (American), Float(Decimal), String or Fraction Class (Fractional)
+    :return: The stated odds of a bet in a given style
+    """
+    try:
+        if odds_style.lower() == "american" or odds_style.lower() == 'amer' or odds_style.lower() == 'a':
+            if prob >= .50:
+                return int(prob / (1 - prob) * -100)
+            else:
+                return int((1 - prob) / prob * 100)
+
+        elif odds_style.lower() == "decimal" or odds_style.lower() == 'dec' or odds_style.lower() == 'd':
+            return round((100 / prob) / 100, 2)
+
+        elif odds_style.lower() == "fractional" or odds_style.lower() == 'frac' or odds_style.lower() == 'f':
+            return Fraction((1 / prob) - 1).limit_denominator()
+
+    except (ValueError, KeyError, NameError):
+        return None
+
+
+def elo_prob(elo_diff):
+    """
+    :param elo_diff: Team A’s ELO rating minus Team B’s ELO rating, plus or minus the difference in several adjustments
+    :return: % win probability for Team A
+    """
+    return 1 / (10**(-elo_diff/400) + 1)
+
+
+
+================================================
+FILE: WagerBrain/utils.py
+================================================
+from WagerBrain.odds import decimal_odds
+
+
+def break_even_pct(stake, payout):
+    """
+    :param stake: Float. Currency amount wagered.
+    :param payout: Float. Currency amount paid out (stake + profit)
+    :return: Float. % Amount of time you need to win more than to be profitable. % > 100 because of Vig
+    """
+    return stake / payout
+
+
+def vig(f_stake, f_payout, u_stake, u_payout):
+    """
+    :param f_stake: Float. Amount bet on Favorite.
+    :param f_payout: Float. Total payout on Favorite.
+    :param u_stake: Float. Amount bet on Underdog.
+    :param u_payout: Float. Total payout on Underdog.
+    :return: % vig paid to the bookmaker.
+    """
+    return (break_even_pct(f_stake, f_payout) + break_even_pct(u_stake, u_payout)) - 1
+
+
+def bookmaker_margin(fav_odds, dog_odds, draw_odds=None):
+    """
+    :param fav_odds:  Integer. (American), Float(Decimal), String or Fraction Class (Fractional) The odds on offer for the favorite
+    :param dog_odds:  Integer. (American), Float(Decimal), String or Fraction Class (Fractional) The odds on offer for the underdog
+    :param draw_odds: Integer. (American), Float(Decimal), String or Fraction Class (Fractional) The odds on offer for a tie
+    :return: Float. Percentage of wager paying bookmaker margin (bookmaker's edge normalized as % in decimal terms
+    """
+    if not draw_odds:
+        # Formula requires decimal odds
+        fav_odds = decimal_odds(fav_odds)
+        dog_odds = decimal_odds(dog_odds)
+
+        return ((1 / fav_odds) + (1 / dog_odds)) - 1
+
+    else:
+        fav_odds = decimal_odds(fav_odds)
+        dog_odds = decimal_odds(dog_odds)
+        draw_odds = decimal_odds(draw_odds)
+
+        return ((1 / fav_odds) + (1 / dog_odds) + (1 / draw_odds)) - 1
+
+
+def bookmaker_commission(fav_odds, dog_odds, commish, draw_odds=None):
+    """
+    :param fav_odds: Integer (American), Float(Decimal), String or Fraction Class (Fractional). Market odds on favorite
+    :param dog_odds: Integer (American), Float(Decimal), String or Fraction Class (Fractional). Market odds on underdog
+    :param commish: Float. Betting exchange's commission
+    :param draw_odds: Integer (American), Float(Decimal), String or Fraction Class (Fractional). Market odds on a draw outcome if applicable
+    :return: Float. % representing true cost / edge to bookmaker, exchange normalized as % in decimal terms
+    """
+    if not draw_odds:
+        fav_odds = decimal_odds(fav_odds)
+        dog_odds = decimal_odds(dog_odds)
+
+        fav_odds = 1 + ((1 - (commish / 100)) * (fav_odds - 1))
+        dog_odds = 1 + ((1 - (commish / 100)) * (dog_odds - 1))
+
+        return (((1 / fav_odds) * 100 + (1 / dog_odds) * 100) - 100) / 100
+
+    else:
+        fav_odds = decimal_odds(fav_odds)
+        dog_odds = decimal_odds(dog_odds)
+        draw_odds = decimal_odds(draw_odds)
+
+        fav_odds = 1 + ((1 - (commish / 100)) * (fav_odds - 1))
+        dog_odds = 1 + ((1 - (commish / 100)) * (dog_odds - 1))
+        draw_odds = 1 + ((1 - (commish / 100)) * (draw_odds - 1))
+
+        return (((1 / fav_odds) * 100 + (1 / dog_odds) * 100 + (1 / draw_odds) * 100) - 100) / 100
+
+
+
+================================================
+FILE: WagerBrain/data/scraper.py
+================================================
+import requests
+from bs4 import BeautifulSoup
+import pandas as pd
+
+
+def ken_pom_scrape():
+    """
+    :return: DataFrame of KenPom's complete College Rankings / Advanced Stats
+    """
+    url = 'https://kenpom.com/'
+    r = requests.get(url)
+    soup = BeautifulSoup(r.content, 'lxml')
+
+    table = soup.table
+    table_rows = table.find_all('tr')
+
+    team_rows = list()
+    for tr in table_rows:
+        td = tr.find_all('td')
+        row = [i.text for i in td]
+        team_rows.append(row)
+
+    cols = ["Rk", "Team", "Conf", "Record", "AdjEM", "AdjO", "a", "AdjD", "b", "AdjT", "c", "Luck", "d",
+            "SoS AdjEM", "e", "OppO", "f", "OppD", "g", "NCOS AdjEM", "h"]
+
+    ken_pom = pd.DataFrame(team_rows[2:], columns=cols)
+
+    ken_pom.drop(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], axis=1, inplace=True)
+
+    ken_pom['Rk'] = ken_pom['Rk'].astype('float')
+    ken_pom['AdjEM'] = ken_pom['AdjEM'].astype('float')
+    ken_pom['AdjO'] = ken_pom['AdjO'].astype('float')
+    ken_pom['AdjD'] = ken_pom['AdjD'].astype('float')
+    ken_pom['AdjT'] = ken_pom['AdjT'].astype('float')
+    ken_pom['Luck'] = ken_pom['Luck'].astype('float')
+    ken_pom['SoS AdjEM'] = ken_pom['SoS AdjEM'].astype('float')
+    ken_pom['OppO'] = ken_pom['OppO'].astype('float')
+    ken_pom['OppD'] = ken_pom['OppD'].astype('float')
+    ken_pom['NCOS AdjEM'] = ken_pom['NCOS AdjEM'].astype('float')
+
+    return ken_pom
+
+
+def bball_ref_per100():
+    url = 'https://www.basketball-reference.com/leagues/NBA_2020_per_poss.html'
+    r = requests.get(url)
+    soup = BeautifulSoup(r.content, 'lxml')
+
+    table = soup.table
+    table_rows = table.find_all('tr')
+
+    team_rows = list()
+    for tr in table_rows:
+        td = tr.find_all('td')
+        row = [i.text for i in td]
+        team_rows.append(row)
+
+    bball_ref_cols = ['Player', 'Pos', 'Age', 'Tm', 'G', 'GS', 'MP', 'FG', 'FGA', 'FG_perc', '3P', '3PA',
+                      '3_perc', '2P', '2PA', '2_perc', 'FT', 'FTA', 'FT_perc', 'ORB', 'DRB', 'TRB', 'AST',
+                      'STL', 'BLK', 'TOV', 'PF', 'PTS', 'None', 'ORtg', 'DRtg']
+
+    per_100_poss = pd.DataFrame(team_rows, columns=bball_ref_cols)
+
+    per_100_poss = per_100_poss.mask(per_100_poss.eq('None')).dropna()
+
+    per_100_poss['Age'] = per_100_poss['Age'].astype('float')
+    per_100_poss['G'] = per_100_poss['G'].astype('float')
+    per_100_poss['GS'] = per_100_poss['GS'].astype('float')
+    per_100_poss['MP'] = per_100_poss['MP'].astype('float')
+    per_100_poss['FG'] = per_100_poss['FG'].astype('float')
+    per_100_poss['FGA'] = per_100_poss['FGA'].astype('float')
+    # per_100_poss['FG_perc'] = per_100_poss['FG_perc'].astype('float')
+    per_100_poss['3P'] = per_100_poss['3P'].astype('float')
+    per_100_poss['3PA'] = per_100_poss['3PA'].astype('float')
+    # per_100_poss['3_perc'] = per_100_poss['3_perc'].astype('float')
+    per_100_poss['2P'] = per_100_poss['2P'].astype('float')
+    per_100_poss['2PA'] = per_100_poss['2PA'].astype('float')
+    # per_100_poss['2_perc'] = per_100_poss['2_perc'].astype('float')
+    per_100_poss['FT'] = per_100_poss['FT'].astype('float')
+    per_100_poss['FTA'] = per_100_poss['FTA'].astype('float')
+    # per_100_poss['FT_perc'] = per_100_poss['FT_perc'].astype('float')
+    per_100_poss['ORB'] = per_100_poss['ORB'].astype('float')
+    per_100_poss['DRB'] = per_100_poss['DRB'].astype('float')
+    per_100_poss['TRB'] = per_100_poss['TRB'].astype('float')
+    per_100_poss['AST'] = per_100_poss['AST'].astype('float')
+    per_100_poss['STL'] = per_100_poss['STL'].astype('float')
+    per_100_poss['BLK'] = per_100_poss['BLK'].astype('float')
+    per_100_poss['TOV'] = per_100_poss['TOV'].astype('float')
+    per_100_poss['PF'] = per_100_poss['PF'].astype('float')
+    per_100_poss['PTS'] = per_100_poss['PTS'].astype('float')
+    # per_100_poss['ORtg'] = per_100_poss['ORtg'].astype('float')
+    per_100_poss['DRtg'] = per_100_poss['DRtg'].astype('float')
+
+    return per_100_poss
+
+
+def bball_ref_adv():
+    url = 'https://www.basketball-reference.com/leagues/NBA_2020_advanced.html'
+    r = requests.get(url)
+    soup = BeautifulSoup(r.content, 'lxml')
+
+    table = soup.table
+    table_rows = table.find_all('tr')
+
+    team_rows = list()
+    for tr in table_rows:
+        td = tr.find_all('td')
+        row = [i.text for i in td]
+        team_rows.append(row)
+
+    cols = ['Player', 'Pos', 'Age', 'Tm', 'G', 'MP', 'PER', 'TS%', '3PAr', 'FTr', 'ORB%', 'DRB%', 'TRB%', 'AST%',
+            'STL%', 'BLK%', 'TOV%', 'USG%', "NONE", 'OWS', 'DWS', 'WS', 'WS_48', 'NONE', 'OBPM', 'DBPM', 'BPM', 'VORP']
+
+    adv = pd.DataFrame(team_rows, columns=cols)
+
+    adv = adv.mask(adv.eq('NONE')).dropna()
+
+    return adv
+
+
+
+================================================
+FILE: WagerBrain/strats/arb.py
+================================================
+from WagerBrain.probs import decimal_implied_win_prob
+from WagerBrain.odds import decimal_odds
+
+"""
+"Arb_hunter_estimator" is currently unused but is here for future utilization. 
+arb_hunter_estimator = {1.2: 6.0,
+                        1.3: 4.33,
+                        1.4: 3.5,
+                        1.5: 3.0,
+                        1.6: 2.66,
+                        1.7: 2.42,
+                        1.8: 2.25,
+                        1.9: 2.11,
+                        2.0: 2.0}
+"""
+
+
+def arb_percentage(odds):
+    """
+    :param odds: List of Floats. Pair of odds for a single matchup - Player 1 and Player 2.
+    :return: List of Floats. Sum of implied win probabilities and win_probs for Player 1 and Player 2
+    """
+    try:
+        if len(odds) == 2:
+            pass
+    except ValueError:
+        print("Odds input needs to be a list of length 2 (odds bet 1 / odds bet 2")
+
+    bet1 = decimal_implied_win_prob(decimal_odds(odds[0]))
+    bet2 = decimal_implied_win_prob(decimal_odds(odds[1]))
+    arb_percent = bet1 + bet2
+
+    return [arb_percent, bet1, bet2]
+
+
+def arb_profit(arb_percent, stake):
+    """
+    :param arb_percent: List. Helper function must be used with arb_percentage. This is sum of combined implied probabilities < 100% mean arb opportunity
+    :param stake: Float. How much you intend to throw down on the wager.
+    :return: Float. Riskless profit if executed at the terms of the parameters.
+    """
+    return stake / arb_percent[0] - stake
+
+
+def basic_arbitrage(odds, stake):
+    """
+    A basic arbitrage calculator. Riskless profits generally implemented at two separate sportsbooks.
+
+    :param odds: Float. A pair of odds Player 1 and their opponent. Odds generally from different sites.
+    :param stake: Float. How much you intend to throw down.
+    :return: List of Floats. Profit Arb'd. Wager for Player 1; Wager for Player 2.
+    """
+    try:
+        if len(odds) != 2:
+            return None
+
+        arb_percent = arb_percentage(odds)
+
+        if arb_percent[0] > 1.0:
+            return None
+        else:
+            arb_prof = arb_profit(arb_percent, stake)
+            bet1_size = (arb_percent[1] * stake) / arb_percent[0]
+            bet2_size = (arb_percent[2] * stake) / arb_percent[0]
+            return [round(arb_prof, 2), round(bet1_size, 2), round(bet2_size, 2)]
+    except ValueError:
+        print("You probably fed too many or too few values into the Odds parameter")
+
+
+
+================================================
+FILE: WagerBrain/strats/value.py
+================================================
+import numpy as np
+import pandas as pd
+from WagerBrain.probs import win_prob_to_odds
+
+
+def spread_home_dog_to_fav(df):
+    """
+    American Odds of Home team winning after flipping from Dog to Fav
+    If better than -235 (e.g., -200) that's a value bet. You're getting more favorable terms that historic results.
+    :param df: dataframe of NBA odds provided in WagerBrain
+    :return: The odds for the win % of function strategy
+    """
+
+    # How Often Does the Home Team Win When They Move From Dog to Fav
+    idx = np.where((df['Home Spread Close'] < 0) & (df['Home Score'] > df['Away Score']))
+    home_flip_spread_win = df.loc[idx]
+
+    idc = np.where((df['Home Spread Close'] < 0))
+    home_flip_spread_total = df.loc[idc]
+
+    perc = len(home_flip_spread_win) / len(home_flip_spread_total)
+
+    return win_prob_to_odds(perc)
+
+
+def spread_home_fav_to_dog(df):
+    # How Often Does the Home Team Win When They Move From Fav to Dog
+    idx = np.where((df['Home Spread Close'] >= 0) & (df['Home Score'] > df['Away Score']))
+    home_flip_spread_win = df.loc[idx]
+
+    idc = np.where((df['Home Spread Close'] >= 0))
+    home_flip_spread_total = df.loc[idc]
+
+    perc = len(home_flip_spread_win) / len(home_flip_spread_total)
+
+    return win_prob_to_odds(perc)
+
+
+
+================================================
+FILE: WagerBrain/tests/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: WagerBrain/tests/test_odds.py
+================================================
+from WagerBrain.odds import *
+
+
+def test_american_odds():
+    decimal = american_odds(1.91)
+    frac = american_odds("5/1")
+    assert decimal == -110.0
+    assert frac == 500.0
+
+
+def test_decimal_odds():
+    amer = round(decimal_odds(-110),2)
+    frac = decimal_odds("5/1")
+    assert amer == 1.91
+    assert frac == 6
+
+def test_fractional_odds():
+    amer = fractional_odds(500)
+    decimal = fractional_odds(6.0)
+    assert amer == 5
+    assert decimal == 5
+
+
+def test_parlary_odds():
+    par = parlay_odds([500, -110, 250])
+    assert round(par, 2) == 40.09
+
+
+================================================
+FILE: WagerBrain/tests/test_payouts.py
+================================================
+from WagerBrain.payouts import *
+
+
+def test_american_payout():
+    neg = american_payout(100, -110)
+    pos = american_payout(100, 200)
+    assert pos == 300
+    assert round(neg, 2) == 190.91
+
+
+def test_american_profit():
+    neg = american_profit(100, -110)
+    pos = american_profit(100, 200)
+    assert pos == 200
+    assert round(neg, 2) == 90.91
+
+
+def test_decimal_payout():
+    assert decimal_payout(100, 2) == 200
+
+
+def test_decimal_profit():
+    assert decimal_profit(100, 2) == 100
+
+
+def test_fractional_payout():
+    assert fractional_payout(100, "5/1") == 600.0
+    assert fractional_profit(100, "1/4") == 25.0
+
+
+def test_parlay_profits():
+    pass
+
+
+def test_parlay_payouts():
+    pass
+
+
+
+================================================
+FILE: WagerBrain/tests/test_probs.py
+================================================
+from WagerBrain.probs import *
+
+
+def test_decimal_implied_win_prob():
+    assert False
+
+
+
+================================================
+FILE: .github/ISSUE_TEMPLATE/bug_report.md
+================================================
+---
+name: Bug report
+about: Create a report to help us improve
+title: ''
+labels: ''
+assignees: ''
+
+---
+
+**Describe the bug**
+A clear and concise description of what the bug is.
+
+**To Reproduce**
+Steps to reproduce the behavior:
+1. Go to '...'
+2. Click on '....'
+3. Scroll down to '....'
+4. See error
+
+**Expected behavior**
+A clear and concise description of what you expected to happen.
+
+**Screenshots**
+If applicable, add screenshots to help explain your problem.
+
+**Desktop (please complete the following information):**
+ - OS: [e.g. iOS]
+ - Browser [e.g. chrome, safari]
+ - Version [e.g. 22]
+
+**Smartphone (please complete the following information):**
+ - Device: [e.g. iPhone6]
+ - OS: [e.g. iOS8.1]
+ - Browser [e.g. stock browser, safari]
+ - Version [e.g. 22]
+
+**Additional context**
+Add any other context about the problem here.
+
+
+
+================================================
+FILE: .github/ISSUE_TEMPLATE/feature_request.md
+================================================
+---
+name: Feature request
+about: Suggest an idea for this project
+title: ''
+labels: ''
+assignees: ''
+
+---
+
+**Is your feature request related to a problem? Please describe.**
+A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+
+**Describe the solution you'd like**
+A clear and concise description of what you want to happen.
+
+**Describe alternatives you've considered**
+A clear and concise description of any alternative solutions or features you've considered.
+
+**Additional context**
+Add any other context or screenshots about the feature request here.
+
+

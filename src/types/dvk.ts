@@ -1,0 +1,300 @@
+import type { GroundingSource, InsightEngineMode, ProviderRunStatus } from './insights.ts';
+import type { PredictionItem } from './prediction.ts';
+
+export type MarketSourceType = 'fanduel' | 'espn' | 'polymarket' | null;
+
+export type RefusalGateCode =
+  | 'MODEL_ONLY'
+  | 'LOW_DATA_QUALITY'
+  | 'NO_TOTAL_SIGNALS'
+  | 'SIGNAL_CONFLICT'
+  | 'NEGATIVE_CALIBRATED_EV'
+  | 'BELOW_EDGE_THRESHOLD'
+  | 'PALP_OR_MODEL_OUTLIER'
+  | 'CIRCUIT_OPEN'
+  | 'MISSING_PRICE';
+
+export interface SignalAgreementAudit {
+  aligned: number;
+  conflicts: number;
+  totalNonMarket: number;
+  netAgreementRatio: number;
+  demotedToLean: boolean;
+  suppressed: boolean;
+}
+
+export interface CalibratedAudit {
+  eventId: string;
+  eventName: string;
+  domain: string;
+  leagueName: string;
+  start: string;
+  startTs: number | null;
+  pickLabel: string;
+  market: string;
+  americanOdds: string | null;
+  decimalOdds: number | null;
+  marketSource: MarketSourceType;
+  marketProviderLabel: string;
+  /** Raw model probability from bets_worker.js */
+  rawProb: number;
+  /** Exact two-way multiplicative de-vigged implied prob for the selected market */
+  deviggedImpliedProb: number | null;
+  /** Book overround / vig on the selected two-way market */
+  marketVig: number | null;
+  /** Market-specific shrinkage weight λ (ML 0.55/0.45/0.30, Spread 0.45/0.35/0.25, Total 0.30/0.25/0.20, Polymarket 0.75) */
+  shrinkageLambda: number;
+  /** prob_calibrated = impliedProb + λ * (prob - impliedProb) */
+  calibratedProb: number;
+  /** rawProb - deviggedImpliedProb */
+  rawEdge: number | null;
+  /** calibratedProb - deviggedImpliedProb */
+  calibratedEdge: number | null;
+  /** Minimum edge required by §4 (0.025 FanDuel, 0.035 ESPN) */
+  edgeThreshold: number;
+  /** Worker unshrunk EV */
+  rawEv: number | null;
+  /** EV computed on calibratedProb (§6.1) */
+  calibratedEv: number | null;
+  /** EV_calibrated * dataQuality (§9.1 ranking metric) */
+  riskAdjustedEv: number | null;
+  /** Strength-of-signal score (NOT a probability, §5.2) */
+  confidence: number;
+  band: string;
+  dataQuality: number;
+  workerVerdict: string;
+  workerStakeUnits: number;
+  /** Quarter-Kelly stake computed on calibratedProb, capped at min(worker, kelly, 3) */
+  calibratedStakeUnits: number;
+  /** Optional dollar stake when user provides bankroll (hard-capped at 2% of bankroll) */
+  calibratedStakeDollars: number | null;
+  agreement: SignalAgreementAudit;
+  /** Final spec-audited status */
+  auditedStatus: 'qualifies' | 'lean' | 'pass' | 'model_only' | 'suppressed';
+  refusalGates: RefusalGateCode[];
+  refusalReasons: string[];
+  topRisks: string[];
+  quoteTimestamp: string;
+}
+
+export interface AuditedEventRow {
+  item: PredictionItem;
+  audit: CalibratedAudit;
+}
+
+export type DvkChatMode = InsightEngineMode | 'worker';
+
+export interface WorkerSourceHealth {
+  key: string;
+  name: string;
+  role: string;
+  tier: number;
+  host?: string;
+  state: string;
+  calls: number;
+  fails: number;
+  lastStatus: string | number | null;
+  lastLatencyMs: number | null;
+}
+
+export interface WorkerSourceRegistryItem {
+  id: string;
+  name: string;
+  role: string;
+  tier: number;
+  base: string;
+  license: string;
+  covers: string;
+  docs: string;
+  health?: WorkerSourceHealth;
+}
+
+export interface WorkerSubrequestBudget {
+  ceiling: number;
+  used: number;
+  left: number;
+  peak: number;
+  exhausted: boolean;
+  phase: string | null;
+  phaseLeft: number | null;
+  requests: number;
+  activeRequests: number;
+}
+
+export interface WorkerHealthSummary {
+  ok: boolean;
+  status: string;
+  version?: string;
+  engine?: string;
+  runtime?: 'embedded' | 'remote';
+  warmCacheKeys?: number;
+  keys?: Record<string, boolean>;
+  subrequests?: WorkerSubrequestBudget;
+  ts: string;
+  domains: number;
+  leagues: number;
+  fanduelCircuitOpen: boolean;
+  espnCircuitOpen: boolean;
+  marketCircuitWarning: string | null;
+  sources: WorkerSourceHealth[];
+  fallbacks?: Record<string, string[]>;
+}
+
+export interface DvkPickCard {
+  eventId?: string;
+  eventName: string;
+  league: string;
+  pick: string;
+  market: string;
+  price: string;
+  marketSource: string;
+  origin: 'worker' | 'agent_side_prop';
+  status: 'actionable' | 'lean' | 'pass' | 'model_only' | 'agent_estimate';
+  rawProbPct: number | null;
+  calibratedProbPct: number | null;
+  impliedProbPct: number | null;
+  calibratedEdgePts: number | null;
+  calibratedEvPct: number | null;
+  confidenceScore: number | null;
+  confidenceBand: string | null;
+  stakeUnits: number;
+  stakeDollars?: number | null;
+  agreementSummary?: string;
+  risks: string[];
+}
+
+export interface DvkParlaySummary {
+  qualified: boolean;
+  legCount: number;
+  correlationTreatment: string;
+  jointProbPct: number | null;
+  jointProbNote: string;
+  parlayDecimalOdds: number | null;
+  parlayAmericanOdds: string | null;
+  parlayEvPct: number | null;
+  recommendedUnits: number;
+  recommendedDollars?: number | null;
+  includesAgentSideProp: boolean;
+  disclosure: string;
+}
+
+export interface DvkProtocolStep {
+  step: string;
+  detail: string;
+  status: 'ok' | 'warn' | 'skipped';
+}
+
+export interface DvkChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  status?: 'pending' | 'complete' | 'error';
+  jobId?: string | null;
+  clientRequestId?: string | null;
+  pendingStage?: string | null;
+  retryPrompt?: string | null;
+  retryDomain?: string | null;
+  mode?: DvkChatMode;
+  responseMode?: import('./chatbot').ChatResponseMode;
+  quoteTimestamp?: string | null;
+  picks?: DvkPickCard[];
+  parlay?: DvkParlaySummary | null;
+  deskCards?: import('./chatbot').DeskStructuredCards | null;
+  warnings?: string[];
+  protocolSteps?: DvkProtocolStep[];
+  toolCalls?: import('./chatbot').AgentToolInvocationSummary[];
+  groundingSources?: GroundingSource[];
+  deepseekReasoning?: string | null;
+  providers?: {
+    gemini: ProviderRunStatus;
+    deepseek: ProviderRunStatus;
+    workerDesk?: ProviderRunStatus;
+  };
+  error?: string | null;
+}
+
+export interface DvkConversation {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: DvkChatMessage[];
+}
+
+export interface DvkChatRequest {
+  message: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  mode: DvkChatMode;
+  domainFocus?: string;
+  bankroll?: number | null;
+  userState?: string;
+  clientTimeZone?: string;
+  clientLocalDate?: string;
+  clientTzOffsetMin?: number;
+  clientRequestId?: string;
+}
+
+export interface DvkChatResponse {
+  ok: boolean;
+  generatedAt: string;
+  quoteTimestamp: string | null;
+  mode: DvkChatMode;
+  responseMode?: import('./chatbot').ChatResponseMode;
+  reply: string;
+  picks: DvkPickCard[];
+  parlay: DvkParlaySummary | null;
+  deskCards?: import('./chatbot').DeskStructuredCards | null;
+  warnings: string[];
+  protocolSteps: DvkProtocolStep[];
+  toolCalls?: import('./chatbot').AgentToolInvocationSummary[];
+  groundingSources: GroundingSource[];
+  deepseekReasoning: string | null;
+  health: WorkerHealthSummary | null;
+  providers: {
+    gemini: ProviderRunStatus;
+    deepseek: ProviderRunStatus;
+    workerDesk?: ProviderRunStatus;
+  };
+  disclaimer: string;
+  error?: string;
+}
+
+export type DvkChatJobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface DvkChatJobSnapshot {
+  jobId: string;
+  clientRequestId?: string;
+  status: DvkChatJobStatus;
+  stage: string;
+  stageDetail?: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+  elapsedMs: number;
+  result?: DvkChatResponse | null;
+  error?: string | null;
+}
+
+export interface AuditedSlateResponse {
+  ok: boolean;
+  generatedAt: string;
+  quoteTimestamp: string;
+  domain: string;
+  totalFetched: number;
+  qualifyingCount: number;
+  health: WorkerHealthSummary | null;
+  rows: AuditedEventRow[];
+  disclaimer: string;
+  error?: string;
+}
+
+export interface SpecConformanceResponse {
+  ok: boolean;
+  runAt: string;
+  core: { vectors: number; passed: number; failed: number; divergences: number };
+  fixture: { vectors: number; passed: number; failed: number };
+  parity: Array<{ rule: string; status: string }>;
+  provenance: { count: number; byParity: Record<string, number>; missing: string[] };
+  failures: Array<{ id: string; rule: string; note: string | null }>;
+}

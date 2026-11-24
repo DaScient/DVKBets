@@ -1,0 +1,8655 @@
+[
+ {
+  "id": "golden.decimal.1_5",
+  "group": "odds.decimal",
+  "rule": "odds.decimal",
+  "kind": "port",
+  "description": "decimal passthrough 1.5",
+  "input": {
+   "p": 1.5
+  },
+  "expected": 1.5,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.decimal.2_0",
+  "group": "odds.decimal",
+  "rule": "odds.decimal",
+  "kind": "port",
+  "description": "decimal passthrough 2.0",
+  "input": {
+   "p": 2.0
+  },
+  "expected": 2.0,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.decimal.3_25",
+  "group": "odds.decimal",
+  "rule": "odds.decimal",
+  "kind": "port",
+  "description": "decimal passthrough 3.25",
+  "input": {
+   "p": 3.25
+  },
+  "expected": 3.25,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.decimal.11_0",
+  "group": "odds.decimal",
+  "rule": "odds.decimal",
+  "kind": "port",
+  "description": "decimal passthrough 11.0",
+  "input": {
+   "p": 11.0
+  },
+  "expected": 11.0,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.decimal.floor",
+  "group": "odds.decimal",
+  "rule": "odds.decimal",
+  "kind": "span",
+  "description": "sub-unity price floors at MIN_DECIMAL_PRICE",
+  "input": {
+   "p": 0.5
+  },
+  "expected": 1.0001,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.american.3_0",
+  "group": "odds.american.to",
+  "rule": "odds.american",
+  "kind": "port",
+  "description": "american_odds(3.0)",
+  "input": {
+   "d": 3.0
+  },
+  "expected": 200.0,
+  "tolerance": 0.01
+ },
+ {
+  "id": "golden.american.2_5",
+  "group": "odds.american.to",
+  "rule": "odds.american",
+  "kind": "port",
+  "description": "american_odds(2.5)",
+  "input": {
+   "d": 2.5
+  },
+  "expected": 150.0,
+  "tolerance": 0.01
+ },
+ {
+  "id": "golden.american.4_4",
+  "group": "odds.american.to",
+  "rule": "odds.american",
+  "kind": "port",
+  "description": "american_odds(4.4)",
+  "input": {
+   "d": 4.4
+  },
+  "expected": 340.0,
+  "tolerance": 0.01
+ },
+ {
+  "id": "golden.american.1_5",
+  "group": "odds.american.to",
+  "rule": "odds.american",
+  "kind": "port",
+  "description": "american_odds(1.5)",
+  "input": {
+   "d": 1.5
+  },
+  "expected": -200.0,
+  "tolerance": 0.01
+ },
+ {
+  "id": "golden.american.1_9091",
+  "group": "odds.american.to",
+  "rule": "odds.american",
+  "kind": "port",
+  "description": "american_odds(1.9091)",
+  "input": {
+   "d": 1.9091
+  },
+  "expected": -110.0,
+  "tolerance": 0.01
+ },
+ {
+  "id": "golden.american.parse.plus",
+  "group": "odds.american.parse",
+  "rule": "odds.american",
+  "kind": "house",
+  "description": "signed american string parses",
+  "input": {
+   "raw": "+145"
+  },
+  "expected": 145,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.american.parse.minus",
+  "group": "odds.american.parse",
+  "rule": "odds.american",
+  "kind": "house",
+  "description": "negative american string parses",
+  "input": {
+   "raw": "-110"
+  },
+  "expected": -110,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.american.parse.even",
+  "group": "odds.american.parse",
+  "rule": "odds.american",
+  "kind": "house",
+  "description": "EVEN maps to +100",
+  "input": {
+   "raw": "EVEN"
+  },
+  "expected": 100,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.fractional.2_5",
+  "group": "odds.fractional.to",
+  "rule": "odds.fractional",
+  "kind": "port",
+  "description": "fractional_odds(2.5)",
+  "input": {
+   "d": 2.5
+  },
+  "expected": {
+   "numerator": 3,
+   "denominator": 2
+  }
+ },
+ {
+  "id": "golden.fractional.1_9091",
+  "group": "odds.fractional.to",
+  "rule": "odds.fractional",
+  "kind": "port",
+  "description": "fractional_odds(1.9091)",
+  "input": {
+   "d": 1.9091
+  },
+  "expected": {
+   "numerator": 91,
+   "denominator": 100
+  }
+ },
+ {
+  "id": "golden.fractional.3_0",
+  "group": "odds.fractional.to",
+  "rule": "odds.fractional",
+  "kind": "port",
+  "description": "fractional_odds(3.0)",
+  "input": {
+   "d": 3.0
+  },
+  "expected": {
+   "numerator": 2,
+   "denominator": 1
+  }
+ },
+ {
+  "id": "golden.parlay.two",
+  "group": "odds.parlay",
+  "rule": "odds.parlay",
+  "kind": "port",
+  "description": "parlay_odds([1.9,2.1])",
+  "input": {
+   "prices": [
+    1.9,
+    2.1
+   ]
+  },
+  "expected": 3.99,
+  "tolerance": 1e-12
+ },
+ {
+  "id": "golden.parlay.three",
+  "group": "odds.parlay",
+  "rule": "odds.parlay",
+  "kind": "port",
+  "description": "parlay_odds([1.5,1.5,2.0])",
+  "input": {
+   "prices": [
+    1.5,
+    1.5,
+    2.0
+   ]
+  },
+  "expected": 4.5,
+  "tolerance": 1e-12
+ },
+ {
+  "id": "golden.kelly.0_6.3_0",
+  "group": "kelly.full",
+  "rule": "kelly.full",
+  "kind": "port",
+  "description": "basic_kelly_criterion(0.6,3.0)",
+  "input": {
+   "p": 0.6,
+   "d": 3.0
+  },
+  "expected": 0.1,
+  "tolerance": 1e-09,
+  "divergence": "upstream basic_kelly_criterion returns 0.1000 (uses b*(1-p)-p); correct Kelly is 0.4000"
+ },
+ {
+  "id": "golden.kelly.0_5.3_0",
+  "group": "kelly.full",
+  "rule": "kelly.full",
+  "kind": "port",
+  "description": "basic_kelly_criterion(0.5,3.0)",
+  "input": {
+   "p": 0.5,
+   "d": 3.0
+  },
+  "expected": 0.25,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.kelly.0_55.2_0",
+  "group": "kelly.full",
+  "rule": "kelly.full",
+  "kind": "port",
+  "description": "basic_kelly_criterion(0.55,2.0)",
+  "input": {
+   "p": 0.55,
+   "d": 2.0
+  },
+  "expected": -0.1,
+  "tolerance": 1e-09,
+  "divergence": "upstream basic_kelly_criterion returns -0.1000 (uses b*(1-p)-p); correct Kelly is 0.1000"
+ },
+ {
+  "id": "golden.kelly.0_4.2_5",
+  "group": "kelly.full",
+  "rule": "kelly.full",
+  "kind": "port",
+  "description": "basic_kelly_criterion(0.4,2.5)",
+  "input": {
+   "p": 0.4,
+   "d": 2.5
+  },
+  "expected": 0.3333333333,
+  "tolerance": 1e-09,
+  "divergence": "upstream basic_kelly_criterion returns 0.3333 (uses b*(1-p)-p); correct Kelly is 0.0000"
+ },
+ {
+  "id": "golden.kelly_stake.0_6.3_0",
+  "group": "kelly.stake",
+  "rule": "kelly.full",
+  "kind": "house",
+  "description": "quarter-Kelly stake at p=0.6 d=3.0",
+  "input": {
+   "p": 0.6,
+   "d": 3.0,
+   "bankroll": 100000,
+   "multiplier": 0.25
+  },
+  "expected": 10000.0,
+  "tolerance": 1e-06
+ },
+ {
+  "id": "golden.kelly_stake.0_5.2_1",
+  "group": "kelly.stake",
+  "rule": "kelly.full",
+  "kind": "house",
+  "description": "quarter-Kelly stake at p=0.5 d=2.1",
+  "input": {
+   "p": 0.5,
+   "d": 2.1,
+   "bankroll": 50000,
+   "multiplier": 0.25
+  },
+  "expected": 568.18181818,
+  "tolerance": 1e-06
+ },
+ {
+  "id": "golden.kelly_stake.0_55.4_0",
+  "group": "kelly.stake",
+  "rule": "kelly.full",
+  "kind": "house",
+  "description": "quarter-Kelly stake at p=0.55 d=4.0",
+  "input": {
+   "p": 0.55,
+   "d": 4.0,
+   "bankroll": 25000,
+   "multiplier": 0.25
+  },
+  "expected": 2500.0,
+  "tolerance": 1e-06
+ },
+ {
+  "id": "golden.fib.step0",
+  "group": "bankroll.fibonacci",
+  "rule": "bankroll.fibonacci",
+  "kind": "port",
+  "description": "fib step 0 at 3.0",
+  "input": {
+   "d": 3.0,
+   "n": 0,
+   "unit": 0.01
+  },
+  "expected": 0.01,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.fib.step3",
+  "group": "bankroll.fibonacci",
+  "rule": "bankroll.fibonacci",
+  "kind": "port",
+  "description": "fib step 3 at 3.0",
+  "input": {
+   "d": 3.0,
+   "n": 3,
+   "unit": 0.02
+  },
+  "expected": 0.06,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.fib.clamped",
+  "group": "bankroll.fibonacci",
+  "rule": "bankroll.fibonacci",
+  "kind": "span",
+  "description": "bet_num beyond the ladder clamps to the last rung",
+  "input": {
+   "d": 3.0,
+   "n": 99,
+   "unit": 0.01
+  },
+  "expected": 1.0,
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.fib.refusal",
+  "group": "bankroll.fibonacci",
+  "rule": "bankroll.fibonacci",
+  "kind": "span",
+  "description": "2.5 decimal is under the 2.618 refusal",
+  "input": {
+   "d": 2.5,
+   "n": 3
+  },
+  "expected": null
+ },
+ {
+  "id": "golden.labouchere",
+  "group": "bankroll.labouchere",
+  "rule": "bankroll.labouchere",
+  "kind": "port",
+  "description": "five bet ladder sums to the target",
+  "input": {
+   "target": 100
+  },
+  "expected": [
+   10.0,
+   20.0,
+   40.0,
+   20.0,
+   10.0
+  ],
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.arb.percentage",
+  "group": "arb.percentage",
+  "rule": "arb.percentage",
+  "kind": "port",
+  "description": "arb_percentage([2.10,2.10])",
+  "input": {
+   "prices": [
+    2.1,
+    2.1
+   ]
+  },
+  "expected": {
+   "overround": 0.952381,
+   "edgePct": 4.762
+  },
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.arb.single_leg",
+  "group": "arb.percentage",
+  "rule": "arb.percentage",
+  "kind": "span",
+  "description": "one leg is refused, not treated as a 100% arb",
+  "input": {
+   "prices": [
+    2.1
+   ]
+  },
+  "expected": null
+ },
+ {
+  "id": "golden.arb.stakes",
+  "group": "arb.stakes",
+  "rule": "arb.stakes",
+  "kind": "port",
+  "description": "equal prices split the stake in half",
+  "input": {
+   "prices": [
+    2.1,
+    2.1
+   ],
+   "total": 10000
+  },
+  "expected": [
+   5000,
+   5000
+  ]
+ },
+ {
+  "id": "golden.arb.uneven",
+  "group": "arb.stakes",
+  "rule": "arb.stakes",
+  "kind": "port",
+  "description": "best-price 2.30/2.10 still yields the correct dutch",
+  "input": {
+   "prices": [
+    2.3,
+    2.1
+   ],
+   "total": 10000
+  },
+  "expected": [
+   4773,
+   5227
+  ]
+ },
+ {
+  "id": "golden.arb.dutch",
+  "group": "arb.dutch",
+  "rule": "arb.stakes",
+  "kind": "span",
+  "description": "every outcome returns the same profit",
+  "input": {
+   "prices": [
+    2.3,
+    2.1
+   ],
+   "total": 10000
+  },
+  "expected": {
+   "stakes": [
+    4773,
+    5227
+   ],
+   "profits": [
+    978,
+    977
+   ],
+   "balanced": true,
+   "guaranteed": true
+  }
+ },
+ {
+  "id": "golden.devig.even",
+  "group": "devig.multiplicative",
+  "rule": "devig.multiplicative",
+  "kind": "port",
+  "description": "even prices de-vig to 50/50",
+  "input": {
+   "prices": [
+    1.9091,
+    1.9091
+   ]
+  },
+  "expected": [
+   0.5,
+   0.5
+  ],
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.devig.power",
+  "group": "devig.method",
+  "rule": "devig.multiplicative",
+  "kind": "span",
+  "description": "power de-vig returns a normalised pair",
+  "input": {
+   "prices": [
+    1.4,
+    2.9
+   ],
+   "method": "power"
+  },
+  "expected": null
+ },
+ {
+  "id": "golden.devig.shin",
+  "group": "devig.method",
+  "rule": "devig.multiplicative",
+  "kind": "span",
+  "description": "shin de-vig returns a normalised pair",
+  "input": {
+   "prices": [
+    1.4,
+    2.9
+   ],
+   "method": "shin"
+  },
+  "expected": null
+ },
+ {
+  "id": "golden.devig.additive",
+  "group": "devig.method",
+  "rule": "devig.multiplicative",
+  "kind": "span",
+  "description": "additive de-vig subtracts an equal share per leg",
+  "input": {
+   "prices": [
+    1.4,
+    2.9
+   ],
+   "method": "additive"
+  },
+  "expected": null
+ },
+ {
+  "id": "golden.edge.pass",
+  "group": "edge.verdict",
+  "rule": "edge.threshold",
+  "kind": "house",
+  "description": "4 pt edge on FanDuel clears the 2.5 pt floor",
+  "input": {
+   "rawProb": 0.54,
+   "calibratedProb": 0.54,
+   "marketProb": 0.5,
+   "price": 1.85,
+   "source": "fanduel",
+   "dataQuality": 0.9,
+   "netAgreement": 0.8
+  },
+  "expected": {
+   "rawEdge": 0.04,
+   "calibratedEdge": 0.04,
+   "threshold": 0.025,
+   "passes": true,
+   "gates": []
+  }
+ },
+ {
+  "id": "golden.edge.below_floor",
+  "group": "edge.verdict",
+  "rule": "edge.threshold",
+  "kind": "house",
+  "description": "1 pt edge is under the floor",
+  "input": {
+   "rawProb": 0.51,
+   "calibratedProb": 0.51,
+   "marketProb": 0.5,
+   "price": 1.96,
+   "source": "fanduel",
+   "dataQuality": 0.9,
+   "netAgreement": 0.8
+  },
+  "expected": {
+   "rawEdge": 0.01,
+   "calibratedEdge": 0.01,
+   "threshold": 0.025,
+   "passes": false,
+   "gates": []
+  }
+ },
+ {
+  "id": "golden.edge.above_max",
+  "group": "edge.verdict",
+  "rule": "gate.max_edge",
+  "kind": "span",
+  "description": "11 pt edge trips the max-plausible gate",
+  "input": {
+   "rawProb": 0.61,
+   "calibratedProb": 0.61,
+   "marketProb": 0.5,
+   "price": 1.9,
+   "source": "fanduel",
+   "dataQuality": 0.9,
+   "netAgreement": 0.8
+  },
+  "expected": {
+   "rawEdge": 0.11,
+   "calibratedEdge": 0.11,
+   "threshold": 0.025,
+   "passes": false,
+   "gates": [
+    "EDGE_ABOVE_MAX_PLAUSIBLE",
+    "EV_ABOVE_MAX_PLAUSIBLE"
+   ]
+  }
+ },
+ {
+  "id": "golden.edge.low_quality",
+  "group": "edge.verdict",
+  "rule": "gate.max_ev",
+  "kind": "house",
+  "description": "thin data quality blocks an otherwise good edge",
+  "input": {
+   "rawProb": 0.54,
+   "calibratedProb": 0.54,
+   "marketProb": 0.5,
+   "price": 1.85,
+   "source": "espn",
+   "dataQuality": 0.2,
+   "netAgreement": 0.8
+  },
+  "expected": {
+   "rawEdge": 0.04,
+   "calibratedEdge": 0.04,
+   "threshold": 0.035,
+   "passes": false,
+   "gates": [
+    "LOW_DATA_QUALITY"
+   ]
+  }
+ },
+ {
+  "id": "golden.stake.unit_cap",
+  "group": "stake.bound",
+  "rule": "kelly.house_multiplier",
+  "kind": "span",
+  "description": "a huge edge binds the 3u unit cap",
+  "input": {
+   "prob": 0.9,
+   "price": 3.0,
+   "bankroll": 100000
+  },
+  "expected": {
+   "units": 3,
+   "cappedBy": "unit_cap"
+  }
+ },
+ {
+  "id": "golden.stake.small",
+  "group": "stake.bound",
+  "rule": "gate.max_ev",
+  "kind": "span",
+  "description": "a modest edge sizes under both caps",
+  "input": {
+   "prob": 0.53,
+   "price": 2.0,
+   "bankroll": 100000
+  },
+  "expected": null
+ },
+ {
+  "id": "golden.clv.lost_true_price",
+  "group": "clv.lost_true_price",
+  "rule": "devig.multiplicative",
+  "kind": "house",
+  "description": "vig on a balanced book splits both sides",
+  "input": {
+   "home": 1.9091,
+   "away": 1.9091
+  },
+  "expected": {
+   "trueProbHome": 0.5,
+   "trueProbAway": 0.5
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.clv.beat",
+  "group": "clv.verdict",
+  "rule": "devig.multiplicative",
+  "kind": "house",
+  "description": "taking 2.10 against a 1.90 close beats the close",
+  "input": {
+   "taken": 2.1,
+   "closing": 1.9
+  },
+  "expected": {
+   "betId": "v",
+   "clvPct": 10.53,
+   "beatClose": true,
+   "verdict": "beat_close"
+  },
+  "tolerance": 0.02
+ },
+ {
+  "id": "golden.clv.lost",
+  "group": "clv.verdict",
+  "rule": "devig.multiplicative",
+  "kind": "house",
+  "description": "taking 1.80 against a 2.00 close lost to the close",
+  "input": {
+   "taken": 1.8,
+   "closing": 2.0
+  },
+  "expected": {
+   "betId": "v",
+   "clvPct": -10.0,
+   "beatClose": false,
+   "verdict": "lost_to_close"
+  },
+  "tolerance": 0.02
+ },
+ {
+  "id": "golden.inplay.duplicate",
+  "group": "inplay.admit",
+  "rule": "inplay.snapshot",
+  "kind": "port",
+  "description": "identical snapshots collapse to one",
+  "input": {
+   "snapshots": [
+    {
+     "matchId": "m1",
+     "clockSeconds": 600,
+     "capturedAt": "2026-01-01T00:00:00Z",
+     "status": "live",
+     "period": 1,
+     "homeScore": 1,
+     "awayScore": 0,
+     "periodScores": []
+    },
+    {
+     "matchId": "m1",
+     "clockSeconds": 600,
+     "capturedAt": "2026-01-01T00:00:00Z",
+     "status": "live",
+     "period": 1,
+     "homeScore": 1,
+     "awayScore": 0,
+     "periodScores": []
+    }
+   ]
+  },
+  "expected": {
+   "admitted": 1,
+   "rejected": [
+    "duplicate"
+   ]
+  }
+ },
+ {
+  "id": "golden.inplay.regression",
+  "group": "inplay.admit",
+  "rule": "inplay.snapshot",
+  "kind": "port",
+  "description": "a clock going backwards is rejected",
+  "input": {
+   "snapshots": [
+    {
+     "matchId": "m1",
+     "clockSeconds": 900,
+     "capturedAt": "2026-01-01T00:00:00Z",
+     "status": "live",
+     "period": 1,
+     "homeScore": 1,
+     "awayScore": 0,
+     "periodScores": []
+    },
+    {
+     "matchId": "m1",
+     "clockSeconds": 300,
+     "capturedAt": "2026-01-01T00:00:00Z",
+     "status": "live",
+     "period": 1,
+     "homeScore": 1,
+     "awayScore": 1,
+     "periodScores": []
+    }
+   ]
+  },
+  "expected": {
+   "admitted": 1,
+   "rejected": [
+    "clock_regressed"
+   ]
+  }
+ },
+ {
+  "id": "golden.inplay.monotonic",
+  "group": "inplay.admit",
+  "rule": "inplay.snapshot",
+  "kind": "port",
+  "description": "monotonic snapshots all admit",
+  "input": {
+   "snapshots": [
+    {
+     "matchId": "m1",
+     "clockSeconds": 60,
+     "capturedAt": "2026-01-01T00:00:00Z",
+     "status": "live",
+     "period": 1,
+     "homeScore": 0,
+     "awayScore": 0,
+     "periodScores": []
+    },
+    {
+     "matchId": "m1",
+     "clockSeconds": 600,
+     "capturedAt": "2026-01-01T00:00:00Z",
+     "status": "live",
+     "period": 1,
+     "homeScore": 1,
+     "awayScore": 0,
+     "periodScores": []
+    }
+   ]
+  },
+  "expected": {
+   "admitted": 2,
+   "rejected": []
+  }
+ },
+ {
+  "id": "golden.ledger.clean",
+  "group": "source.ledger",
+  "rule": "scrape.ledger",
+  "kind": "port",
+  "description": "a clean run is 100% and not degraded",
+  "input": {
+   "requested": 4,
+   "succeeded": 4,
+   "failed": 0
+  },
+  "expected": {
+   "successRate": 100,
+   "degraded": false
+  },
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.ledger.degraded",
+  "group": "source.ledger",
+  "rule": "scrape.error_types",
+  "kind": "span",
+  "description": "partial failure divides by requested, not by success",
+  "input": {
+   "requested": 4,
+   "succeeded": 3,
+   "failed": 1
+  },
+  "expected": {
+   "successRate": 75,
+   "degraded": true
+  },
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.fade.thin",
+  "group": "scouting.fade",
+  "rule": "scouting.fade",
+  "kind": "port",
+  "description": "10 picks is under the 25-pick floor",
+  "input": {
+   "picks": 10,
+   "wins": 3
+  },
+  "expected": "no_fade"
+ },
+ {
+  "id": "golden.fade.strong",
+  "group": "scouting.fade",
+  "rule": "scouting.fade",
+  "kind": "port",
+  "description": "a bad long record fades",
+  "input": {
+   "picks": 100,
+   "wins": 40
+  },
+  "expected": "fade"
+ },
+ {
+  "id": "golden.fade.good",
+  "group": "scouting.fade",
+  "rule": "scouting.fade",
+  "kind": "port",
+  "description": "a strong record is followed",
+  "input": {
+   "picks": 100,
+   "wins": 62
+  },
+  "expected": "follow"
+ },
+ {
+  "id": "golden.fallback.live",
+  "group": "scouting.fallback",
+  "rule": "scrape.ledger",
+  "kind": "port",
+  "description": "a live quote is rung 1",
+  "input": {
+   "livePrice": 1.95,
+   "snapshots": []
+  },
+  "expected": {
+   "rung": "live_book",
+   "usable": true,
+   "derived": false
+  }
+ },
+ {
+  "id": "golden.fallback.stale",
+  "group": "scouting.fallback",
+  "rule": "scrape.ledger",
+  "kind": "port",
+  "description": "a 30 minute old snapshot is rung 2 but usable",
+  "input": {
+   "livePrice": null,
+   "snapshots": [
+    {
+     "price": 2.0,
+     "ageMinutes": 30,
+     "book": "b"
+    }
+   ]
+  },
+  "expected": {
+   "rung": "recent_snapshot",
+   "usable": true,
+   "derived": false
+  }
+ },
+ {
+  "id": "golden.fallback.parity",
+  "group": "scouting.fallback",
+  "rule": "scrape.ledger",
+  "kind": "house",
+  "description": "nothing recent falls through to a derived opposite side",
+  "input": {
+   "livePrice": null,
+   "opposite": 1.95,
+   "snapshots": []
+  },
+  "expected": {
+   "rung": "parity_derived",
+   "usable": true,
+   "derived": true
+  }
+ },
+ {
+  "id": "golden.fallback.none",
+  "group": "scouting.fallback",
+  "rule": "scrape.ledger",
+  "kind": "house",
+  "description": "no quote and no opposite side refuses",
+  "input": {
+   "livePrice": null,
+   "snapshots": []
+  },
+  "expected": {
+   "rung": "none",
+   "usable": false,
+   "derived": false
+  }
+ },
+ {
+  "id": "golden.settle.home",
+  "group": "sport.settle",
+  "rule": "bet.rule",
+  "kind": "port",
+  "description": "2-0 settles the home side won",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 2,
+    "awayScore": 0
+   },
+   "bet": {
+    "market": "1x2",
+    "side": "1"
+   }
+  },
+  "expected": "won"
+ },
+ {
+  "id": "golden.settle.draw",
+  "group": "sport.settle",
+  "rule": "bet.rule",
+  "kind": "port",
+  "description": "1-1 settles the draw",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 1,
+    "awayScore": 1
+   },
+   "bet": {
+    "market": "1x2",
+    "side": "X"
+   }
+  },
+  "expected": "won"
+ },
+ {
+  "id": "golden.settle.total.push",
+  "group": "sport.settle",
+  "rule": "bet.rule",
+  "kind": "span",
+  "description": "a whole-number total on the number pushes",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 45,
+    "awayScore": 45
+   },
+   "bet": {
+    "market": "totals",
+    "side": "over",
+    "line": 90
+   }
+  },
+  "expected": "push"
+ },
+ {
+  "id": "golden.settle.total.over",
+  "group": "sport.settle",
+  "rule": "bet.rule",
+  "kind": "port",
+  "description": "69 over 68.5 wins",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 41,
+    "awayScore": 28
+   },
+   "bet": {
+    "market": "totals",
+    "side": "over",
+    "line": 68.5
+   }
+  },
+  "expected": "won"
+ },
+ {
+  "id": "golden.settle.handicap.lost",
+  "group": "sport.settle",
+  "rule": "bet.rule",
+  "kind": "port",
+  "description": "41-28 against -14.5 does not cover",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 41,
+    "awayScore": 28
+   },
+   "bet": {
+    "market": "handicap",
+    "side": "home",
+    "line": -14.5
+   }
+  },
+  "expected": "lost"
+ },
+ {
+  "id": "golden.settle.handicap.push",
+  "group": "sport.settle",
+  "rule": "bet.rule",
+  "kind": "span",
+  "description": "a handicap landing exactly on the line pushes",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 41,
+    "awayScore": 28
+   },
+   "bet": {
+    "market": "handicap",
+    "side": "home",
+    "line": -13
+   }
+  },
+  "expected": "push"
+ },
+ {
+  "id": "golden.settle.provisional",
+  "group": "sport.settle",
+  "rule": "gate.max_edge",
+  "kind": "port",
+  "description": "a provisional result voids",
+  "input": {
+   "match": {
+    "provisional": true,
+    "homeScore": 1,
+    "awayScore": 0
+   },
+   "bet": {
+    "market": "1x2",
+    "side": "1"
+   }
+  },
+  "expected": "void"
+ },
+ {
+  "id": "golden.scouting.no_price",
+  "group": "scouting.recommend",
+  "rule": "bet.rule",
+  "kind": "house",
+  "description": "an actionable band with no price leans only",
+  "input": {
+   "expertCalls": [
+    {
+     "expertId": "a",
+     "home": 1.8,
+     "draw": 3.6,
+     "away": 4.8
+    },
+    {
+     "expertId": "b",
+     "home": 1.85,
+     "draw": 3.5,
+     "away": 4.6
+    },
+    {
+     "expertId": "c",
+     "home": 1.86,
+     "draw": 3.55,
+     "away": 4.7
+    }
+   ],
+   "availablePrice": null
+  },
+  "expected": {
+   "decision": "lean",
+   "blockers": false,
+   "units": 0,
+   "edgePts": null
+  }
+ },
+ {
+  "id": "golden.scouting.short_price",
+  "group": "scouting.recommend",
+  "rule": "bet.rule",
+  "kind": "house",
+  "description": "a price shorter than fair blocks",
+  "input": {
+   "expertCalls": [
+    {
+     "expertId": "a",
+     "home": 1.8,
+     "draw": 3.6,
+     "away": 4.8
+    },
+    {
+     "expertId": "b",
+     "home": 1.85,
+     "draw": 3.5,
+     "away": 4.6
+    },
+    {
+     "expertId": "c",
+     "home": 1.86,
+     "draw": 3.55,
+     "away": 4.7
+    }
+   ],
+   "availablePrice": 1.5
+  },
+  "expected": {
+   "decision": "no_bet",
+   "blockers": true,
+   "units": 0,
+   "edgePts": null
+  }
+ },
+ {
+  "id": "golden.scouting.thin_field",
+  "group": "scouting.recommend",
+  "rule": "bet.rule",
+  "kind": "house",
+  "description": "two predictors is not a field",
+  "input": {
+   "expertCalls": [
+    {
+     "expertId": "a",
+     "home": 1.8,
+     "draw": 3.6,
+     "away": 4.8
+    },
+    {
+     "expertId": "b",
+     "home": 1.85,
+     "draw": 3.5,
+     "away": 4.6
+    }
+   ],
+   "availablePrice": 1.9
+  },
+  "expected": {
+   "decision": "no_bet",
+   "blockers": true,
+   "units": 0,
+   "edgePts": null
+  }
+ },
+ {
+  "id": "golden.scouting.wide_band",
+  "group": "scouting.recommend",
+  "rule": "bet.rule",
+  "kind": "house",
+  "description": "a band that spans more than its own low end blocks even at a generous price",
+  "input": {
+   "expertCalls": [
+    {
+     "expertId": "a",
+     "home": 1.4,
+     "draw": 4.4,
+     "away": 7.5
+    },
+    {
+     "expertId": "b",
+     "home": 1.8,
+     "draw": 3.5,
+     "away": 4.6
+    },
+    {
+     "expertId": "c",
+     "home": 2.2,
+     "draw": 3.3,
+     "away": 3.4
+    }
+   ],
+   "availablePrice": 1.8
+  },
+  "expected": {
+   "decision": "no_bet",
+   "blockers": true,
+   "units": 0,
+   "edgePts": null
+  }
+ },
+ {
+  "id": "golden.exposure.within_limit",
+  "group": "stake.exposure",
+  "rule": "stake.exposure_limit",
+  "kind": "house",
+  "description": "one open wager already near the market limit still admits a small one",
+  "input": {
+   "stake": 2000,
+   "minStake": 500,
+   "maxStake": 500000,
+   "marketLimit": 50000,
+   "bankroll": 1000000,
+   "exposures": [
+    {
+     "marketId": "m1",
+     "customerId": "c1",
+     "stake": 45000
+    }
+   ],
+   "marketId": "m1",
+   "customerId": "c1"
+  },
+  "expected": {
+   "allowed": true,
+   "code": "ok",
+   "remainingMarket": 5000
+  }
+ },
+ {
+  "id": "golden.exposure.at_limit",
+  "group": "stake.exposure",
+  "rule": "stake.exposure_limit",
+  "kind": "house",
+  "description": "open exposure is summed per market, so ten small wagers behave as one big one",
+  "input": {
+   "stake": 1000,
+   "minStake": 500,
+   "maxStake": 500000,
+   "marketLimit": 30000,
+   "bankroll": 1000000,
+   "exposures": [
+    {
+     "marketId": "m1",
+     "customerId": "c1",
+     "stake": 10000
+    },
+    {
+     "marketId": "m1",
+     "customerId": "c1",
+     "stake": 10000
+    },
+    {
+     "marketId": "m1",
+     "customerId": "c1",
+     "stake": 10000
+    }
+   ],
+   "marketId": "m1",
+   "customerId": "c1"
+  },
+  "expected": {
+   "allowed": false,
+   "code": "above_market_limit",
+   "remainingMarket": 0
+  }
+ },
+ {
+  "id": "golden.exposure.below_min",
+  "group": "stake.exposure",
+  "rule": "stake.exposure_limit",
+  "kind": "house",
+  "description": "the minimum gate fires before the market limit",
+  "input": {
+   "stake": 100,
+   "minStake": 500,
+   "maxStake": 500000,
+   "marketLimit": 50000,
+   "bankroll": 1000000,
+   "exposures": [],
+   "marketId": "m1",
+   "customerId": "c1"
+  },
+  "expected": {
+   "allowed": false,
+   "code": "below_min",
+   "remainingMarket": 50000
+  }
+ },
+ {
+  "id": "golden.house.return_score",
+  "group": "spec.house",
+  "rule": "score.ratio",
+  "kind": "port",
+  "description": "sqrt(365) scaled Sharpe of the daily return series",
+  "input": {
+   "case": "returnScore",
+   "returns": [
+    0.01,
+    -0.005,
+    0.02,
+    0.0
+   ]
+  },
+  "expected": 10.770133
+ },
+ {
+  "id": "golden.house.return_score_flat",
+  "group": "spec.house",
+  "rule": "score.ratio",
+  "kind": "span",
+  "description": "a zero-variance series scores 0 instead of dividing by zero",
+  "input": {
+   "case": "returnScore",
+   "returns": [
+    0.01,
+    0.01,
+    0.01
+   ]
+  },
+  "expected": 0
+ },
+ {
+  "id": "golden.house.tally",
+  "group": "spec.house",
+  "rule": "backtest.tally",
+  "kind": "port",
+  "description": "yield is per unit staked, ROI per unit of starting cash",
+  "input": {
+   "case": "tally",
+   "trainDays": 60,
+   "testDays": 30,
+   "bettingDays": 12,
+   "stakes": [
+    1000,
+    1000,
+    2000
+   ],
+   "results": [
+    900,
+    -1000,
+    2100
+   ],
+   "startingCash": 100000
+  },
+  "expected": {
+   "trainDays": 60,
+   "testDays": 30,
+   "bettingDays": 12,
+   "betCount": 3,
+   "staked": 4000,
+   "profit": 2000,
+   "yieldPct": 50,
+   "roiPct": 2,
+   "finalCash": 102000
+  }
+ },
+ {
+  "id": "golden.house.consensus_margin",
+  "group": "spec.house",
+  "rule": "consensus.alpha",
+  "kind": "house",
+  "description": "the upstream alpha margin the desk applies only when asked",
+  "input": {
+   "case": "consensus",
+   "probs": [
+    0.55,
+    0.6,
+    0.62
+   ],
+   "alpha": 0.03
+  },
+  "expected": 0.56
+ },
+ {
+  "id": "golden.house.confirm",
+  "group": "spec.house",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "an agent surface always quotes a cost and demands a confirm",
+  "input": {
+   "case": "confirm",
+   "costCents": 250
+  },
+  "expected": {
+   "requiresConfirm": true,
+   "costCents": 250,
+   "summary": "Prepare for 2.50 USD \u2014 confirm before spending.",
+   "currency": "USD"
+  }
+ },
+ {
+  "id": "golden.house.model_card",
+  "group": "spec.house",
+  "rule": "calibration.model_card",
+  "kind": "house",
+  "description": "a card missing its scoring list is incomplete",
+  "input": {
+   "case": "modelCard",
+   "card": {
+    "name": "dc-v3",
+    "owner": "desk",
+    "treeMethod": "hist",
+    "classWeights": true,
+    "calibrated": true,
+    "scoring": [],
+    "trainWindow": "2024-2025"
+   }
+  },
+  "expected": {
+   "complete": false,
+   "missing": [
+    "scoring"
+   ]
+  }
+ },
+ {
+  "id": "golden.spend.unconfirmed",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a metered preparation refuses when nobody confirmed the price",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false
+    }
+   ],
+   "confirmed": null
+  },
+  "expected": {
+   "allowed": false,
+   "code": "unconfirmed",
+   "cost": 40,
+   "message": "This preparation costs 40 credits. Re-run with confirm_cost=40 to spend it.",
+   "cached": 0,
+   "expired": 0,
+   "toFetch": 40
+  }
+ },
+ {
+  "id": "golden.spend.mismatch",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a confirmation below the real cost refuses and names the shortfall",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false
+    }
+   ],
+   "confirmed": 30
+  },
+  "expected": {
+   "allowed": false,
+   "code": "mismatch",
+   "cost": 40,
+   "cached": 0,
+   "expired": 0,
+   "toFetch": 40,
+   "message": "Confirmed 30 credits but the real cost is 40; 10 short."
+  }
+ },
+ {
+  "id": "golden.spend.confirmed",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "the quoted cost echoed back lets the run proceed",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false
+    }
+   ],
+   "confirmed": 40
+  },
+  "expected": {
+   "allowed": true,
+   "code": "ok",
+   "cost": 40,
+   "message": "Confirmed 40 credits.",
+   "cached": 0,
+   "expired": 0,
+   "toFetch": 40
+  }
+ },
+ {
+  "id": "golden.spend.free",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a preparation of free sources needs no confirmation",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": true
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": true
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": true
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": true
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": true
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": true
+    }
+   ],
+   "confirmed": null
+  },
+  "expected": {
+   "allowed": true,
+   "code": "free",
+   "cost": 0,
+   "message": "No metered items \u2014 nothing to confirm.",
+   "cached": 0,
+   "expired": 0,
+   "toFetch": 6
+  }
+ },
+ {
+  "id": "golden.spend.held",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "items already held are not fetched and not charged",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false
+    }
+   ],
+   "held": 30,
+   "confirmed": 10
+  },
+  "expected": {
+   "allowed": true,
+   "code": "ok",
+   "cost": 10,
+   "message": "Confirmed 10 credits.",
+   "cached": 0,
+   "expired": 0,
+   "toFetch": 10
+  }
+ },
+ {
+  "id": "golden.spend.insufficient",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a confirmed cost beyond the balance still refuses",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false
+    }
+   ],
+   "confirmed": 40,
+   "balance": 12
+  },
+  "expected": {
+   "allowed": false,
+   "code": "insufficient",
+   "cost": 40,
+   "message": "Balance 12 credits cannot cover 40.",
+   "cached": 0,
+   "expired": 0,
+   "toFetch": 40
+  }
+ },
+ {
+  "id": "golden.spend.under",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a confirmation above the real cost proceeds \u2014 the quote is a cap, and refusing a cheaper run teaches an agent that confirming does not work",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false
+    }
+   ],
+   "confirmed": 100
+  },
+  "expected": {
+   "allowed": true,
+   "code": "under",
+   "cost": 40,
+   "cached": 0,
+   "expired": 0,
+   "toFetch": 40,
+   "message": "Confirmed 100 credits, spending 40."
+  }
+ },
+ {
+  "id": "golden.spend.cached",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a fully cached preparation is free and needs no confirmation",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false,
+     "fetchedAt": 999000
+    }
+   ],
+   "now": 1000000,
+   "ttlMs": 600000,
+   "confirmed": null
+  },
+  "expected": {
+   "allowed": true,
+   "code": "free",
+   "cost": 0,
+   "cached": 40,
+   "expired": 0,
+   "toFetch": 0,
+   "message": "No metered items \u2014 nothing to confirm."
+  }
+ },
+ {
+  "id": "golden.spend.partialCache",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a retry after a partial failure pays only for what is still missing",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "m0",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m1",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m2",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m3",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m4",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m5",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m6",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m7",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m8",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m9",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m10",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m11",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m12",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m13",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m14",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m15",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m16",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m17",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m18",
+     "free": false
+    },
+    {
+     "kind": "event",
+     "id": "m19",
+     "free": false
+    }
+   ],
+   "now": 1000000,
+   "ttlMs": 600000,
+   "confirmed": 20
+  },
+  "expected": {
+   "allowed": true,
+   "code": "ok",
+   "cost": 20,
+   "cached": 20,
+   "expired": 0,
+   "toFetch": 20,
+   "message": "Confirmed 20 credits."
+  }
+ },
+ {
+  "id": "golden.spend.expired",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a cache hit past its ttl is priced as a fetch again, not served as fresh",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false,
+     "fetchedAt": 399999
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false,
+     "fetchedAt": 399999
+    }
+   ],
+   "now": 1000000,
+   "ttlMs": 600000,
+   "confirmed": null
+  },
+  "expected": {
+   "allowed": false,
+   "code": "unconfirmed",
+   "cost": 40,
+   "cached": 0,
+   "expired": 40,
+   "toFetch": 40,
+   "message": "This preparation costs 40 credits. Re-run with confirm_cost=40 to spend it."
+  }
+ },
+ {
+  "id": "golden.spend.claimOverCache",
+  "group": "agent.spend",
+  "rule": "agent.confirm_cost",
+  "kind": "house",
+  "description": "a held claim only covers items the cache cannot vouch for, so it cannot double-count a hit",
+  "input": {
+   "items": [
+    {
+     "kind": "event",
+     "id": "e0",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e1",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e2",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e3",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e4",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e5",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e6",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e7",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e8",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e9",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e10",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e11",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e12",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e13",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e14",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e15",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e16",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e17",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e18",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e19",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e20",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e21",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e22",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e23",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e24",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e25",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e26",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e27",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e28",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e29",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e30",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e31",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e32",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e33",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e34",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e35",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e36",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e37",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e38",
+     "free": false,
+     "fetchedAt": 999000
+    },
+    {
+     "kind": "event",
+     "id": "e39",
+     "free": false,
+     "fetchedAt": 999000
+    }
+   ],
+   "now": 1000000,
+   "ttlMs": 600000,
+   "held": 40,
+   "confirmed": null
+  },
+  "expected": {
+   "allowed": true,
+   "code": "free",
+   "cost": 0,
+   "cached": 40,
+   "expired": 0,
+   "toFetch": 0,
+   "message": "No metered items \u2014 nothing to confirm."
+  }
+ },
+ {
+  "id": "golden.scouting.edge",
+  "group": "scouting.recommend",
+  "rule": "scouting.fade",
+  "kind": "house",
+  "description": "a price past the worst expert yields a positive edge and a sized call \u2014 the edge sign is fair-minus-market, so an inverted subtraction would make every bet a pass",
+  "input": {
+   "sport": "football",
+   "matchRef": "edge",
+   "availablePrice": 2.4,
+   "expertCalls": [
+    {
+     "expertId": "a",
+     "home": 1.8,
+     "away": 2.1
+    },
+    {
+     "expertId": "b",
+     "home": 1.82,
+     "away": 2.05
+    },
+    {
+     "expertId": "c",
+     "home": 1.79,
+     "away": 2.12
+    }
+   ],
+   "bankrollCents": 100000
+  },
+  "expected": {
+   "decision": "bet",
+   "blockers": false,
+   "units": 3,
+   "edgePts": 0.1328
+  }
+ },
+ {
+  "id": "golden.movement.shortening",
+  "group": "movement.drift",
+  "rule": "movement.drift",
+  "kind": "ported",
+  "description": "price shortens 2.10 -> 1.80; drift is positive and the price says take now",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.1
+    },
+    {
+     "at": 60000,
+     "price": 1.95
+    },
+    {
+     "at": 120000,
+     "price": 1.8
+    }
+   ]
+  },
+  "expected": {
+   "driftPts": 7.937,
+   "direction": "in",
+   "verdict": "take_now",
+   "biggestStepPts": 4.274,
+   "reversals": 0,
+   "against": null
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.drift_out",
+  "group": "movement.drift",
+  "rule": "movement.drift",
+  "kind": "ported",
+  "description": "price drifts 1.80 -> 2.20; verdict is wait",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 1.8
+    },
+    {
+     "at": 60000,
+     "price": 2.0
+    },
+    {
+     "at": 120000,
+     "price": 2.2
+    }
+   ]
+  },
+  "expected": {
+   "driftPts": -10.101,
+   "direction": "out",
+   "verdict": "wait",
+   "biggestStepPts": -5.556,
+   "reversals": 0,
+   "against": null
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.flat",
+  "group": "movement.drift",
+  "rule": "movement.drift",
+  "kind": "ported",
+  "description": "an unchanged price is direction none and neutral",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    },
+    {
+     "at": 60000,
+     "price": 2.0
+    }
+   ]
+  },
+  "expected": {
+   "driftPts": 0,
+   "direction": "none",
+   "verdict": "neutral",
+   "biggestStepPts": 0,
+   "reversals": 0,
+   "against": null
+  },
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.movement.single_tick",
+  "group": "movement.drift",
+  "rule": "movement.drift",
+  "kind": "ported",
+  "description": "one tick cannot be read",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    }
+   ]
+  },
+  "expected": {
+   "read": null
+  }
+ },
+ {
+  "id": "golden.movement.unsorted",
+  "group": "movement.drift",
+  "rule": "movement.drift",
+  "kind": "ported",
+  "description": "out-of-order ticks are sorted before reading",
+  "input": {
+   "ticks": [
+    {
+     "at": 120000,
+     "price": 1.8
+    },
+    {
+     "at": 0,
+     "price": 2.1
+    },
+    {
+     "at": 60000,
+     "price": 1.95
+    }
+   ]
+  },
+  "expected": {
+   "driftPts": 7.937,
+   "direction": "in",
+   "verdict": "take_now",
+   "biggestStepPts": 4.274,
+   "reversals": 0,
+   "against": null
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.against_taken",
+  "group": "movement.drift",
+  "rule": "movement.drift",
+  "kind": "house",
+  "description": "drift past the taken price reads as moving against the bet",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    },
+    {
+     "at": 60000,
+     "price": 2.2
+    }
+   ],
+   "takenPrice": 2.0
+  },
+  "expected": {
+   "driftPts": -4.545,
+   "direction": "out",
+   "verdict": "wait",
+   "biggestStepPts": -4.545,
+   "reversals": 0,
+   "against": true
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.zig_zag",
+  "group": "movement.drift",
+  "rule": "movement.drift",
+  "kind": "house",
+  "description": "reversals count direction changes",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    },
+    {
+     "at": 30000,
+     "price": 2.2
+    },
+    {
+     "at": 60000,
+     "price": 2.0
+    },
+    {
+     "at": 90000,
+     "price": 2.2
+    }
+   ]
+  },
+  "expected": {
+   "driftPts": -4.545,
+   "direction": "out",
+   "verdict": "wait",
+   "biggestStepPts": -4.545,
+   "reversals": 2,
+   "against": null
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.steam",
+  "group": "movement.steam",
+  "rule": "movement.steam",
+  "kind": "house",
+  "description": "a two-point snap inside the window is steam",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    },
+    {
+     "at": 60000,
+     "price": 1.92
+    }
+   ]
+  },
+  "expected": {
+   "alert": "steam",
+   "magnitude": 2.083
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.watch",
+  "group": "movement.steam",
+  "rule": "movement.steam",
+  "kind": "house",
+  "description": "a sub-threshold move inside the window is only a watch",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    },
+    {
+     "at": 60000,
+     "price": 1.97
+    }
+   ]
+  },
+  "expected": {
+   "alert": "watch",
+   "magnitude": 0.761
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.quiet",
+  "group": "movement.steam",
+  "rule": "movement.steam",
+  "kind": "house",
+  "description": "a flat price is quiet",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    },
+    {
+     "at": 60000,
+     "price": 2.0
+    }
+   ]
+  },
+  "expected": {
+   "alert": "quiet",
+   "magnitude": 0
+  },
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.movement.steam_window",
+  "group": "movement.steam",
+  "rule": "movement.steam",
+  "kind": "ported",
+  "description": "a big but slow move is drift, not steam",
+  "input": {
+   "ticks": [
+    {
+     "at": 0,
+     "price": 2.0
+    },
+    {
+     "at": 1200000,
+     "price": 1.8
+    }
+   ],
+   "steamPts": 1.5
+  },
+  "expected": {
+   "alert": "watch",
+   "magnitude": 5.556
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "golden.movement.no_ticks",
+  "group": "movement.steam",
+  "rule": "movement.steam",
+  "kind": "ported",
+  "description": "no ticks means no alert",
+  "input": {
+   "ticks": []
+  },
+  "expected": {
+   "alert": "none"
+  }
+ },
+ {
+  "id": "golden.calibration.over_confident",
+  "group": "calibration.reliability",
+  "rule": "calibration.reliability",
+  "kind": "ported",
+  "description": "a model quoting 55-67% but winning 40% is over-confident",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    }
+   ],
+   "bins": 5
+  },
+  "expected": {
+   "bins": [
+    {
+     "n": 40,
+     "gap": -0.065
+    },
+    {
+     "n": 60,
+     "gap": -0.306667
+    }
+   ],
+   "ece": 0.21,
+   "brier": 0.2979,
+   "logLoss": 0.792974,
+   "verdict": "over_confident"
+  },
+  "tolerance": 0.0001
+ },
+ {
+  "id": "golden.calibration.under_confident",
+  "group": "calibration.reliability",
+  "rule": "calibration.reliability",
+  "kind": "ported",
+  "description": "a model quoting 40-56% but winning 70% is under-confident",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 1
+    },
+    {
+     "predicted": 0.52,
+     "observed": 1
+    },
+    {
+     "predicted": 0.56,
+     "observed": 1
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.44,
+     "observed": 1
+    },
+    {
+     "predicted": 0.48000000000000004,
+     "observed": 0
+    },
+    {
+     "predicted": 0.52,
+     "observed": 0
+    },
+    {
+     "predicted": 0.56,
+     "observed": 0
+    }
+   ],
+   "bins": 5
+  },
+  "expected": {
+   "bins": [
+    {
+     "n": 100,
+     "gap": 0.22
+    }
+   ],
+   "ece": 0.22,
+   "brier": 0.2856,
+   "logLoss": 0.765113,
+   "verdict": "under_confident"
+  },
+  "tolerance": 0.0001
+ },
+ {
+  "id": "golden.calibration.sparse_bins",
+  "group": "calibration.reliability",
+  "rule": "calibration.reliability",
+  "kind": "house",
+  "description": "bins with no members are dropped rather than reported as zero",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    }
+   ],
+   "bins": 5
+  },
+  "expected": {
+   "bins": [
+    {
+     "n": 20,
+     "gap": -0.1
+    },
+    {
+     "n": 20,
+     "gap": 0.7
+    },
+    {
+     "n": 20,
+     "gap": 0.5
+    },
+    {
+     "n": 20,
+     "gap": 0.3
+    },
+    {
+     "n": 20,
+     "gap": 0.1
+    }
+   ],
+   "ece": 0.34,
+   "brier": 0.1725,
+   "logLoss": 0.497855,
+   "verdict": "under_confident"
+  },
+  "tolerance": 0.0001
+ },
+ {
+  "id": "golden.calibration.thin",
+  "group": "calibration.reliability",
+  "rule": "calibration.reliability",
+  "kind": "ported",
+  "description": "under 100 samples reports thin_sample even though the bins compute",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    }
+   ],
+   "bins": 5
+  },
+  "expected": {
+   "bins": [
+    {
+     "n": 16,
+     "gap": -0.065
+    },
+    {
+     "n": 24,
+     "gap": -0.306667
+    }
+   ],
+   "ece": 0.21,
+   "brier": 0.2979,
+   "logLoss": 0.792974,
+   "verdict": "thin_sample"
+  },
+  "tolerance": 0.0001
+ },
+ {
+  "id": "golden.calibration.empty",
+  "group": "calibration.reliability",
+  "rule": "calibration.reliability",
+  "kind": "ported",
+  "description": "an empty sample quotes zero error and thin_sample",
+  "input": {
+   "samples": []
+  },
+  "expected": {
+   "bins": [],
+   "ece": 0,
+   "brier": 0,
+   "logLoss": 0,
+   "verdict": "thin_sample"
+  }
+ },
+ {
+  "id": "golden.calibration.sigmoid",
+  "group": "calibration.fit",
+  "rule": "calibration.sigmoid",
+  "kind": "ported",
+  "description": "sigmoid recalibration is fit on the first half and applied to the probes",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    }
+   ],
+   "method": "sigmoid",
+   "probes": [
+    0.3,
+    0.45,
+    0.6,
+    0.75
+   ]
+  },
+  "expected": {
+   "leak": 0,
+   "applied": [
+    0.984373,
+    0.864982,
+    0.429156,
+    0.060913
+   ]
+  },
+  "tolerance": 0.0001
+ },
+ {
+  "id": "golden.calibration.isotonic",
+  "group": "calibration.fit",
+  "rule": "calibration.isotonic",
+  "kind": "ported",
+  "description": "isotonic recalibration pools monotone blocks",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.64,
+     "observed": 1
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    },
+    {
+     "predicted": 0.55,
+     "observed": 0
+    },
+    {
+     "predicted": 0.5800000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.6100000000000001,
+     "observed": 0
+    },
+    {
+     "predicted": 0.64,
+     "observed": 0
+    },
+    {
+     "predicted": 0.67,
+     "observed": 0
+    }
+   ],
+   "method": "isotonic",
+   "probes": [
+    0.3,
+    0.45,
+    0.6,
+    0.75
+   ]
+  },
+  "expected": {
+   "leak": 0,
+   "applied": [
+    0.4,
+    0.4,
+    0.4,
+    0.4
+   ]
+  },
+  "tolerance": 1e-06
+ },
+ {
+  "id": "golden.calibration.isotonic_out_of_range",
+  "group": "calibration.fit",
+  "rule": "calibration.isotonic",
+  "kind": "house",
+  "description": "a probe above the top block takes the top block rather than extrapolating",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.05,
+     "observed": 0
+    },
+    {
+     "predicted": 0.15000000000000002,
+     "observed": 0
+    },
+    {
+     "predicted": 0.25,
+     "observed": 1
+    },
+    {
+     "predicted": 0.35000000000000003,
+     "observed": 1
+    },
+    {
+     "predicted": 0.45,
+     "observed": 1
+    },
+    {
+     "predicted": 0.55,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.7500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.8500000000000001,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9500000000000001,
+     "observed": 1
+    }
+   ],
+   "method": "isotonic",
+   "probes": [
+    0.99
+   ]
+  },
+  "expected": {
+   "leak": 0,
+   "applied": [
+    1
+   ]
+  },
+  "tolerance": 1e-06
+ },
+ {
+  "id": "golden.calibration.none",
+  "group": "calibration.fit",
+  "rule": "calibration.fit",
+  "kind": "ported",
+  "description": "method none passes probabilities through untouched",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.2,
+     "observed": 0
+    },
+    {
+     "predicted": 0.8,
+     "observed": 1
+    }
+   ],
+   "method": "none"
+  },
+  "expected": {
+   "leak": 0,
+   "applied": [
+    0.2,
+    0.8
+   ]
+  }
+ },
+ {
+  "id": "golden.calibration.all_wins",
+  "group": "calibration.fit",
+  "rule": "calibration.sigmoid",
+  "kind": "house",
+  "description": "a degenerate all-win sample collapses the calibrator to the base rate",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6,
+     "observed": 1
+    },
+    {
+     "predicted": 0.9,
+     "observed": 1
+    },
+    {
+     "predicted": 0.95,
+     "observed": 1
+    }
+   ],
+   "method": "sigmoid",
+   "probes": [
+    0.3,
+    0.9
+   ]
+  },
+  "expected": {
+   "leak": 0,
+   "applied": [
+    1,
+    1
+   ]
+  },
+  "tolerance": 1e-06
+ },
+ {
+  "id": "golden.calibration.split_no_leak",
+  "group": "calibration.fit",
+  "rule": "calibration.split",
+  "kind": "house",
+  "description": "the default split never lets a row into both halves",
+  "input": {
+   "samples": [
+    {
+     "predicted": 0.2,
+     "observed": 0
+    },
+    {
+     "predicted": 0.4,
+     "observed": 1
+    },
+    {
+     "predicted": 0.6,
+     "observed": 0
+    },
+    {
+     "predicted": 0.8,
+     "observed": 1
+    }
+   ],
+   "method": "none"
+  },
+  "expected": {
+   "leak": 0,
+   "applied": [
+    0.2,
+    0.4,
+    0.6,
+    0.8
+   ]
+  },
+  "tolerance": 1e-09
+ },
+ {
+  "id": "golden.backtest.clean",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "ported",
+  "description": "advancing windows clear the sample floor",
+  "input": {
+   "trainDays": 200,
+   "testDays": 40,
+   "bettingDays": 60,
+   "stakes": [
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000
+   ],
+   "results": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  "expected": {
+   "flags": [],
+   "clean": true,
+   "usable": true,
+   "bets": 120
+  }
+ },
+ {
+  "id": "golden.backtest.overlap",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "ported",
+  "description": "a betting window longer than the whole warm-up is an overlap",
+  "input": {
+   "trainDays": 30,
+   "testDays": 20,
+   "bettingDays": 90,
+   "stakes": [
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000
+   ],
+   "results": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  "expected": {
+   "flags": [
+    "overlapping_windows"
+   ],
+   "clean": false,
+   "usable": false,
+   "bets": 120
+  }
+ },
+ {
+  "id": "golden.backtest.betting_before_test",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "ported",
+  "description": "betting shorter than the test window opened too early",
+  "input": {
+   "trainDays": 100,
+   "testDays": 40,
+   "bettingDays": 20,
+   "stakes": [
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000
+   ],
+   "results": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  "expected": {
+   "flags": [
+    "betting_before_test"
+   ],
+   "clean": false,
+   "usable": false,
+   "bets": 120
+  }
+ },
+ {
+  "id": "golden.backtest.empty_window",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "ported",
+  "description": "a zero-length window is empty",
+  "input": {
+   "trainDays": 100,
+   "testDays": 0,
+   "bettingDays": 40,
+   "stakes": [
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000
+   ],
+   "results": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  "expected": {
+   "flags": [
+    "empty_window"
+   ],
+   "clean": false,
+   "usable": false,
+   "bets": 120
+  }
+ },
+ {
+  "id": "golden.backtest.thin",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "house",
+  "description": "a small sample flags thin but stays readable",
+  "input": {
+   "trainDays": 100,
+   "testDays": 40,
+   "bettingDays": 40,
+   "stakes": [
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000
+   ],
+   "results": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  "expected": {
+   "flags": [
+    "thin_sample"
+   ],
+   "clean": true,
+   "usable": true,
+   "bets": 10
+  }
+ },
+ {
+  "id": "golden.backtest.oversized_stake",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "house",
+  "description": "mean stake over 5% of starting cash flags but stays usable",
+  "input": {
+   "trainDays": 100,
+   "testDays": 40,
+   "bettingDays": 40,
+   "stakes": [
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000,
+    10000
+   ],
+   "results": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+   ]
+  },
+  "expected": {
+   "flags": [
+    "oversized_average_stake"
+   ],
+   "clean": true,
+   "usable": true,
+   "bets": 120
+  }
+ },
+ {
+  "id": "golden.backtest.negative",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "house",
+  "description": "a losing run is flagged",
+  "input": {
+   "trainDays": 100,
+   "testDays": 40,
+   "bettingDays": 40,
+   "stakes": [
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000,
+    1000
+   ],
+   "results": [
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120,
+    -120
+   ]
+  },
+  "expected": {
+   "flags": [
+    "negative_yield"
+   ],
+   "clean": true,
+   "usable": true,
+   "bets": 120
+  }
+ },
+ {
+  "id": "golden.backtest.truncated",
+  "group": "backtest.walk_forward",
+  "rule": "backtest.walk_forward",
+  "kind": "house",
+  "description": "uneven stakes and results truncate to the shorter side",
+  "input": {
+   "trainDays": 100,
+   "testDays": 40,
+   "bettingDays": 40,
+   "stakes": [
+    1000,
+    1000,
+    1000
+   ],
+   "results": [
+    50,
+    50
+   ]
+  },
+  "expected": {
+   "flags": [
+    "thin_sample"
+   ],
+   "clean": true,
+   "usable": true,
+   "bets": 2
+  }
+ },
+ {
+  "id": "dvk.devig.shin_3way_soccer",
+  "group": "devig.method",
+  "rule": "devig.shin_nway",
+  "kind": "span",
+  "description": "3-way soccer Shin de-vig sums to 1.0 and trims longshot inflation",
+  "input": {
+   "method": "shin",
+   "prices": [
+    1.8,
+    3.6,
+    4.8
+   ]
+  },
+  "expected": null
+ },
+ {
+  "id": "dvk.odds.push_aware_nfl_minus_3",
+  "group": "odds.push_ev",
+  "rule": "odds.push_aware",
+  "kind": "house",
+  "description": "NFL -3.0 at -110 (1.9091) with 9.5% push mass lowers break-even win prob to 47.41%",
+  "input": {
+   "pWin": 0.49,
+   "pPush": 0.095,
+   "d": 1.909090909
+  },
+  "expected": {
+   "ev": 0.030455,
+   "breakEvenWinProb": 0.474048,
+   "kelly": 0.0335
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "dvk.odds.asian_quarter_split",
+  "group": "odds.quarter_line",
+  "rule": "odds.push_aware",
+  "kind": "house",
+  "description": "Asian -0.25 quarter-line splits stake 50/50 across 0.0 (DNB) and -0.5",
+  "input": {
+   "winProb": 0.45,
+   "halfLossProb": 0.28,
+   "lossProb": 0.27,
+   "price": 1.95
+  },
+  "expected": {
+   "ev": 0.0175
+  },
+  "tolerance": 0.001
+ },
+ {
+  "id": "dvk.kelly.correlated_same_event_cap",
+  "group": "kelly.correlated",
+  "rule": "kelly.correlated_cap",
+  "kind": "house",
+  "description": "Correlated ML + Spread legs on same eventId scale via pairwise rho and event cap",
+  "input": {
+   "legs": [
+    {
+     "eventId": "nfl_kc_buf",
+     "marketType": "moneyline",
+     "rawStakeUnits": 2.0,
+     "correlation": 0.65
+    },
+    {
+     "eventId": "nfl_kc_buf",
+     "marketType": "spread",
+     "rawStakeUnits": 2.0,
+     "correlation": 0.65
+    }
+   ],
+   "maxEventUnits": 2.5
+  },
+  "expected": {
+   "cappedStakeUnits": [
+    1.21,
+    1.21
+   ],
+   "totalUnits": 2.42
+  },
+  "tolerance": 0.02
+ },
+ {
+  "id": "dvk.kelly.provenance_halt_fallback",
+  "group": "kelly.provenance_halt",
+  "rule": "kelly.correlated_cap",
+  "kind": "house",
+  "description": "Synthetic/parity_derived fallback quotes must halt Kelly sizing to 0.0u",
+  "input": {
+   "prob": 0.62,
+   "price": 2.0,
+   "bankroll": 100000,
+   "provenanceTier": "parity_derived"
+  },
+  "expected": {
+   "units": 0,
+   "cappedBy": "provenance_halt"
+  }
+ },
+ {
+  "id": "dvk.clv.devigged_nfl_key_move",
+  "group": "clv.devigged_move",
+  "rule": "clv.devigged_line_move",
+  "kind": "house",
+  "description": "Taking NFL favorite -2.5 before close moves across key number 3 to -3.5 yields strong positive CLV",
+  "input": {
+   "sport": "nfl",
+   "marketType": "spread",
+   "takenPrice": 1.9091,
+   "takenLine": -2.5,
+   "closingLine": -3.5,
+   "closingPrices": [
+    1.9091,
+    1.9091
+   ],
+   "sideIndex": 0,
+   "favorableMove": true
+  },
+  "expected": {
+   "fairCloseProb": 0.55,
+   "clvPct": 5.0,
+   "beatClose": true,
+   "verdict": "beat_close"
+  },
+  "tolerance": 0.1
+ },
+ {
+  "id": "dvk.sport.nfl_spread_minus_3",
+  "group": "sport.distribution",
+  "rule": "sport.nfl_key_numbers",
+  "kind": "span",
+  "description": "NFL integer spread -3.0 carries realistic key-number push mass (>8%) and sums to 1.0",
+  "input": {
+   "sport": "nfl",
+   "marketType": "spread",
+   "side": "home",
+   "line": -3.0,
+   "projectedHomeMargin": 3.0,
+   "projectedTotal": 45.5,
+   "minPushProb": 0.08
+  },
+  "expected": null
+ },
+ {
+  "id": "dvk.sport.soccer_dixon_coles_dnb",
+  "group": "sport.distribution",
+  "rule": "sport.soccer_dixon_coles",
+  "kind": "span",
+  "description": "Soccer Dixon-Coles draw_no_bet explicitly assigns P(draw) to pushProb (>20%)",
+  "input": {
+   "sport": "soccer",
+   "marketType": "draw_no_bet",
+   "side": "home",
+   "projectedHomeMargin": 0.3,
+   "projectedTotal": 2.5,
+   "minPushProb": 0.2
+  },
+  "expected": null
+ },
+ {
+  "id": "dvk.sport.nhl_puck_line_minus_1_5",
+  "group": "sport.distribution",
+  "rule": "sport.nhl_puck_line",
+  "kind": "span",
+  "description": "NHL Poisson/Skellam -1.5 puck line incorporates empty-net skew and sums to 1.0",
+  "input": {
+   "sport": "nhl",
+   "marketType": "puck_line",
+   "side": "home",
+   "line": -1.5,
+   "projectedHomeMargin": 0.7,
+   "projectedTotal": 5.9
+  },
+  "expected": null
+ },
+ {
+  "id": "dvk.sport.mlb_f5_integer_total",
+  "group": "sport.distribution",
+  "rule": "sport.mlb_run_line",
+  "kind": "span",
+  "description": "MLB F5 Over 4.0 Negative Binomial distribution preserves integer push probability (>10%)",
+  "input": {
+   "sport": "mlb",
+   "marketType": "total",
+   "period": "F5",
+   "side": "over",
+   "line": 4.0,
+   "projectedHomeMargin": 0.4,
+   "projectedTotal": 8.4,
+   "minPushProb": 0.1
+  },
+  "expected": null
+ },
+ {
+  "id": "dvk.settle.asian_quarter_minus_025_draw",
+  "group": "sport.settle",
+  "rule": "scouting.asian_quarter_settle",
+  "kind": "house",
+  "description": "1-1 draw on Asian Handicap -0.25 settles as half_lost (0.0 pushes, -0.5 loses)",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 1,
+    "awayScore": 1
+   },
+   "bet": {
+    "market": "asian_handicap",
+    "side": "home",
+    "line": -0.25
+   }
+  },
+  "expected": "half_lost"
+ },
+ {
+  "id": "dvk.settle.asian_quarter_minus_075_win_by_1",
+  "group": "sport.settle",
+  "rule": "scouting.asian_quarter_settle",
+  "kind": "house",
+  "description": "1-0 win on Asian Handicap -0.75 settles as half_won (-0.5 wins, -1.0 pushes)",
+  "input": {
+   "match": {
+    "provisional": false,
+    "homeScore": 1,
+    "awayScore": 0
+   },
+   "bet": {
+    "market": "asian_handicap",
+    "side": "home",
+    "line": -0.75
+   }
+  },
+  "expected": "half_won"
+ }
+]

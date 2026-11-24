@@ -1,0 +1,16 @@
+[
+  {
+    "scraped_date": "2026-09-02 13:05:00 UTC",
+    "match_date": "2026-09-02 18:00:00 UTC",
+    "match_link": "https://www.oddsportal.com/football/h2h/arsenal-abc123/chelsea-def456/#prov0001",
+    "home_team": "Arsenal",
+    "away_team": "Chelsea",
+    "league_name": "Premier League",
+    "home_score": null,
+    "away_score": null,
+    "partial_results": "(0:0)",
+    "1x2_market": [
+      { "1": "2.05", "X": "3.40", "2": "3.60", "bookmaker_name": "bwin.fr", "period": "FullTime", "submarket_name": "1X2" }
+    ]
+  }
+]

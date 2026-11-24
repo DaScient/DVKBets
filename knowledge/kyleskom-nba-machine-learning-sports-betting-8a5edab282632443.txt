@@ -1,0 +1,5827 @@
+Directory structure:
+└── kyleskom-nba-machine-learning-sports-betting/
+    ├── README.md
+    ├── ColabNotebook.ipynb
+    ├── config.toml
+    ├── main.py
+    ├── notes.txt
+    ├── requirements.txt
+    ├── Flask/
+    │   ├── app.py
+    │   ├── static/
+    │   │   ├── app.js
+    │   │   └── styles.css
+    │   └── templates/
+    │       ├── index.html
+    │       ├── player_modal.html
+    │       └── team_modal.html
+    ├── scripts/
+    │   └── check_feature_alignment.py
+    ├── src/
+    │   ├── __init__.py
+    │   ├── DataProviders/
+    │   │   └── SbrOddsProvider.py
+    │   ├── Predict/
+    │   │   ├── NN_Runner.py
+    │   │   └── XGBoost_Runner.py
+    │   ├── Process-Data/
+    │   │   ├── __init__.py
+    │   │   ├── Add_Days_Rest.py
+    │   │   ├── Create_Games.py
+    │   │   ├── Fix_Odds_Date_Format.py
+    │   │   ├── Get_Data.py
+    │   │   └── Get_Odds_Data.py
+    │   ├── Train-Models/
+    │   │   ├── __init__.py
+    │   │   ├── Logistic_Regression_ML.py
+    │   │   ├── Logistic_Regression_UO.py
+    │   │   ├── NN_Model_ML.py
+    │   │   ├── NN_Model_UO.py
+    │   │   ├── XGBoost_Model_ML.py
+    │   │   └── XGBoost_Model_UO.py
+    │   └── Utils/
+    │       ├── Dictionaries.py
+    │       ├── Expected_Value.py
+    │       ├── Kelly_Criterion.py
+    │       └── tools.py
+    └── Tests/
+        ├── test_create_games.py
+        ├── test_expected_value.py
+        ├── test_get_data.py
+        ├── test_get_odds_data.py
+        └── test_kelly_criterion.py
+
+================================================
+FILE: README.md
+================================================
+# NBA Sports Betting Using Machine Learning
+<img src="https://github.com/kyleskom/NBA-Machine-Learning-Sports-Betting/blob/master/Screenshots/output.png" width="1010" height="292" />
+
+## Overview
+This project predicts NBA game winners and totals (over/under) using team stats and sportsbook odds. It pulls team data from 2007-08 through the current season, builds matchup features, and runs trained models to estimate win probabilities and totals outcomes. It also outputs expected value and optional Kelly Criterion stake sizing.
+
+## Features
+- Moneyline and totals predictions (XGBoost and Neural Net models).
+- Expected value calculation and optional Kelly Criterion sizing.
+- Odds ingest from supported sportsbooks or manual input.
+- Data processing pipeline and model training scripts.
+- Flask web app for browsing outputs.
+
+## How it works
+1. **Collect stats and odds**: `Get_Data` pulls daily team stats from NBA endpoints and stores them in SQLite. `Get_Odds_Data` pulls sportsbook odds and scores from SBR and stores them in a separate SQLite DB.
+2. **Build game features**: `Create_Games` merges team stats, odds, scores, and days-rest into a training dataset.
+3. **Train models**: XGBoost/NN scripts in `src/Train-Models` fit moneyline and totals models.
+4. **Predict today**: `main.py` fetches today’s schedule, builds matchup features, loads trained models, and prints predictions, expected value, and optional Kelly Criterion sizing.
+
+## Requirements
+- Python 3.11
+- Packages: Tensorflow, XGBoost, NumPy, Pandas, Colorama, Tqdm, Requests, Scikit-learn
+
+Install dependencies:
+```bash
+pip3 install -r requirements.txt
+```
+
+## Quick start
+```bash
+python3 main.py -xgb -odds=fanduel
+```
+
+Odds will be fetched automatically when `-odds` is provided. Supported books:
+`fanduel`, `draftkings`, `betmgm`, `pointsbet`, `caesars`, `wynn`, `bet_rivers_ny`
+
+If `-odds` is omitted, the script will prompt for manual odds and totals.
+
+Optional flags:
+- `-nn` run neural network model
+- `-xgb` run XGBoost model
+- `-A` run all models
+- `-kc` show Kelly Criterion bankroll fraction
+
+## Flask web app
+<img src="https://github.com/kyleskom/NBA-Machine-Learning-Sports-Betting/blob/master/Screenshots/Flask-App.png" width="922" height="580" />
+
+```bash
+cd Flask
+flask --debug run
+```
+
+## Data pipeline and training
+```bash
+# Create/update datasets
+cd src/Process-Data
+python -m Get_Data
+python -m Get_Odds_Data
+python -m Create_Games
+
+# Train models
+cd ../Train-Models
+python -m XGBoost_Model_ML --dataset dataset_2012-26 --trials 100 --splits 5 --calibration sigmoid
+python -m XGBoost_Model_UO --dataset dataset_2012-26 --trials 100 --splits 5 --calibration sigmoid
+python -m NN_Model_ML
+python -m NN_Model_UO
+python -m Logistic_Regression_ML --dataset dataset_2012-26_new --trials 50 --splits 5 --calibration sigmoid
+python -m Logistic_Regression_UO --dataset dataset_2012-26_new --trials 50 --splits 5 --calibration sigmoid
+```
+
+### Neural network notes
+- The current NN training scripts are the original versions with hard-coded dataset and model paths.
+- They train on `dataset_2012-24_new` and save into `Models/` with timestamped names.
+- If you want configurable flags or feature/scaler sidecars, switch back to the newer NN scripts.
+
+### Backfilling missing data
+Get_Data normally fetches only new dates in the current season. To fill missing dates:
+```bash
+cd src/Process-Data
+python -m Get_Data --backfill
+```
+
+To backfill a single season:
+```bash
+cd src/Process-Data
+python -m Get_Data --backfill --season 2025-26
+```
+
+### Backfilling odds data
+Get_Odds_Data normally fetches only new dates in the current season. To fill missing odds dates:
+```bash
+cd src/Process-Data
+python -m Get_Odds_Data --backfill
+```
+
+To backfill a single season:
+```bash
+cd src/Process-Data
+python -m Get_Odds_Data --backfill --season 2025-26
+```
+
+## Contributing
+Contributions are welcome. If you change model behavior or data pipelines, add a note in the README and update any related scripts or docs.
+
+
+
+================================================
+FILE: ColabNotebook.ipynb
+================================================
+# Jupyter notebook converted to Python script.
+
+"""
+You could use this notebook on [Google Colab](https://colab.research.google.com/) with a GPU Hardware Accelerator runtype.
+"""
+
+"""
+# Bootstrap Model
+
+"""
+
+#Remove Preexisting Files
+! rm -rf NBA-Machine-Learning-Sports-Betting
+! rm -rf *
+
+#Bootstrap Files
+! git clone https://github.com/kyleskom/NBA-Machine-Learning-Sports-Betting.git
+! mv -v ./NBA-Machine-Learning-Sports-Betting/* .
+
+#For some reason pip3 install -r requirements.txt doesn't work on Colab
+! pip3 install colorama==0.4.6
+! pip3 install sbrscrape==0.0.10
+! pip3 install pandas==2.1.1
+! pip3 install tensorflow==2.14.0
+! pip3 install xgboost==2.0.0
+
+
+"""
+# Run Model
+
+"""
+
+! python3 main.py -xgb -odds=fanduel
+
+
+
+================================================
+FILE: config.toml
+================================================
+data_url = "https://stats.nba.com/stats/leaguedashteamstats?Conference=&DateFrom=10%2F01%2F{2}&DateTo={0}%2F{1}%2F{3}&Division=&GameScope=&GameSegment=&LastNGames=0&LeagueID=00&Location=&MeasureType=Base&Month=0&OpponentTeamID=0&Outcome=&PORound=0&PaceAdjust=N&PerMode=PerGame&Period=0&PlayerExperience=&PlayerPosition=&PlusMinus=N&Rank=N&Season={4}&SeasonSegment=&SeasonType=Regular+Season&ShotClockRange=&StarterBench=&TeamID=0&TwoWay=0&VsConference=&VsDivision="
+
+[get-data]
+    [get-data.2007-08]
+        start_date = "2007-10-30"
+        end_date = "2008-6-17"
+        start_year = "2007"
+        end_year = "2008"
+
+    [get-data.2008-09]
+        start_date = "2008-10-27"
+        end_date = "2009-6-14"
+        start_year = "2008"
+        end_year = "2009"
+
+    [get-data.2009-10]
+        start_date = "2009-10-26"
+        end_date = "2010-6-17"
+        start_year = "2009"
+        end_year = "2010"
+
+    [get-data.2010-11]
+        start_date = "2010-10-25"
+        end_date = "2011-6-12"
+        start_year = "2010"
+        end_year = "2011"
+
+    [get-data.2011-12]
+        start_date = "2011-12-24"
+        end_date = "2012-6-21"
+        start_year = "2011"
+        end_year = "2012"
+
+    [get-data.2012-13]
+        start_date = "2012-10-29"
+        end_date = "2013-6-20"
+        start_year = "2012"
+        end_year = "2013"
+
+    [get-data.2013-14]
+        start_date = "2013-10-28"
+        end_date = "2014-6-15"
+        start_year = "2013"
+        end_year = "2014"
+
+    [get-data.2014-15]
+        start_date = "2014-10-27"
+        end_date = "2015-6-16"
+        start_year = "2014"
+        end_year = "2015"
+
+    [get-data.2015-16]
+        start_date = "2015-10-26"
+        end_date = "2016-6-19"
+        start_year = "2015"
+        end_year = "2016"
+
+    [get-data.2016-17]
+        start_date = "2016-10-24"
+        end_date = "2017-6-12"
+        start_year = "2016"
+        end_year = "2017"
+
+    [get-data.2017-18]
+        start_date = "2017-10-16"
+        end_date = "2018-6-08"
+        start_year = "2017"
+        end_year = "2018"
+
+    [get-data.2018-19]
+        start_date = "2018-10-15"
+        end_date = "2019-6-13"
+        start_year = "2018"
+        end_year = "2019"
+
+    [get-data.2019-20]
+        start_date = "2019-10-21"
+        end_date = "2020-10-11"
+        start_year = "2019"
+        end_year = "2020"
+
+    [get-data.2020-21]
+        start_date = "2020-12-21"
+        end_date = "2021-7-20"
+        start_year = "2020"
+        end_year = "2021"
+
+    [get-data.2021-22]
+        start_date = "2021-10-18"
+        end_date = "2022-6-16"
+        start_year = "2021"
+        end_year = "2022"
+
+    [get-data.2022-23]
+        start_date = "2022-10-17"
+        end_date = "2023-6-12"
+        start_year = "2022"
+        end_year = "2023"
+
+    [get-data.2023-24]
+        start_date = "2023-10-23"
+        end_date = "2024-4-28"
+        start_year = "2023"
+        end_year = "2024"
+
+    [get-data.2024-25]
+        start_date = "2024-10-22"
+        end_date = "2025-6-22"
+        start_year = "2024"
+        end_year = "2025"
+
+    [get-data.2025-26]
+        start_date = "2025-10-21"
+        end_date = "2026-6-21"
+        start_year = "2025"
+        end_year = "2026"
+
+    [get-data.2026-27]
+        start_date = "2026-10-20"
+        # Collection cutoff through June; not a scheduled Finals date.
+        end_date = "2027-06-30"
+        start_year = "2026"
+        end_year = "2027"
+
+[get-odds-data]
+    [get-odds-data.2023-24]
+        start_date = "2023-10-23"
+        end_date = "2024-4-28"
+        start_year = "2023"
+        end_year = "2024"
+
+    [get-odds-data.2024-25]
+        start_date = "2024-10-22"
+        end_date = "2025-6-22"
+        start_year = "2024"
+        end_year = "2025"
+
+    [get-odds-data.2025-26]
+        start_date = "2025-10-21"
+        end_date = "2026-6-21"
+        start_year = "2025"
+        end_year = "2026"
+
+    [get-odds-data.2026-27]
+        start_date = "2026-10-20"
+        end_date = "2027-06-30"
+        start_year = "2026"
+        end_year = "2027"
+
+[create-games]
+    [create-games.2012-13]
+        start_date = "2012-10-29"
+        end_date = "2013-6-20"
+        start_year = "2012"
+        end_year = "2013"
+
+    [create-games.2013-14]
+        start_date = "2013-10-28"
+        end_date = "2014-6-15"
+        start_year = "2013"
+        end_year = "2014"
+
+    [create-games.2014-15]
+        start_date = "2014-10-27"
+        end_date = "2015-6-16"
+        start_year = "2014"
+        end_year = "2015"
+
+    [create-games.2015-16]
+        start_date = "2015-10-26"
+        end_date = "2016-6-19"
+        start_year = "2015"
+        end_year = "2016"
+
+    [create-games.2016-17]
+        start_date = "2016-10-24"
+        end_date = "2017-6-12"
+        start_year = "2016"
+        end_year = "2017"
+
+    [create-games.2017-18]
+        start_date = "2017-10-16"
+        end_date = "2018-6-08"
+        start_year = "2017"
+        end_year = "2018"
+
+    [create-games.2018-19]
+        start_date = "2018-10-15"
+        end_date = "2019-6-13"
+        start_year = "2018"
+        end_year = "2019"
+
+    [create-games.2019-20]
+            start_date = "2019-10-23"
+            end_date = "2020-10-11"
+            start_year = "2019"
+            end_year = "2020"
+
+    [create-games.2020-21]
+        start_date = "2020-12-21"
+        end_date = "2021-7-20"
+        start_year = "2020"
+        end_year = "2021"
+
+    [create-games.2021-22]
+        start_date = "2021-10-18"
+        end_date = "2022-6-16"
+        start_year = "2021"
+        end_year = "2022"
+
+    [create-games.2022-23]
+        start_date = "2022-10-17"
+        end_date = "2023-6-12"
+        start_year = "2022"
+        end_year = "2023"
+
+    [create-games.2023-24]
+        start_date = "2023-10-23"
+        end_date = "2024-4-28"
+        start_year = "2023"
+        end_year = "2024"
+
+    [create-games.2024-25]
+        start_date = "2024-10-22"
+        end_date = "2025-6-22"
+        start_year = "2024"
+        end_year = "2025"
+
+    [create-games.2025-26]
+        start_date = "2025-10-21"
+        end_date = "2026-6-21"
+        start_year = "2025"
+        end_year = "2026"
+
+    [create-games.2026-27]
+        start_date = "2026-10-20"
+        end_date = "2027-06-30"
+        start_year = "2026"
+        end_year = "2027"
+
+
+
+================================================
+FILE: main.py
+================================================
+import argparse
+from datetime import datetime, timedelta
+
+import pandas as pd
+import tensorflow as tf
+from colorama import Fore, Style
+
+from src.DataProviders.SbrOddsProvider import SbrOddsProvider
+from src.Predict import NN_Runner, XGBoost_Runner
+from src.Utils.Dictionaries import team_index_current
+from src.Utils.tools import (
+    create_todays_games_from_odds,
+    get_json_data,
+    to_data_frame,
+    get_todays_games_json,
+    create_todays_games,
+)
+
+TODAYS_GAMES_URL = "https://data.nba.com/data/10s/v2015/json/mobile_teams/nba/2026/scores/00_todays_scores.json"
+DATA_URL = "https://stats.nba.com/stats/leaguedashteamstats?Conference=&DateFrom=&DateTo=&Division=&GameScope=&GameSegment=&Height=&ISTRound=&LastNGames=0&LeagueID=00&Location=&MeasureType=Base&Month=0&OpponentTeamID=0&Outcome=&PORound=0&PaceAdjust=N&PerMode=PerGame&Period=0&PlayerExperience=&PlayerPosition=&PlusMinus=N&Rank=N&Season=2026-27&SeasonSegment=&SeasonType=Regular%20Season&ShotClockRange=&StarterBench=&TeamID=0&TwoWay=0&VsConference=&VsDivision="
+SCHEDULE_PATH = "Data/nba-2026-UTC.csv"
+
+
+def create_todays_games_data(games, df, odds, schedule_df, today):
+    match_data = []
+    todays_games_uo = []
+    home_team_odds = []
+    away_team_odds = []
+
+    for game in games:
+        home_team, away_team = game
+        if home_team not in team_index_current or away_team not in team_index_current:
+            continue
+        if odds:
+            game_key = f"{home_team}:{away_team}"
+            game_odds = odds[game_key]
+            todays_games_uo.append(game_odds['under_over_odds'])
+            home_team_odds.append(game_odds[home_team]['money_line_odds'])
+            away_team_odds.append(game_odds[away_team]['money_line_odds'])
+        else:
+            todays_games_uo.append(input(home_team + ' vs ' + away_team + ': '))
+            home_team_odds.append(input(home_team + ' odds: '))
+            away_team_odds.append(input(away_team + ' odds: '))
+
+        # calculate days rest for both teams
+        home_games = schedule_df[
+            (schedule_df['Home Team'] == home_team) | (schedule_df['Away Team'] == home_team)
+        ]
+        away_games = schedule_df[
+            (schedule_df['Home Team'] == away_team) | (schedule_df['Away Team'] == away_team)
+        ]
+        previous_home_games = home_games.loc[
+            home_games['Date'] <= today
+        ].sort_values('Date', ascending=False).head(1)['Date']
+        previous_away_games = away_games.loc[
+            away_games['Date'] <= today
+        ].sort_values('Date', ascending=False).head(1)['Date']
+        if len(previous_home_games) > 0:
+            last_home_date = previous_home_games.iloc[0]
+            home_days_off = timedelta(days=1) + today - last_home_date
+        else:
+            home_days_off = timedelta(days=7)
+        if len(previous_away_games) > 0:
+            last_away_date = previous_away_games.iloc[0]
+            away_days_off = timedelta(days=1) + today - last_away_date
+        else:
+            away_days_off = timedelta(days=7)
+        home_team_series = df.iloc[team_index_current.get(home_team)]
+        away_team_series = df.iloc[team_index_current.get(away_team)]
+        stats = pd.concat([home_team_series, away_team_series])
+        stats['Days-Rest-Home'] = home_days_off.days
+        stats['Days-Rest-Away'] = away_days_off.days
+        match_data.append(stats)
+
+    games_data_frame = pd.concat(match_data, ignore_index=True, axis=1)
+    games_data_frame = games_data_frame.T
+
+    frame_ml = games_data_frame.drop(columns=['TEAM_ID', 'TEAM_NAME'])
+    data = frame_ml.values
+    data = data.astype(float)
+
+    return data, todays_games_uo, frame_ml, home_team_odds, away_team_odds
+
+
+def load_schedule():
+    return pd.read_csv(SCHEDULE_PATH, parse_dates=['Date'], date_format='%d/%m/%Y %H:%M')
+
+
+def resolve_games(odds, sportsbook):
+    if odds:
+        games = create_todays_games_from_odds(odds)
+        if len(games) == 0:
+            print("No games found.")
+            return None, None
+        game_key = f"{games[0][0]}:{games[0][1]}"
+        if game_key not in odds:
+            print(game_key)
+            print(
+                Fore.RED,
+                "--------------Games list not up to date for todays games!!! Scraping disabled until list is updated.--------------",
+            )
+            print(Style.RESET_ALL)
+            return games, None
+        print(f"------------------{sportsbook} odds data------------------")
+        for game_key in odds.keys():
+            home_team, away_team = game_key.split(":")
+            print(
+                f"{away_team} ({odds[game_key][away_team]['money_line_odds']}) @ "
+                f"{home_team} ({odds[game_key][home_team]['money_line_odds']})"
+            )
+        return games, odds
+
+    games_json = get_todays_games_json(TODAYS_GAMES_URL)
+    return create_todays_games(games_json), None
+
+
+def run_models(data, normalized_data, todays_games_uo, frame_ml, games, home_team_odds, away_team_odds, args):
+    if args.xgb:
+        print("---------------XGBoost Model Predictions---------------")
+        XGBoost_Runner.xgb_runner(
+            data, todays_games_uo, frame_ml, games, home_team_odds, away_team_odds, args.kc
+        )
+        print("-------------------------------------------------------")
+    if args.nn:
+        print("------------Neural Network Model Predictions-----------")
+        NN_Runner.nn_runner(
+            normalized_data, todays_games_uo, frame_ml, games, home_team_odds, away_team_odds, args.kc
+        )
+        print("-------------------------------------------------------")
+
+
+def main(args):
+    odds = None
+    if args.odds:
+        odds = SbrOddsProvider(sportsbook=args.odds).get_odds()
+    games, odds = resolve_games(odds, args.odds)
+    if games is None:
+        return
+
+    stats_json = get_json_data(DATA_URL)
+    df = to_data_frame(stats_json)
+    schedule_df = load_schedule()
+    today = datetime.today()
+    data, todays_games_uo, frame_ml, home_team_odds, away_team_odds = create_todays_games_data(
+        games, df, odds, schedule_df, today
+    )
+
+    if args.A:
+        args.xgb = True
+        args.nn = True
+
+    normalized_data = tf.keras.utils.normalize(data, axis=1) if args.nn else None
+    run_models(
+        data,
+        normalized_data,
+        todays_games_uo,
+        frame_ml,
+        games,
+        home_team_odds,
+        away_team_odds,
+        args,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description='Model to Run')
+    parser.add_argument('-xgb', action='store_true', help='Run with XGBoost Model')
+    parser.add_argument('-nn', action='store_true', help='Run with Neural Network Model')
+    parser.add_argument('-A', action='store_true', help='Run all Models')
+    parser.add_argument('-odds', help='Sportsbook to fetch from. (fanduel, draftkings, betmgm, pointsbet, caesars, wynn, bet_rivers_ny')
+    parser.add_argument('-kc', action='store_true', help='Calculates percentage of bankroll to bet based on model edge')
+    args = parser.parse_args()
+    main(args)
+
+
+
+================================================
+FILE: notes.txt
+================================================
+https://arxiv.org/pdf/1710.02824.pdf
+https://www.sportsbookreviewsonline.com/scoresoddsarchives/nba/nbaoddsarchives.htm
+https://www.youtube.com/watch?v=wQ8BIBpya2k
+Random Forrest
+https://www.analyticsvidhya.com/blog/2015/09/random-forest-algorithm-multiple-challenges/?utm_source=blog&utm_medium=understandingsupportvectormachinearticle
+naive bayes
+Support Vector Machine
+LSTM
+Recurrent
+Support Vector Regression
+
+recurrent NN
+
+
+https://www.youtube.com/watch?v=BqgTU7_cBnk
+
+Hyperparameter tuning
+https://www.youtube.com/watch?v=vvC15l4CY1Q
+
+FIX ODDS-DATA
+1-24-16 Raptors.....OKC
+
+Miles travled since last game?
+Days since last game
+
+https://klane.github.io/databall
+https://www.covers.com
+https://www.oddsportal.com
+
+Leaky ReLu for most
+try elu and selu
+
+# xgb.plot_tree(model)
+# plt.show()
+# plt.savefig("graph.pdf")
+
+look into tensorboard/ callbacks. Improve NN arc. See what data is helpful with a confusion matrix.
+Normalize data?
+Improve NN performance
+https://machinelearningmastery.com/improve-deep-learning-performance/
+https://www.tensorflow.org/tutorials/keras/keras_tuner
+https://www.youtube.com/watch?v=k7KfYXXrOj0
+https://keras.io/api/layers/
+https://medium.com/@Mandysidana/machine-learning-types-of-classification-9497bd4f2e14
+
+
+More Data:
+    Depth 2 - 67.38399999999999
+    Depth 3 - 67.34200000000001
+    Depth 5 - 67.12200000000001
+    Depth 7 - 66.62600000000002
+
+    https://www.gamblingsites.org/sports-betting/kelly-criterion/
+
+https://cs229.stanford.edu/proj2018/report/3.pdf
+    Neural Network: We use four fully-connected layers, reducing the input of dimension 1524 to size 500, then 100,
+    then 20, then finally a 1-dimensional output that predicts the Over- Under of the desired game (see Figure 2).
+    We used a weight decay parameter of 1 to regularize the weights of the network,
+    and a learning rate of 10−6 over 5000 epochs, using Gradient Descent.
+    This allowed the network to roughly train to convergence (see Figure 5)
+
+    When we were training the models, we found while we had data available starting from the 2007 − 2008 season,
+    we achieved the highest levels of validation accuracy when the training dataset started from the 2012 − 2013 season
+    rather than from the 2007 − 2008 season.
+    This suggests that the earlier seasons are not very representative of the validation season
+    (which was the 2016 − 2017 season) possibly because of the changing nature of the NBA
+
+
+================================================
+FILE: requirements.txt
+================================================
+colorama==0.4.6
+pandas==2.1.1
+sbrscrape==0.0.12
+tensorflow==2.14.0
+#tensorflow-metal==1.1.0
+xgboost==2.0.0
+tqdm==4.66.1
+flask==3.0.0
+scikit-learn==1.3.1
+toml==0.10.2
+
+
+
+================================================
+FILE: Flask/app.py
+================================================
+from datetime import date
+import json
+from flask import Flask, render_template,jsonify
+from functools import lru_cache
+import subprocess, requests, re, time
+
+
+@lru_cache()
+def fetch_fanduel(ttl_hash=None):
+    del ttl_hash
+    return fetch_game_data(sportsbook="fanduel")
+
+@lru_cache()
+def fetch_draftkings(ttl_hash=None):
+    del ttl_hash
+    return fetch_game_data(sportsbook="draftkings")
+
+@lru_cache()
+def fetch_betmgm(ttl_hash=None):
+    del ttl_hash
+    return fetch_game_data(sportsbook="betmgm")
+
+def fetch_game_data(sportsbook="fanduel"):
+    cmd = ["python", "main.py", "-xgb", f"-odds={sportsbook}"]
+    stdout = subprocess.check_output(cmd, cwd="../").decode()
+    data_re = re.compile(r'\n(?P<home_team>[\w ]+)(\((?P<home_confidence>[\d+\.]+)%\))? vs (?P<away_team>[\w ]+)(\((?P<away_confidence>[\d+\.]+)%\))?: (?P<ou_pick>OVER|UNDER) (?P<ou_value>[\d+\.]+) (\((?P<ou_confidence>[\d+\.]+)%\))?', re.MULTILINE)
+    ev_re = re.compile(r'(?P<team>[\w ]+) EV: (?P<ev>[-\d+\.]+)', re.MULTILINE)
+    odds_re = re.compile(r'(?P<away_team>[\w ]+) \((?P<away_team_odds>-?\d+)\) @ (?P<home_team>[\w ]+) \((?P<home_team_odds>-?\d+)\)', re.MULTILINE)
+    games = {}
+    for match in data_re.finditer(stdout):
+        game_dict = {'away_team': match.group('away_team').strip(),
+                     'home_team': match.group('home_team').strip(),
+                     'away_confidence': match.group('away_confidence'),
+                     'home_confidence': match.group('home_confidence'),
+                     'ou_pick': match.group('ou_pick'),
+                     'ou_value': match.group('ou_value'),
+                     'ou_confidence': match.group('ou_confidence')}
+        for ev_match in ev_re.finditer(stdout):
+            if ev_match.group('team') == game_dict['away_team']:
+                game_dict['away_team_ev'] = ev_match.group('ev')
+            if ev_match.group('team') == game_dict['home_team']:
+                game_dict['home_team_ev'] = ev_match.group('ev')
+        for odds_match in odds_re.finditer(stdout):
+            if odds_match.group('away_team') == game_dict['away_team']:
+                game_dict['away_team_odds'] = odds_match.group('away_team_odds')
+            if odds_match.group('home_team') == game_dict['home_team']:
+                game_dict['home_team_odds'] = odds_match.group('home_team_odds')
+
+        print(json.dumps(game_dict, sort_keys=True, indent=4))
+        games[f"{game_dict['away_team']}:{game_dict['home_team']}"] = game_dict
+    return games
+
+
+def get_ttl_hash(seconds=600):
+    """Return the same value withing `seconds` time period"""
+    return round(time.time() / seconds)
+
+
+app = Flask(__name__)
+app.jinja_env.add_extension('jinja2.ext.loopcontrols')
+
+
+@app.route("/")
+def index():
+    fanduel = fetch_fanduel(ttl_hash=get_ttl_hash())
+    draftkings = fetch_draftkings(ttl_hash=get_ttl_hash())
+    betmgm = fetch_betmgm(ttl_hash=get_ttl_hash())
+
+    return render_template('index.html', today=date.today(), data={"fanduel": fanduel, "draftkings": draftkings, "betmgm": betmgm})
+
+
+
+
+def get_player_data(team_abv):
+    """Fetch player data for a given team abbreviation"""
+    url = "https://tank01-fantasy-stats.p.rapidapi.com/getNBATeamRoster"
+    headers = {
+        "x-rapidapi-key": "a0f0cd0b5cmshfef96ed37a9cda6p1f67bajsnfcdd16f37df8",
+        "x-rapidapi-host": "tank01-fantasy-stats.p.rapidapi.com"
+    }
+    querystring = {"teamAbv": team_abv}
+    
+    try:
+        response = requests.get(url, headers=headers, params=querystring)
+        data = response.json()
+        
+        if data.get('statusCode') == 200:
+            formatted_players = []
+            roster = data.get('body', {}).get('roster', [])
+            
+            for player in roster:
+                # Format injury status
+                injury_status = "Healthy"
+                if player.get('injury'):
+                    injury_info = player['injury']
+                    if injury_info.get('designation'):
+                        injury_status = injury_info['designation']
+                        if injury_info.get('description'):
+                            injury_status += f" - {injury_info['description']}"
+                
+                formatted_player = {
+                    'name': player.get('longName'),
+                    'shortName': player.get('shortName'),
+                    'headshot': player.get('nbaComHeadshot'),
+                    'injury': injury_status,
+                    'position': player.get('pos'),
+                    'height': player.get('height'),
+                    'weight': player.get('weight'),
+                    'college': player.get('college'),
+                    'experience': player.get('exp'),
+                    'jerseyNum': player.get('jerseyNum'),
+                    'playerId': player.get('playerID'),
+                    'birthDate': player.get('bDay')
+                }
+                formatted_players.append(formatted_player)
+            
+            return {
+                'success': True,
+                'players': formatted_players
+            }
+        
+        return {
+            'success': False,
+            'error': 'Failed to fetch team data'
+        }
+        
+    except Exception as e:
+        print(f"Error in get_player_data: {str(e)}")
+        return {
+            'success': False,
+            'error': str(e)
+        }
+
+
+@app.route("/team-data/<team_name>")
+def team_data(team_name):
+    # Convert full team name to abbreviation using the existing dictionary
+    team_abv = team_abbreviations.get(team_name)
+    
+    if not team_abv:
+        return jsonify({
+            'success': False,
+            'error': f'Team abbreviation not found for {team_name}'
+        })
+    
+    # Fetch and return the player data
+    result = get_player_data(team_abv)
+    return jsonify(result)
+
+
+    
+@app.route("/player-stats/<player_id>")
+def player_stats(player_id):
+    headers = {
+        "x-rapidapi-key": "a0f0cd0b5cmshfef96ed37a9cda6p1f67bajsnfcdd16f37df8",
+        "x-rapidapi-host": "tank01-fantasy-stats.p.rapidapi.com"
+    }
+    
+    # First get player info
+    info_url = "https://tank01-fantasy-stats.p.rapidapi.com/getNBAPlayerInfo"
+    info_querystring = {"playerID": player_id}
+    
+    # Then get game stats
+    games_url = "https://tank01-fantasy-stats.p.rapidapi.com/getNBAGamesForPlayer"
+    games_querystring = {
+        "playerID": player_id,
+        "season": "2024",
+    }
+    
+    try:
+        # Get both responses
+        info_response = requests.get(info_url, headers=headers, params=info_querystring)
+        games_response = requests.get(games_url, headers=headers, params=games_querystring)
+        
+        info_data = info_response.json()
+        games_data = games_response.json()
+        
+        if info_data.get('statusCode') == 200 and games_data.get('statusCode') == 200:
+            # Process games data
+            games = list(games_data['body'].values())
+            games.sort(key=lambda x: x['gameID'], reverse=True)
+            recent_games = games[:10]
+            
+            # Get player info
+            player_info = info_data['body']
+            
+            # Format injury info
+            injury_status = "Healthy"
+            if player_info.get('injury'):
+                injury_info = player_info['injury']
+                injury_status = injury_info
+
+            # Combine and return all data
+            return jsonify({
+                'success': True,
+                'games': recent_games,
+                'player': {
+                    'name': player_info.get('longName'),
+                    'position': player_info.get('pos'),
+                    'number': player_info.get('jerseyNum'),
+                    'height': player_info.get('height'),
+                    'weight': player_info.get('weight'),
+                    'team': player_info.get('team'),
+                    'college': player_info.get('college'),
+                    'experience': player_info.get('exp'),
+                    'headshot': player_info.get('nbaComHeadshot'),
+                    'injury': injury_status
+                }
+            })
+            
+        return jsonify({
+            'success': False,
+            'error': 'Failed to fetch player data'
+        })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        })
+
+        
+team_abbreviations = {
+    'Orlando Magic': 'ORL',
+    'Minnesota Timberwolves': 'MIN',
+    'Miami Heat': 'MIA',
+    'Boston Celtics': 'BOS',
+    'LA Clippers': 'LAC',
+    'Denver Nuggets': 'DEN',
+    'Detroit Pistons': 'DET',
+    'Atlanta Hawks': 'ATL',
+    'Cleveland Cavaliers': 'CLE',
+    'Toronto Raptors': 'TOR',
+    'Washington Wizards': 'WAS',
+    'Phoenix Suns': 'PHO',
+    'San Antonio Spurs': 'SA',
+    'Chicago Bulls': 'CHI',
+    'Charlotte Hornets': 'CHA',
+    'Philadelphia 76ers': 'PHI',
+    'New Orleans Pelicans': 'NO',
+    'Sacramento Kings': 'SAC',
+    'Dallas Mavericks': 'DAL',
+    'Houston Rockets': 'HOU',
+    'Brooklyn Nets': 'BKN',
+    'New York Knicks': 'NY',
+    'Utah Jazz': 'UTA',
+    'Oklahoma City Thunder': 'OKC',
+    'Portland Trail Blazers': 'POR',
+    'Indiana Pacers': 'IND',
+    'Milwaukee Bucks': 'MIL',
+    'Golden State Warriors': 'GS',
+    'Memphis Grizzlies': 'MEM',
+    'Los Angeles Lakers': 'LAL'
+}
+
+
+================================================
+FILE: Flask/static/app.js
+================================================
+document.addEventListener("DOMContentLoaded", () => {
+    const revealElements = document.querySelectorAll(".reveal");
+    const observer = new IntersectionObserver(
+        (entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add("is-visible");
+                    observer.unobserve(entry.target);
+                }
+            });
+        },
+        { threshold: 0.15 }
+    );
+
+    revealElements.forEach((element, index) => {
+        const delay = element.dataset.delay
+            ? parseInt(element.dataset.delay, 10)
+            : index * 40;
+        element.style.setProperty("--delay", `${delay}ms`);
+        observer.observe(element);
+    });
+});
+
+
+
+================================================
+FILE: Flask/static/styles.css
+================================================
+:root {
+    color-scheme: dark;
+    --bg: #0b0f17;
+    --bg-alt: #0f1626;
+    --surface: rgba(16, 24, 40, 0.88);
+    --surface-strong: #141c31;
+    --stroke: rgba(255, 255, 255, 0.08);
+    --text: #f2f5ff;
+    --muted: #9aa6c7;
+    --accent: #2f7cf6;
+    --accent-2: #23d6c6;
+    --accent-3: #f2c94c;
+    --positive: #2dd36f;
+    --negative: #ff6b6b;
+    --shadow: 0 30px 80px rgba(7, 12, 24, 0.45);
+    --radius-lg: 28px;
+    --radius-md: 18px;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: "Manrope", "Space Grotesk", sans-serif;
+    background: radial-gradient(circle at top, #162036 0%, #0b0f17 55%, #080b14 100%);
+    color: var(--text);
+    min-height: 100vh;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.page {
+    position: relative;
+    overflow: hidden;
+}
+
+.backdrop {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.glow {
+    position: absolute;
+    width: 480px;
+    height: 480px;
+    border-radius: 50%;
+    filter: blur(80px);
+    opacity: 0.35;
+}
+
+.glow.glow-1 {
+    top: -180px;
+    right: -120px;
+    background: radial-gradient(circle, #2f7cf6 0%, rgba(47, 124, 246, 0) 70%);
+}
+
+.glow.glow-2 {
+    bottom: -240px;
+    left: -160px;
+    background: radial-gradient(circle, #23d6c6 0%, rgba(35, 214, 198, 0) 70%);
+}
+
+.grid-overlay {
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(transparent 93%, rgba(255, 255, 255, 0.04) 96%),
+        linear-gradient(90deg, transparent 93%, rgba(255, 255, 255, 0.04) 96%);
+    background-size: 120px 120px;
+    opacity: 0.2;
+}
+
+.site-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    backdrop-filter: blur(18px);
+    background: rgba(8, 12, 22, 0.72);
+    border-bottom: 1px solid var(--stroke);
+}
+
+.nav {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 24px;
+    gap: 24px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+}
+
+.brand-mark {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #2f7cf6 0%, #23d6c6 100%);
+    color: #07101f;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.brand-text small {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+}
+
+.nav-links {
+    display: flex;
+    gap: 18px;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.nav-links a {
+    transition: color 0.2s ease;
+}
+
+.nav-links a:hover {
+    color: var(--text);
+}
+
+.nav-actions {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+}
+
+.btn {
+    border: 1px solid transparent;
+    border-radius: 999px;
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #2f7cf6 0%, #23d6c6 100%);
+    color: #06101f;
+    box-shadow: 0 20px 40px rgba(47, 124, 246, 0.25);
+}
+
+.btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 28px 60px rgba(47, 124, 246, 0.35);
+}
+
+.btn-ghost {
+    border-color: var(--stroke);
+    color: var(--text);
+    background: transparent;
+}
+
+.btn-ghost:hover {
+    transform: translateY(-1px);
+    border-color: rgba(255, 255, 255, 0.2);
+}
+
+.hero {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 72px 24px 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    gap: 48px;
+    position: relative;
+    z-index: 1;
+}
+
+.eyebrow {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--accent-2);
+    margin-bottom: 16px;
+}
+
+h1,
+h2,
+h3 {
+    font-family: "Space Grotesk", sans-serif;
+    margin: 0;
+}
+
+.hero h1 {
+    font-size: clamp(2.5rem, 3vw + 1.6rem, 3.8rem);
+    line-height: 1.1;
+}
+
+.hero p {
+    color: var(--muted);
+    font-size: 1.05rem;
+    line-height: 1.6;
+    margin: 20px 0 28px;
+}
+
+.hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 32px;
+}
+
+.hero-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+}
+
+.metric-card {
+    padding: 16px 18px;
+    border-radius: var(--radius-md);
+    background: rgba(15, 23, 40, 0.7);
+    border: 1px solid var(--stroke);
+}
+
+.metric-card span {
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.metric-card strong {
+    font-size: 22px;
+}
+
+.hero-panel {
+    background: linear-gradient(160deg, rgba(47, 124, 246, 0.15), rgba(35, 214, 198, 0.08));
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-lg);
+    padding: 28px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+.panel-title {
+    font-size: 18px;
+    margin-bottom: 6px;
+}
+
+.pulse-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 16px;
+}
+
+.pulse-item {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: rgba(8, 12, 24, 0.6);
+    border: 1px solid var(--stroke);
+}
+
+.pulse-item strong {
+    font-size: 20px;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.section {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 64px 24px 32px;
+    position: relative;
+    z-index: 1;
+}
+
+.section-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 18px;
+    align-items: flex-end;
+    margin-bottom: 32px;
+}
+
+.section-header p {
+    color: var(--muted);
+    margin: 8px 0 0;
+}
+
+.feature-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 18px;
+}
+
+.feature-card {
+    background: var(--surface);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--stroke);
+    padding: 20px;
+    min-height: 140px;
+}
+
+.feature-card h3 {
+    font-size: 18px;
+    margin-bottom: 10px;
+}
+
+.feature-card p {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 0;
+    line-height: 1.5;
+}
+
+.picks-grid {
+    display: grid;
+    gap: 24px;
+}
+
+.game-card {
+    padding: 22px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--stroke);
+    background: linear-gradient(145deg, rgba(20, 28, 48, 0.95), rgba(12, 17, 30, 0.95));
+    box-shadow: var(--shadow);
+}
+
+.game-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 20px;
+}
+
+.matchup {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.team-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.team-name {
+    font-size: 18px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.team-name:hover {
+    text-decoration: underline;
+}
+
+.matchup .at {
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.lean {
+    padding: 10px 14px;
+    border-radius: 16px;
+    background: rgba(8, 12, 24, 0.7);
+    border: 1px solid var(--stroke);
+}
+
+.lean span {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.lean strong {
+    font-size: 16px;
+}
+
+.books-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+}
+
+.book-card {
+    border-radius: var(--radius-md);
+    border: 1px solid var(--stroke);
+    background: rgba(11, 16, 30, 0.75);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.book-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.book-name {
+    font-weight: 600;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--accent-2);
+}
+
+.ou-chip {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(47, 124, 246, 0.15);
+    border: 1px solid rgba(47, 124, 246, 0.4);
+    color: #b9d6ff;
+}
+
+.ou-chip.under {
+    background: rgba(242, 201, 76, 0.15);
+    border-color: rgba(242, 201, 76, 0.35);
+    color: #f2d98c;
+}
+
+.book-lines {
+    display: grid;
+    gap: 10px;
+}
+
+.line-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto auto;
+    gap: 10px;
+    align-items: center;
+    font-size: 14px;
+}
+
+.line-row span {
+    color: var(--text);
+}
+
+.line-row .odds {
+    font-weight: 600;
+}
+
+.line-row .confidence {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.ev {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.ev.positive {
+    color: var(--positive);
+}
+
+.ev.negative {
+    color: var(--negative);
+}
+
+.confidence-bar {
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    margin-top: 6px;
+}
+
+.confidence-bar span {
+    display: block;
+    height: 100%;
+    width: var(--bar, 0%);
+    background: linear-gradient(90deg, #2f7cf6 0%, #23d6c6 100%);
+}
+
+.empty-book {
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 18px 0;
+}
+
+.insights-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+}
+
+.insight-card {
+    padding: 18px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--stroke);
+    background: rgba(16, 22, 38, 0.75);
+}
+
+.insight-card h4 {
+    margin: 0 0 8px;
+    font-size: 16px;
+}
+
+.insight-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.footer {
+    padding: 48px 24px 60px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.reveal.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.reveal[data-delay] {
+    transition-delay: var(--delay, 0ms);
+}
+
+@media (max-width: 980px) {
+    .nav-links {
+        display: none;
+    }
+
+    .hero {
+        grid-template-columns: 1fr;
+    }
+
+    .hero-panel {
+        order: -1;
+    }
+}
+
+@media (max-width: 720px) {
+    .nav {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .game-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .line-row {
+        grid-template-columns: 1fr auto;
+        grid-template-rows: auto auto;
+        gap: 6px;
+    }
+
+    .line-row .ev,
+    .line-row .confidence {
+        grid-column: 2 / 3;
+    }
+}
+
+/* Modal styling */
+.modal-backdrop.show {
+    background: rgba(7, 12, 24, 0.8);
+    backdrop-filter: blur(10px);
+}
+
+.modal-dialog {
+    max-width: 900px;
+}
+
+.modal-content {
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: 22px;
+    color: var(--text);
+}
+
+.modal-header,
+.modal-footer {
+    border-color: var(--stroke);
+}
+
+.btn-close {
+    filter: invert(1);
+}
+
+.player-card {
+    padding: 16px;
+    border-radius: 16px;
+    border: 1px solid var(--stroke);
+    background: rgba(13, 18, 32, 0.7);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    cursor: pointer;
+}
+
+.player-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 30px rgba(6, 12, 24, 0.3);
+}
+
+.player-headshot {
+    width: 84px;
+    height: 84px;
+    border-radius: 14px;
+    object-fit: cover;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.player-name {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.tag-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.tag {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 12px;
+    color: var(--text);
+}
+
+.status-chip {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+}
+
+.status-healthy {
+    background: rgba(45, 211, 111, 0.2);
+    color: var(--positive);
+}
+
+.status-injured {
+    background: rgba(255, 107, 107, 0.2);
+    color: var(--negative);
+}
+
+.player-meta {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.stats-table .table {
+    color: var(--text);
+}
+
+.stats-table .table thead th {
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.stats-table .table-hover tbody tr:hover td {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+
+
+================================================
+FILE: Flask/templates/index.html
+================================================
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NBA Edge Lab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    {% set fanduel_games = data.get('fanduel') or {} %}
+    {% set games_count = fanduel_games|length %}
+    <div class="page">
+        <div class="backdrop">
+            <div class="glow glow-1"></div>
+            <div class="glow glow-2"></div>
+            <div class="grid-overlay"></div>
+        </div>
+
+        <header class="site-header">
+            <nav class="nav">
+                <div class="brand">
+                    <div class="brand-mark">NBA</div>
+                    <div class="brand-text">
+                        Edge Lab
+                        <small>Machine Learning Picks</small>
+                    </div>
+                </div>
+                <div class="nav-links">
+                    <a href="#picks">Today's Board</a>
+                    <a href="#stack">Model Stack</a>
+                    <a href="#insights">Market Pulse</a>
+                </div>
+                <div class="nav-actions">
+                    <a class="btn btn-ghost" href="#picks">View Picks</a>
+                    <a class="btn btn-primary" href="#stack">How It Works</a>
+                </div>
+            </nav>
+        </header>
+
+        <main>
+            <section class="hero">
+                <div class="hero-copy reveal">
+                    <div class="eyebrow">NBA Machine Learning</div>
+                    <h1>Sharper NBA edges, distilled from every possession.</h1>
+                    <p>
+                        Model-driven win probabilities and totals picks, enriched with sportsbook odds,
+                        expected value, and bankroll guidance. Updated daily for today's slate.
+                    </p>
+                    <div class="hero-actions">
+                        <a class="btn btn-primary" href="#picks">Explore Today's Board</a>
+                        <a class="btn btn-ghost" href="#insights">See Market Pulse</a>
+                    </div>
+                    <div class="hero-metrics">
+                        <div class="metric-card">
+                            <span>Today's slate</span>
+                            <strong>{{ games_count }} matchups</strong>
+                        </div>
+                        <div class="metric-card">
+                            <span>Sportsbooks</span>
+                            <strong>FanDuel / DK / MGM</strong>
+                        </div>
+                        <div class="metric-card">
+                            <span>Model focus</span>
+                            <strong>Moneyline + Totals</strong>
+                        </div>
+                    </div>
+                </div>
+                <div class="hero-panel reveal" data-delay="120">
+                    <div>
+                        <div class="eyebrow">Slate snapshot</div>
+                        <h3 class="panel-title">{{ today }} / Live model board</h3>
+                        <p>Confidence-weighted projections with EV overlays and totals lean.</p>
+                    </div>
+                    <div class="pulse-grid">
+                        <div class="pulse-item">
+                            <span class="eyebrow">ML Accuracy</span>
+                            <strong>~69%</strong>
+                        </div>
+                        <div class="pulse-item">
+                            <span class="eyebrow">Totals Accuracy</span>
+                            <strong>~55%</strong>
+                        </div>
+                        <div class="pulse-item">
+                            <span class="eyebrow">Kelly Enabled</span>
+                            <strong>Optional</strong>
+                        </div>
+                    </div>
+                    <div class="chip">Updated {{ today }}</div>
+                </div>
+            </section>
+
+            <section id="insights" class="section">
+                <div class="section-header">
+                    <div>
+                        <div class="eyebrow">Market pulse</div>
+                        <h2>Translate market odds into model-ready signals.</h2>
+                        <p>We blend season-long team stats with live odds to surface value and totals lean.</p>
+                    </div>
+                    <div class="chip">Signal + Context</div>
+                </div>
+                <div class="insights-grid">
+                    <div class="insight-card reveal">
+                        <h4>EV Overlay</h4>
+                        <p>Every side includes expected value so you can separate noise from true edge.</p>
+                    </div>
+                    <div class="insight-card reveal" data-delay="80">
+                        <h4>Rest-Aware Features</h4>
+                        <p>Days of rest and schedule effects are baked into matchup features.</p>
+                    </div>
+                    <div class="insight-card reveal" data-delay="160">
+                        <h4>Odds Consistency</h4>
+                        <p>Compare three books side-by-side and spot pricing gaps instantly.</p>
+                    </div>
+                    <div class="insight-card reveal" data-delay="240">
+                        <h4>Totals Confidence</h4>
+                        <p>Over/under picks include probability confidence to gauge conviction.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="picks" class="section">
+                <div class="section-header">
+                    <div>
+                        <div class="eyebrow">Today's Board</div>
+                        <h2>Model picks for every matchup.</h2>
+                        <p>Click any team name to see roster details and player form.</p>
+                    </div>
+                    <div class="chip">{{ today }}</div>
+                </div>
+
+                <div class="picks-grid">
+                    {% for game_key, fd_game in fanduel_games.items() %}
+                    {% set teams = game_key.split(':') %}
+                    {% set away_team = teams[0] %}
+                    {% set home_team = teams[1] %}
+                    {% set lean_team = away_team %}
+                    {% set lean_conf = 0 %}
+                    {% if fd_game and fd_game.away_confidence %}
+                        {% set lean_conf = fd_game.away_confidence|default('0')|float %}
+                    {% endif %}
+                    {% if fd_game and fd_game.home_confidence and (fd_game.home_confidence|float) > lean_conf %}
+                        {% set lean_team = fd_game.home_team %}
+                        {% set lean_conf = fd_game.home_confidence|float %}
+                    {% endif %}
+                    <article class="game-card reveal" data-delay="{{ loop.index0 * 60 }}">
+                        <div class="game-header">
+                            <div class="matchup">
+                                <div class="team-stack">
+                                    <span class="team-name" data-bs-toggle="modal" data-bs-target="#modal-{{ away_team|replace(' ', '-')|lower }}">{{ away_team }}</span>
+                                    <span class="team-name" data-bs-toggle="modal" data-bs-target="#modal-{{ home_team|replace(' ', '-')|lower }}">{{ home_team }}</span>
+                                </div>
+                                <span class="at">@</span>
+                            </div>
+                            <div class="lean">
+                                <span>Model lean</span>
+                                <strong>{{ lean_team }}</strong>
+                                <div class="player-meta">{{ lean_conf|round(1) }}% confidence</div>
+                            </div>
+                        </div>
+                        <div class="books-grid">
+                            {% for sportsbook in ['fanduel', 'draftkings', 'betmgm'] %}
+                            {% set book_data = data.get(sportsbook) or {} %}
+                            {% set sbgame = book_data.get(game_key) %}
+                            <div class="book-card">
+                                <div class="book-head">
+                                    <span class="book-name">{{ sportsbook }}</span>
+                                    {% if sbgame %}
+                                        {% if sbgame.ou_pick %}
+                                            <span class="ou-chip {% if sbgame.ou_pick == 'UNDER' %}under{% endif %}">{{ sbgame.ou_pick }} {{ sbgame.ou_value }}</span>
+                                        {% endif %}
+                                    {% endif %}
+                                </div>
+                                {% if sbgame %}
+                                    {% set away_conf = sbgame.away_confidence|default('0')|float %}
+                                    {% set home_conf = sbgame.home_confidence|default('0')|float %}
+                                    {% set away_ev = sbgame.away_team_ev|default('0')|float %}
+                                    {% set home_ev = sbgame.home_team_ev|default('0')|float %}
+                                    <div class="book-lines">
+                                        <div>
+                                            <div class="line-row">
+                                                <span>{{ sbgame.away_team }}</span>
+                                                <span class="odds">
+                                                    {% if sbgame.away_team_odds %}
+                                                        {% if sbgame.away_team_odds|int > 0 %}+{% endif %}{{ sbgame.away_team_odds }}
+                                                    {% else %}
+                                                        --
+                                                    {% endif %}
+                                                </span>
+                                                <span class="confidence">
+                                                    {% if sbgame.away_confidence %}{{ sbgame.away_confidence }}%{% else %}--{% endif %}
+                                                </span>
+                                                <span class="ev {% if away_ev > 0 %}positive{% else %}negative{% endif %}">
+                                                    {{ sbgame.away_team_ev if sbgame.away_team_ev else '--' }}
+                                                </span>
+                                            </div>
+                                            <div class="confidence-bar" style="--bar: {{ away_conf }}%;">
+                                                <span></span>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div class="line-row">
+                                                <span>{{ sbgame.home_team }}</span>
+                                                <span class="odds">
+                                                    {% if sbgame.home_team_odds %}
+                                                        {% if sbgame.home_team_odds|int > 0 %}+{% endif %}{{ sbgame.home_team_odds }}
+                                                    {% else %}
+                                                        --
+                                                    {% endif %}
+                                                </span>
+                                                <span class="confidence">
+                                                    {% if sbgame.home_confidence %}{{ sbgame.home_confidence }}%{% else %}--{% endif %}
+                                                </span>
+                                                <span class="ev {% if home_ev > 0 %}positive{% else %}negative{% endif %}">
+                                                    {{ sbgame.home_team_ev if sbgame.home_team_ev else '--' }}
+                                                </span>
+                                            </div>
+                                            <div class="confidence-bar" style="--bar: {{ home_conf }}%;">
+                                                <span></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                {% else %}
+                                    <div class="empty-book">No odds for this matchup.</div>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </article>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <section id="stack" class="section">
+                <div class="section-header">
+                    <div>
+                        <div class="eyebrow">Model stack</div>
+                        <h2>From raw stats to ready-to-bet predictions.</h2>
+                        <p>A compact pipeline that goes from daily NBA data to live picks.</p>
+                    </div>
+                    <div class="chip">XGBoost + Neural Net</div>
+                </div>
+                <div class="feature-grid">
+                    <div class="feature-card reveal">
+                        <h3>Ingest</h3>
+                        <p>Daily team stats and sportsbook odds flow into SQLite datasets.</p>
+                    </div>
+                    <div class="feature-card reveal" data-delay="90">
+                        <h3>Feature build</h3>
+                        <p>Matchups combine team baselines, days of rest, and totals data.</p>
+                    </div>
+                    <div class="feature-card reveal" data-delay="180">
+                        <h3>Train</h3>
+                        <p>XGBoost and neural nets learn win probabilities and totals leans.</p>
+                    </div>
+                    <div class="feature-card reveal" data-delay="270">
+                        <h3>Deploy</h3>
+                        <p>Live odds run through models to surface EV and Kelly sizing.</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="footer">
+            Built for sharper NBA decisions. Data + models update daily.
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    {% include 'team_modal.html' %}
+    {% include 'player_modal.html' %}
+</body>
+</html>
+
+
+
+================================================
+FILE: Flask/templates/player_modal.html
+================================================
+<div class="modal fade" id="player-modal" tabindex="-1" aria-labelledby="player-modal-label" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="player-modal-label">Player profile</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex align-items-center gap-3 mb-4">
+                    <img id="player-headshot"
+                        src=""
+                        alt=""
+                        class="player-headshot"
+                        style="display: none;">
+                    <div>
+                        <div id="player-name" class="player-name"></div>
+                        <div id="player-details" class="tag-row"></div>
+                        <div id="player-injury" class="mt-2"></div>
+                        <div class="player-meta mt-2">Player ID: <span id="player-modal-id"></span></div>
+                    </div>
+                </div>
+
+                <div id="stats-loading" class="text-center py-4">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+
+                <div id="stats-error" class="text-danger" style="display: none;"></div>
+
+                <div id="stats-table" class="table-responsive stats-table opacity-0" style="transition: opacity 0.3s ease-in-out;">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>MIN</th>
+                                <th>PTS</th>
+                                <th>REB</th>
+                                <th>AST</th>
+                                <th>STL</th>
+                                <th>BLK</th>
+                                <th>TO</th>
+                                <th>FG%</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stats-body"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function formatGameDate(gameId) {
+        const date = gameId.substring(0, 8);
+        return `${date.substring(4, 6)}/${date.substring(6, 8)}/${date.substring(2, 4)}`;
+    }
+
+    function resetModalState() {
+        document.getElementById('stats-loading').style.display = 'block';
+        const statsTable = document.getElementById('stats-table');
+        statsTable.style.display = 'none';
+        statsTable.classList.add('opacity-0');
+        document.getElementById('stats-error').style.display = 'none';
+        document.getElementById('stats-body').innerHTML = '';
+
+        document.getElementById('player-headshot').src = '';
+        document.getElementById('player-name').textContent = '';
+        document.getElementById('player-details').innerHTML = '';
+        document.getElementById('player-injury').innerHTML = '';
+        const playerHeadshot = document.getElementById('player-headshot');
+        playerHeadshot.style.display = 'none';
+        playerHeadshot.src = '';
+    }
+
+    document.getElementById('player-modal').addEventListener('shown.bs.modal', function() {
+        const playerId = document.getElementById('player-modal-id').textContent;
+        resetModalState();
+
+        fetch(`/player-stats/${playerId}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const playerHeadshot = document.getElementById('player-headshot');
+                    playerHeadshot.onload = function() {
+                        playerHeadshot.style.display = 'block';
+                    };
+                    playerHeadshot.onerror = function() {
+                        this.src = 'https://cdn.nba.com/headshots/nba/latest/1040x760/fallback.png';
+                        this.style.display = 'block';
+                    };
+                    playerHeadshot.src = data.player.headshot;
+
+                    document.getElementById('player-name').textContent = data.player.name;
+                    document.getElementById('player-details').innerHTML = `
+                        <span class="tag">#${data.player.number || 'N/A'}</span>
+                        <span class="tag">${data.player.position || 'N/A'}</span>
+                        <span class="tag">${data.player.team || 'N/A'}</span>
+                    `;
+
+                    const injuryEl = document.getElementById('player-injury');
+                    if (data.player.injury && data.player.injury.designation) {
+                        let injuryStatus = data.player.injury.designation;
+                        if (data.player.injury.description) {
+                            injuryStatus += ` - ${data.player.injury.description}`;
+                        }
+                        injuryEl.innerHTML = `
+                            <span class="status-chip status-injured">${injuryStatus}</span>
+                        `;
+                    } else {
+                        injuryEl.innerHTML = `<span class="status-chip status-healthy">Healthy</span>`;
+                    }
+
+                    if (data.games && data.games.length > 0) {
+                        const statsBody = document.getElementById('stats-body');
+                        statsBody.innerHTML = data.games.map(game => `
+                            <tr>
+                                <td>${formatGameDate(game.gameID)}</td>
+                                <td>${game.mins}</td>
+                                <td>${game.pts}</td>
+                                <td>${game.reb}</td>
+                                <td>${game.ast}</td>
+                                <td>${game.stl}</td>
+                                <td>${game.blk}</td>
+                                <td>${game.TOV}</td>
+                                <td>${game.fgp}%</td>
+                            </tr>
+                        `).join('');
+
+                        const statsTable = document.getElementById('stats-table');
+                        statsTable.style.display = 'block';
+                        setTimeout(() => {
+                            statsTable.classList.remove('opacity-0');
+                        }, 50);
+                    } else {
+                        throw new Error('No game data available');
+                    }
+                } else {
+                    throw new Error('Failed to fetch player data');
+                }
+            })
+            .catch(error => {
+                console.error("Error loading player stats:", error);
+                document.getElementById('stats-error').textContent = error.message;
+                document.getElementById('stats-error').style.display = 'block';
+            })
+            .finally(() => {
+                document.getElementById('stats-loading').style.display = 'none';
+            });
+    });
+
+    document.getElementById('player-modal').addEventListener('hidden.bs.modal', function() {
+        resetModalState();
+    });
+</script>
+
+
+
+================================================
+FILE: Flask/templates/team_modal.html
+================================================
+{% for game_key in (data.get('fanduel') or {}) %}
+{% set teams = game_key.split(':') %}
+{% for team in teams %}
+<div class="modal fade" id="modal-{{ team|replace(' ', '-')|lower }}" tabindex="-1"
+    aria-labelledby="modal-{{ team|replace(' ', '-')|lower }}-label" aria-hidden="true" data-bs-backdrop="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modal-{{ team|replace(' ', '-')|lower }}-label">
+                    {{ team }} roster
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="team-data-{{ team|replace(' ', '-')|lower }}" class="player-roster row">
+                    <div class="loading-spinner text-center py-4 mt-3">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                    <div class="player-list" style="display: none;"></div>
+                    <div class="error-message text-danger text-center py-4" style="display: none;">
+                        Failed to load team data
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endfor %}
+{% endfor %}
+
+<script>
+    const teamDataCache = new Map();
+
+    document.addEventListener('DOMContentLoaded', function() {
+        function createPlayerCard(player) {
+            const isHealthy = player.injury === 'Healthy';
+            return `
+                <div class="col-12 col-xl-6 mb-3">
+                    <div class="player-card" onclick="showPlayerModal('${player.playerId}')">
+                        <div class="d-flex align-items-start gap-3">
+                            <img src="${player.headshot}"
+                                 alt="${player.name}"
+                                 class="player-headshot"
+                                 onerror="this.src='https://cdn.nba.com/headshots/nba/latest/1040x760/fallback.png'">
+                            <div class="flex-grow-1">
+                                <div class="player-name">${player.name}</div>
+                                <div class="tag-row">
+                                    <span class="tag">#${player.jerseyNum || 'N/A'}</span>
+                                    <span class="tag">${player.position || 'N/A'}</span>
+                                    <span class="status-chip ${isHealthy ? 'status-healthy' : 'status-injured'}">
+                                        ${isHealthy ? 'Healthy' : 'Injured'}
+                                    </span>
+                                </div>
+                                <div class="player-meta">
+                                    Height: ${player.height || 'N/A'} / Weight: ${player.weight || 'N/A'}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        window.showPlayerModal = function(playerId) {
+            const teamModal = bootstrap.Modal.getInstance(document.querySelector('.modal.show'));
+            if (teamModal) {
+                teamModal.hide();
+            }
+
+            setTimeout(() => {
+                document.getElementById('player-modal-id').textContent = playerId;
+                const playerModal = new bootstrap.Modal(document.getElementById('player-modal'));
+                playerModal.show();
+            }, 150);
+        };
+
+        document.querySelectorAll('.modal').forEach(function(modalElement) {
+            modalElement.addEventListener('shown.bs.modal', function() {
+                const teamName = this.querySelector('.modal-title').textContent.replace(' roster', '').trim();
+                const teamDataContainer = this.querySelector('.player-roster');
+                const loadingSpinner = teamDataContainer.querySelector('.loading-spinner');
+                const playerList = teamDataContainer.querySelector('.player-list');
+                const errorMessage = teamDataContainer.querySelector('.error-message');
+
+                if (teamDataCache.has(teamName)) {
+                    playerList.innerHTML = `<div class="row">${teamDataCache.get(teamName)}</div>`;
+                    playerList.style.display = 'block';
+                    loadingSpinner.style.display = 'none';
+                    return;
+                }
+
+                loadingSpinner.style.display = 'block';
+                playerList.style.display = 'none';
+                errorMessage.style.display = 'none';
+
+                fetch(`/team-data/${encodeURIComponent(teamName)}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success && data.players) {
+                            const playerCards = data.players
+                                .sort((a, b) => a.name.localeCompare(b.name))
+                                .map(player => createPlayerCard(player))
+                                .join('');
+                            playerList.innerHTML = `<div class="row">${playerCards}</div>`;
+                            playerList.style.display = 'block';
+                            teamDataCache.set(teamName, playerCards);
+                        } else {
+                            throw new Error(data.error || 'Failed to load team data');
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Error fetching team data:', error);
+                        errorMessage.textContent = error.message;
+                        errorMessage.style.display = 'block';
+                    })
+                    .finally(() => {
+                        loadingSpinner.style.display = 'none';
+                    });
+            });
+        });
+    });
+</script>
+
+
+
+================================================
+FILE: scripts/check_feature_alignment.py
+================================================
+import argparse
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+import sys
+
+import numpy as np
+import pandas as pd
+
+try:
+    import xgboost as xgb
+except ImportError:
+    xgb = None
+
+try:
+    from keras.models import load_model
+except ImportError:
+    load_model = None
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+DATASET_DB = BASE_DIR / "Data" / "dataset.sqlite"
+MODEL_DIR = BASE_DIR / "Models"
+
+DROP_COLUMNS_ML = [
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "TEAM_ID",
+    "Date",
+    "TEAM_NAME.1",
+    "TEAM_ID.1",
+    "Date.1",
+    "OU",
+    "OU-Cover",
+]
+DROP_COLUMNS_UO = [
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "TEAM_ID",
+    "Date",
+    "TEAM_NAME.1",
+    "TEAM_ID.1",
+    "Date.1",
+    "OU-Cover",
+]
+
+
+def get_table_columns(dataset_name):
+    with sqlite3.connect(DATASET_DB) as con:
+        df = pd.read_sql_query(f'SELECT * FROM "{dataset_name}" LIMIT 1', con)
+    return list(df.columns)
+
+
+def get_training_columns(dataset_name, drop_columns):
+    cols = get_table_columns(dataset_name)
+    return [col for col in cols if col not in drop_columns]
+
+
+def load_frame_columns(path):
+    df = pd.read_csv(path)
+    return list(df.columns)
+
+
+def load_live_frames():
+    sys.path.insert(0, str(BASE_DIR))
+    from main import create_todays_games_data, load_schedule, DATA_URL, TODAYS_GAMES_URL
+    from src.Utils.tools import get_json_data, to_data_frame, get_todays_games_json, create_todays_games
+
+    stats_json = get_json_data(DATA_URL)
+    df = to_data_frame(stats_json)
+    schedule_df = load_schedule()
+    today = datetime.today()
+    games = create_todays_games(get_todays_games_json(TODAYS_GAMES_URL))
+    data, todays_games_uo, frame_ml, _, _ = create_todays_games_data(
+        games, df, None, schedule_df, today
+    )
+    if frame_ml is None or frame_ml.empty:
+        raise RuntimeError("No games found to build inference frames.")
+    frame_uo = frame_ml.copy()
+    frame_uo["OU"] = np.asarray(todays_games_uo, dtype=float)
+    return frame_ml, frame_uo
+
+
+def find_latest_model(pattern):
+    candidates = list(MODEL_DIR.rglob(pattern))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda path: path.stat().st_mtime)
+
+
+def describe_model_input(model_path, label):
+    if model_path is None:
+        print(f"{label} model: not found")
+        return None
+    if load_model is None:
+        print(f"{label} model: keras not installed")
+        return None
+    model = load_model(str(model_path), compile=False)
+    input_features = model.input_shape[-1]
+    print(f"{label} model input features: {input_features} ({model_path})")
+    return input_features
+
+
+def describe_xgb_input(model_path, label):
+    if model_path is None:
+        print(f"{label} model: not found")
+        return None
+    if xgb is None:
+        print(f"{label} model: xgboost not installed")
+        return None
+    booster = xgb.Booster()
+    booster.load_model(str(model_path))
+    feature_count = booster.num_features()
+    print(f"{label} model input features: {feature_count} ({model_path})")
+    return feature_count
+
+
+def compare_columns(label, train_cols, infer_cols):
+    train_set = set(train_cols)
+    infer_set = set(infer_cols)
+    missing = sorted(train_set - infer_set)
+    extra = sorted(infer_set - train_set)
+    print(f"{label} columns: train={len(train_cols)} infer={len(infer_cols)}")
+    print(f"{label} missing: {len(missing)}; extra: {len(extra)}")
+    if missing:
+        print(f"{label} missing sample: {', '.join(missing[:20])}")
+    if extra:
+        print(f"{label} extra sample: {', '.join(extra[:20])}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Compare training vs inference feature sizes.")
+    parser.add_argument("--dataset", default="dataset_2012-26_new", help="Dataset table name.")
+    parser.add_argument("--frame-ml", help="CSV path to inference frame_ml.")
+    parser.add_argument("--frame-uo", help="CSV path to inference frame_uo.")
+    parser.add_argument("--use-live", action="store_true", help="Build inference frames from live data.")
+    parser.add_argument("--nn-ml-model", help="Path to NN ML model.")
+    parser.add_argument("--nn-uo-model", help="Path to NN OU model.")
+    parser.add_argument("--xgb-ml-model", help="Path to XGBoost ML model.")
+    parser.add_argument("--xgb-uo-model", help="Path to XGBoost OU model.")
+    args = parser.parse_args()
+
+    train_cols_ml = get_training_columns(args.dataset, DROP_COLUMNS_ML)
+    train_cols_uo = get_training_columns(args.dataset, DROP_COLUMNS_UO)
+    print(f"Training columns ML: {len(train_cols_ml)}")
+    print(f"Training columns OU: {len(train_cols_uo)}")
+
+    frame_ml = frame_uo = None
+    if args.use_live:
+        frame_ml, frame_uo = load_live_frames()
+    if args.frame_ml:
+        frame_ml = pd.read_csv(args.frame_ml)
+    if args.frame_uo:
+        frame_uo = pd.read_csv(args.frame_uo)
+
+    if frame_ml is not None:
+        compare_columns("ML", train_cols_ml, list(frame_ml.columns))
+    if frame_uo is not None:
+        compare_columns("OU", train_cols_uo, list(frame_uo.columns))
+
+    nn_ml_model = Path(args.nn_ml_model) if args.nn_ml_model else find_latest_model("Trained-Model-ML-*")
+    nn_ou_model = Path(args.nn_uo_model) if args.nn_uo_model else find_latest_model("Trained-Model-OU-*")
+    describe_model_input(nn_ml_model, "NN ML")
+    describe_model_input(nn_ou_model, "NN OU")
+
+    xgb_ml_model = Path(args.xgb_ml_model) if args.xgb_ml_model else find_latest_model("XGBoost_*_ML*.json")
+    xgb_ou_model = Path(args.xgb_uo_model) if args.xgb_uo_model else find_latest_model("XGBoost_*_UO*.json")
+    describe_xgb_input(xgb_ml_model, "XGB ML")
+    describe_xgb_input(xgb_ou_model, "XGB OU")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: src/DataProviders/SbrOddsProvider.py
+================================================
+from sbrscrape import Scoreboard
+
+
+class SbrOddsProvider:
+    """ Abbreviations dictionary for team location which are sometimes saved with abbrev instead of full name.
+    Moneyline options name require always full name
+    Returns:
+        string: Full location name
+    """
+
+    def __init__(self, sportsbook="fanduel"):
+        sb = Scoreboard(sport="NBA")
+        self.games = sb.games if hasattr(sb, 'games') else []
+        self.sportsbook = sportsbook
+
+    def get_odds(self):
+        """Function returning odds from Sbr server's json content
+
+        Returns:
+            dictionary: [home_team_name + ':' + away_team_name: { home_team: money_line_odds, away_team: money_line_odds }, under_over_odds: val]
+        """
+        dict_res = {}
+        for game in self.games:
+            # Get team names
+            home_team_name = game['home_team'].replace("Los Angeles Clippers", "LA Clippers")
+            away_team_name = game['away_team'].replace("Los Angeles Clippers", "LA Clippers")
+
+            money_line_home_value = money_line_away_value = totals_value = None
+
+            # Get money line bet values
+            if self.sportsbook in game['home_ml']:
+                money_line_home_value = game['home_ml'][self.sportsbook]
+            if self.sportsbook in game['away_ml']:
+                money_line_away_value = game['away_ml'][self.sportsbook]
+
+            # Get totals bet value
+            if self.sportsbook in game['total']:
+                totals_value = game['total'][self.sportsbook]
+
+            dict_res[home_team_name + ':' + away_team_name] = {
+                'under_over_odds': totals_value,
+                home_team_name: {'money_line_odds': money_line_home_value},
+                away_team_name: {'money_line_odds': money_line_away_value}
+            }
+        return dict_res
+
+
+
+================================================
+FILE: src/Predict/NN_Runner.py
+================================================
+import copy
+import re
+from pathlib import Path
+
+import numpy as np
+import tensorflow as tf
+from colorama import Fore, Style, init, deinit
+from keras.models import load_model
+from src.Utils import Expected_Value
+from src.Utils import Kelly_Criterion as kc
+
+init()
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+MODEL_DIR = BASE_DIR / "Models"
+LEGACY_MODEL_DIR = MODEL_DIR / "NN_Models"
+ML_PATTERN = re.compile(r"Trained-Model-ML-(\d+(?:\.\d+)?)")
+OU_PATTERN = re.compile(r"Trained-Model-OU-(\d+(?:\.\d+)?)")
+
+_model = None
+_ou_model = None
+
+
+def _list_model_candidates(prefix):
+    candidates = []
+    for base in (MODEL_DIR, LEGACY_MODEL_DIR):
+        if not base.exists():
+            continue
+        for path in base.glob(f"{prefix}*"):
+            if path.is_dir():
+                candidates.append(path)
+                continue
+            if path.suffix in {".keras", ".h5"}:
+                candidates.append(path)
+    return candidates
+
+
+def _select_best_model(prefix, pattern):
+    candidates = _list_model_candidates(prefix)
+    if not candidates:
+        raise FileNotFoundError(f"No model found for prefix {prefix} in {MODEL_DIR}")
+
+    def score(path):
+        match = pattern.search(path.name)
+        accuracy = float(match.group(1)) if match else 0.0
+        if not (0.0 <= accuracy <= 100.0):
+            accuracy = 0.0
+        return (accuracy, path.stat().st_mtime)
+
+    return max(candidates, key=score)
+
+
+def _load_models():
+    global _model, _ou_model
+    if _model is None:
+        ml_path = _select_best_model("Trained-Model-ML-", ML_PATTERN)
+        _model = load_model(str(ml_path), compile=False)
+    if _ou_model is None:
+        ou_path = _select_best_model("Trained-Model-OU-", OU_PATTERN)
+        _ou_model = load_model(str(ou_path), compile=False)
+
+
+def nn_runner(data, todays_games_uo, frame_ml, games, home_team_odds, away_team_odds, kelly_criterion):
+    _load_models()
+
+    ml_predictions_array = []
+
+    for row in data:
+        ml_predictions_array.append(_model.predict(np.array([row])))
+
+    frame_uo = copy.deepcopy(frame_ml)
+    frame_uo['OU'] = np.asarray(todays_games_uo)
+    data = frame_uo.values
+    data = data.astype(float)
+    data = tf.keras.utils.normalize(data, axis=1)
+
+    ou_predictions_array = []
+
+    for row in data:
+        ou_predictions_array.append(_ou_model.predict(np.array([row])))
+
+    count = 0
+    for game in games:
+        home_team = game[0]
+        away_team = game[1]
+        winner = int(np.argmax(ml_predictions_array[count]))
+        under_over = int(np.argmax(ou_predictions_array[count]))
+        winner_confidence = ml_predictions_array[count]
+        un_confidence = ou_predictions_array[count]
+        if winner == 1:
+            winner_confidence = round(winner_confidence[0][1] * 100, 1)
+            if under_over == 0:
+                un_confidence = round(ou_predictions_array[count][0][0] * 100, 1)
+                print(
+                    Fore.GREEN + home_team + Style.RESET_ALL + Fore.CYAN + f" ({winner_confidence}%)" + Style.RESET_ALL + ' vs ' + Fore.RED + away_team + Style.RESET_ALL + ': ' +
+                    Fore.MAGENTA + 'UNDER ' + Style.RESET_ALL + str(todays_games_uo[
+                                                                        count]) + Style.RESET_ALL + Fore.CYAN + f" ({un_confidence}%)" + Style.RESET_ALL)
+            else:
+                un_confidence = round(ou_predictions_array[count][0][1] * 100, 1)
+                print(
+                    Fore.GREEN + home_team + Style.RESET_ALL + Fore.CYAN + f" ({winner_confidence}%)" + Style.RESET_ALL + ' vs ' + Fore.RED + away_team + Style.RESET_ALL + ': ' +
+                    Fore.BLUE + 'OVER ' + Style.RESET_ALL + str(todays_games_uo[
+                                                                    count]) + Style.RESET_ALL + Fore.CYAN + f" ({un_confidence}%)" + Style.RESET_ALL)
+        else:
+            winner_confidence = round(winner_confidence[0][0] * 100, 1)
+            if under_over == 0:
+                un_confidence = round(ou_predictions_array[count][0][0] * 100, 1)
+                print(
+                    Fore.RED + home_team + Style.RESET_ALL + ' vs ' + Fore.GREEN + away_team + Style.RESET_ALL + Fore.CYAN + f" ({winner_confidence}%)" + Style.RESET_ALL + ': ' +
+                    Fore.MAGENTA + 'UNDER ' + Style.RESET_ALL + str(todays_games_uo[
+                                                                        count]) + Style.RESET_ALL + Fore.CYAN + f" ({un_confidence}%)" + Style.RESET_ALL)
+            else:
+                un_confidence = round(ou_predictions_array[count][0][1] * 100, 1)
+                print(
+                    Fore.RED + home_team + Style.RESET_ALL + ' vs ' + Fore.GREEN + away_team + Style.RESET_ALL + Fore.CYAN + f" ({winner_confidence}%)" + Style.RESET_ALL + ': ' +
+                    Fore.BLUE + 'OVER ' + Style.RESET_ALL + str(todays_games_uo[
+                                                                    count]) + Style.RESET_ALL + Fore.CYAN + f" ({un_confidence}%)" + Style.RESET_ALL)
+        count += 1
+    if kelly_criterion:
+        print("------------Expected Value & Kelly Criterion-----------")
+    else:
+        print("---------------------Expected Value--------------------")
+    count = 0
+    for game in games:
+        home_team = game[0]
+        away_team = game[1]
+        ev_home = ev_away = 0
+        if home_team_odds[count] and away_team_odds[count]:
+            ev_home = float(
+                Expected_Value.expected_value(ml_predictions_array[count][0][1], int(home_team_odds[count])))
+            ev_away = float(
+                Expected_Value.expected_value(ml_predictions_array[count][0][0], int(away_team_odds[count])))
+        expected_value_colors = {'home_color': Fore.GREEN if ev_home > 0 else Fore.RED,
+                                 'away_color': Fore.GREEN if ev_away > 0 else Fore.RED}
+        bankroll_descriptor = ' Fraction of Bankroll: '
+        bankroll_fraction_home = bankroll_descriptor + str(
+            kc.calculate_kelly_criterion(home_team_odds[count], ml_predictions_array[count][0][1])) + '%'
+        bankroll_fraction_away = bankroll_descriptor + str(
+            kc.calculate_kelly_criterion(away_team_odds[count], ml_predictions_array[count][0][0])) + '%'
+
+        print(home_team + ' EV: ' + expected_value_colors['home_color'] + str(ev_home) + Style.RESET_ALL + (
+            bankroll_fraction_home if kelly_criterion else ''))
+        print(away_team + ' EV: ' + expected_value_colors['away_color'] + str(ev_away) + Style.RESET_ALL + (
+            bankroll_fraction_away if kelly_criterion else ''))
+        count += 1
+
+    deinit()
+
+
+
+================================================
+FILE: src/Predict/XGBoost_Runner.py
+================================================
+import re
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import xgboost as xgb
+from colorama import Fore, Style, init, deinit
+from src.Utils import Expected_Value
+from src.Utils import Kelly_Criterion as kc
+
+
+init()
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+MODEL_DIR = BASE_DIR / "Models" / "XGBoost_Models"
+ACCURACY_PATTERN = re.compile(r"XGBoost_(\d+(?:\.\d+)?)%_")
+
+xgb_ml = None
+xgb_uo = None
+xgb_ml_calibrator = None
+xgb_uo_calibrator = None
+
+
+def _select_model_path(kind):
+    candidates = list(MODEL_DIR.glob(f"*{kind}*.json"))
+    if not candidates:
+        raise FileNotFoundError(f"No XGBoost {kind} model found in {MODEL_DIR}")
+
+    def score(path):
+        match = ACCURACY_PATTERN.search(path.name)
+        accuracy = float(match.group(1)) if match else 0.0
+        return (path.stat().st_mtime, accuracy)
+
+    return max(candidates, key=score)
+
+
+def _load_calibrator(model_path):
+    calibration_path = model_path.with_name(f"{model_path.stem}_calibration.pkl")
+    if not calibration_path.exists():
+        return None
+    try:
+        return joblib.load(calibration_path)
+    except Exception:
+        return None
+
+
+def _load_models():
+    global xgb_ml, xgb_uo, xgb_ml_calibrator, xgb_uo_calibrator
+    if xgb_ml is None:
+        ml_path = _select_model_path("ML")
+        xgb_ml = xgb.Booster()
+        xgb_ml.load_model(str(ml_path))
+        xgb_ml_calibrator = _load_calibrator(ml_path)
+    if xgb_uo is None:
+        uo_path = _select_model_path("UO")
+        xgb_uo = xgb.Booster()
+        xgb_uo.load_model(str(uo_path))
+        xgb_uo_calibrator = _load_calibrator(uo_path)
+
+
+def _predict_probs(model, data, calibrator=None):
+    if calibrator is not None:
+        return calibrator.predict_proba(data)
+    return model.predict(xgb.DMatrix(data))
+
+
+def _format_game_line(home_team, away_team, winner_is_home, winner_confidence, under_over, ou_value, ou_confidence):
+    winner_team = home_team if winner_is_home else away_team
+    loser_team = away_team if winner_is_home else home_team
+    winner_color = Fore.GREEN if winner_is_home else Fore.RED
+    loser_color = Fore.RED if winner_is_home else Fore.GREEN
+    ou_label = "UNDER" if under_over == 0 else "OVER"
+    ou_color = Fore.MAGENTA if under_over == 0 else Fore.BLUE
+    return (
+        f"{winner_color}{winner_team}{Style.RESET_ALL}"
+        f"{Fore.CYAN} ({winner_confidence}%)"
+        f"{Style.RESET_ALL} vs {loser_color}{loser_team}{Style.RESET_ALL}: "
+        f"{ou_color}{ou_label} {Style.RESET_ALL}{ou_value}"
+        f"{Style.RESET_ALL}{Fore.CYAN} ({ou_confidence}%)"
+        f"{Style.RESET_ALL}"
+    )
+
+
+def _print_expected_value(
+    games,
+    ml_predictions_array,
+    home_team_odds,
+    away_team_odds,
+    kelly_criterion,
+):
+    if kelly_criterion:
+        print("------------Expected Value & Kelly Criterion-----------")
+    else:
+        print("---------------------Expected Value--------------------")
+    for idx, game in enumerate(games):
+        home_team, away_team = game
+        ev_home = ev_away = 0
+        if home_team_odds[idx] and away_team_odds[idx]:
+            ev_home = float(
+                Expected_Value.expected_value(
+                    ml_predictions_array[idx][1],
+                    int(home_team_odds[idx]),
+                )
+            )
+            ev_away = float(
+                Expected_Value.expected_value(
+                    ml_predictions_array[idx][0],
+                    int(away_team_odds[idx]),
+                )
+            )
+        expected_value_colors = {
+            "home_color": Fore.GREEN if ev_home > 0 else Fore.RED,
+            "away_color": Fore.GREEN if ev_away > 0 else Fore.RED,
+        }
+        bankroll_descriptor = " Fraction of Bankroll: "
+        bankroll_fraction_home = bankroll_descriptor + str(
+            kc.calculate_kelly_criterion(home_team_odds[idx], ml_predictions_array[idx][1])
+        ) + "%"
+        bankroll_fraction_away = bankroll_descriptor + str(
+            kc.calculate_kelly_criterion(away_team_odds[idx], ml_predictions_array[idx][0])
+        ) + "%"
+
+        print(
+            home_team
+            + " EV: "
+            + expected_value_colors["home_color"]
+            + str(ev_home)
+            + Style.RESET_ALL
+            + (bankroll_fraction_home if kelly_criterion else "")
+        )
+        print(
+            away_team
+            + " EV: "
+            + expected_value_colors["away_color"]
+            + str(ev_away)
+            + Style.RESET_ALL
+            + (bankroll_fraction_away if kelly_criterion else "")
+        )
+
+
+def xgb_runner(data, todays_games_uo, frame_ml, games, home_team_odds, away_team_odds, kelly_criterion):
+    _load_models()
+
+    frame_uo = frame_ml.copy()
+    frame_uo["OU"] = np.asarray(todays_games_uo, dtype=float)
+
+    try:
+        ml_predictions_array = _predict_probs(xgb_ml, data, xgb_ml_calibrator)
+        ou_predictions_array = _predict_probs(
+            xgb_uo,
+            frame_uo.values.astype(float),
+            xgb_uo_calibrator,
+        )
+
+        for idx, game in enumerate(games):
+            home_team, away_team = game
+            winner = int(np.argmax(ml_predictions_array[idx]))
+            under_over = int(np.argmax(ou_predictions_array[idx]))
+            winner_confidence = round(ml_predictions_array[idx][winner] * 100, 1)
+            ou_confidence = round(ou_predictions_array[idx][under_over] * 100, 1)
+
+            print(
+                _format_game_line(
+                    home_team,
+                    away_team,
+                    winner_is_home=(winner == 1),
+                    winner_confidence=winner_confidence,
+                    under_over=under_over,
+                    ou_value=todays_games_uo[idx],
+                    ou_confidence=ou_confidence,
+                )
+            )
+
+        _print_expected_value(
+            games,
+            ml_predictions_array,
+            home_team_odds,
+            away_team_odds,
+            kelly_criterion,
+        )
+    finally:
+        deinit()
+
+
+
+================================================
+FILE: src/Process-Data/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: src/Process-Data/Add_Days_Rest.py
+================================================
+import argparse
+import re
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+from tqdm import tqdm
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DB_PATH = BASE_DIR / "Data" / "OddsData.sqlite"
+DATE_FORMAT = "%Y-%m-%d"
+DEFAULT_DATASETS = [
+    "odds_2007-08",
+    "odds_2008-09",
+    "odds_2009-10",
+    "odds_2010-11",
+    "odds_2011-12",
+    "odds_2012-13",
+    "odds_2013-14",
+    "odds_2014-15",
+    "odds_2015-16",
+    "odds_2016-17",
+    "odds_2017-18",
+    "odds_2018-19",
+    "odds_2019-20",
+    "odds_2020-21",
+    "odds_2021-22",
+    "odds_2022-23",
+]
+
+
+def get_date(date_string):
+    match = re.search(r"(\d+)-\d+-(\d\d)(\d\d)", str(date_string))
+    if not match:
+        return None
+    year1, month, day = match.groups()
+    year = year1 if int(month) > 8 else int(year1) + 1
+    return datetime.strptime(f"{year}-{month}-{day}", DATE_FORMAT)
+
+
+def clamp_days_rest(days):
+    if days <= 0:
+        return 9
+    return min(days, 9)
+
+
+def add_days_rest_to_dataset(con, dataset):
+    data = pd.read_sql_query(f'SELECT * FROM "{dataset}"', con)
+    if data.empty:
+        print(f"No rows found in {dataset}.")
+        return
+    if "Home" not in data.columns or "Away" not in data.columns or "Date" not in data.columns:
+        print(f"Missing required columns in {dataset}.")
+        return
+
+    teams_last_played = {}
+    days_rest_home = []
+    days_rest_away = []
+
+    for _, row in data.iterrows():
+        current_date = get_date(row["Date"])
+        if current_date is None:
+            days_rest_home.append(9)
+            days_rest_away.append(9)
+            continue
+
+        home_team = row["Home"]
+        away_team = row["Away"]
+
+        if home_team not in teams_last_played:
+            home_games_rested = 10
+        else:
+            home_games_rested = clamp_days_rest((current_date - teams_last_played[home_team]).days)
+        teams_last_played[home_team] = current_date
+
+        if away_team not in teams_last_played:
+            away_games_rested = 10
+        else:
+            away_games_rested = clamp_days_rest((current_date - teams_last_played[away_team]).days)
+        teams_last_played[away_team] = current_date
+
+        days_rest_home.append(home_games_rested)
+        days_rest_away.append(away_games_rested)
+
+    data["Days_Rest_Home"] = days_rest_home
+    data["Days_Rest_Away"] = days_rest_away
+    data.to_sql(dataset, con, if_exists="replace", index=False)
+
+
+def main(datasets):
+    with sqlite3.connect(DB_PATH) as con:
+        for dataset in tqdm(datasets):
+            add_days_rest_to_dataset(con, dataset)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Add days-rest columns to odds tables.")
+    parser.add_argument(
+        "--datasets",
+        help="Comma-separated list of odds tables (default: all configured).",
+    )
+    args = parser.parse_args()
+    datasets = DEFAULT_DATASETS
+    if args.datasets:
+        datasets = [item.strip() for item in args.datasets.split(",") if item.strip()]
+    main(datasets)
+
+
+
+================================================
+FILE: src/Process-Data/Create_Games.py
+================================================
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import toml
+
+from src.Utils.Dictionaries import (
+    team_index_07,
+    team_index_08,
+    team_index_12,
+    team_index_13,
+    team_index_14,
+    team_index_current,
+)
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+CONFIG_PATH = BASE_DIR / "config.toml"
+ODDS_DB_PATH = BASE_DIR / "Data" / "OddsData.sqlite"
+TEAMS_DB_PATH = BASE_DIR / "Data" / "TeamData.sqlite"
+OUTPUT_DB_PATH = BASE_DIR / "Data" / "dataset.sqlite"
+OUTPUT_TABLE = "dataset_2012-26"
+
+TEAM_INDEX_BY_SEASON = {
+    "2007-08": team_index_07,
+    "2008-09": team_index_08,
+    "2009-10": team_index_08,
+    "2010-11": team_index_08,
+    "2011-12": team_index_08,
+    "2012-13": team_index_12,
+    "2013-14": team_index_13,
+    "2014-15": team_index_14,
+    "2015-16": team_index_14,
+    "2016-17": team_index_14,
+    "2017-18": team_index_14,
+    "2018-19": team_index_14,
+    "2019-20": team_index_14,
+    "2020-21": team_index_14,
+    "2021-22": team_index_14,
+    "2022-23": team_index_current,
+    "2023-24": team_index_current,
+    "2024-25": team_index_current,
+    "2025-26": team_index_current,
+}
+
+
+def table_exists(con, table_name):
+    cursor = con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        (table_name,),
+    )
+    return cursor.fetchone() is not None
+
+
+def normalize_date(value):
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if hasattr(value, "date"):
+        try:
+            return value.date().isoformat()
+        except Exception:
+            pass
+    return str(value)
+
+
+def get_team_index_map(season_key):
+    if season_key in TEAM_INDEX_BY_SEASON:
+        return TEAM_INDEX_BY_SEASON[season_key]
+    try:
+        start_year = int(season_key.split("-")[0])
+    except (ValueError, IndexError):
+        return team_index_current
+    return team_index_current if start_year >= 2022 else team_index_14
+
+
+def fetch_team_table(teams_con, date_str):
+    if not table_exists(teams_con, date_str):
+        return None
+    return pd.read_sql_query(f'SELECT * FROM "{date_str}"', teams_con)
+
+
+def build_game_features(team_df, home_team, away_team, index_map):
+    home_index = index_map.get(home_team)
+    away_index = index_map.get(away_team)
+    if home_index is None or away_index is None:
+        return None
+    if len(team_df.index) != 30:
+        return None
+
+    home_team_series = team_df.iloc[home_index]
+    away_team_series = team_df.iloc[away_index]
+    return pd.concat([
+        home_team_series,
+        away_team_series.rename(index={col: f"{col}.1" for col in team_df.columns.values}),
+    ])
+
+
+def select_odds_table(odds_con, season_key):
+    candidates = [
+        f"odds_{season_key}_new",
+        f"odds_{season_key}",
+        f"{season_key}_new",
+        f"{season_key}",
+    ]
+    for table_name in candidates:
+        if table_exists(odds_con, table_name):
+            return table_name
+    return None
+
+
+def main():
+    config = toml.load(CONFIG_PATH)
+
+    scores = []
+    win_margin = []
+    ou_values = []
+    ou_cover = []
+    games = []
+    days_rest_away = []
+    days_rest_home = []
+
+    with sqlite3.connect(ODDS_DB_PATH) as odds_con, sqlite3.connect(TEAMS_DB_PATH) as teams_con:
+        for season_key in config["create-games"].keys():
+            print(season_key)
+            odds_table = select_odds_table(odds_con, season_key)
+            if not odds_table:
+                print(f"Missing odds tables for {season_key}.")
+                continue
+
+            odds_df = pd.read_sql_query(f'SELECT * FROM "{odds_table}"', odds_con)
+            if odds_df.empty:
+                print(f"No odds data for {season_key}.")
+                continue
+
+            index_map = get_team_index_map(season_key)
+
+            for row in odds_df.itertuples(index=False):
+                date_str = normalize_date(row.Date)
+                team_df = fetch_team_table(teams_con, date_str)
+                if team_df is None:
+                    continue
+
+                game = build_game_features(team_df, row.Home, row.Away, index_map)
+                if game is None:
+                    continue
+
+                scores.append(row.Points)
+                ou_values.append(row.OU)
+                days_rest_home.append(row.Days_Rest_Home)
+                days_rest_away.append(row.Days_Rest_Away)
+                win_margin.append(1 if row.Win_Margin > 0 else 0)
+
+                if row.Points < row.OU:
+                    ou_cover.append(0)
+                elif row.Points > row.OU:
+                    ou_cover.append(1)
+                else:
+                    ou_cover.append(2)
+
+                games.append(game)
+
+    if not games:
+        print("No game rows produced. Check odds and team tables.")
+        return
+
+    season = pd.concat(games, ignore_index=True, axis=1).T
+    frame = season.drop(columns=["TEAM_ID", "TEAM_ID.1"], errors="ignore")
+    frame["Score"] = np.asarray(scores)
+    frame["Home-Team-Win"] = np.asarray(win_margin)
+    frame["OU"] = np.asarray(ou_values)
+    frame["OU-Cover"] = np.asarray(ou_cover)
+    frame["Days-Rest-Home"] = np.asarray(days_rest_home)
+    frame["Days-Rest-Away"] = np.asarray(days_rest_away)
+
+    for field in frame.columns.values:
+        if "TEAM_" in field or "Date" in field:
+            continue
+        frame[field] = frame[field].astype(float)
+
+    with sqlite3.connect(OUTPUT_DB_PATH) as con:
+        frame.to_sql(OUTPUT_TABLE, con, if_exists="replace", index=False)
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Process-Data/Fix_Odds_Date_Format.py
+================================================
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+import toml
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+CONFIG_PATH = BASE_DIR / "config.toml"
+DB_PATH = BASE_DIR / "Data" / "OddsData.sqlite"
+DATE_FORMAT = "%Y-%m-%d"
+
+
+def parse_legacy_date(raw_date, base_year, seen_january):
+    date_parts = str(raw_date).split('-')
+    if len(date_parts) < 3:
+        return None, seen_january
+
+    month = date_parts[2][:2]
+    day = date_parts[2][2:]
+    if len(month) != 2 or len(day) != 2:
+        return None, seen_january
+
+    if month == "01" and not seen_january:
+        seen_january = True
+
+    year = int(base_year) + (1 if seen_january else 0)
+    date_str = f"{year}-{month}-{day}"
+    return datetime.strptime(date_str, DATE_FORMAT).date(), seen_january
+
+
+def main():
+    config = toml.load(CONFIG_PATH)
+
+    with sqlite3.connect(DB_PATH) as odds_con:
+        for season_key in config["get-data"].keys():
+            print(season_key)
+            odds_df = pd.read_sql_query(
+                f'SELECT * FROM "odds_{season_key}"', odds_con, index_col="index"
+            )
+            if odds_df.empty:
+                print(f"No rows found for odds_{season_key}.")
+                continue
+            if "Date" not in odds_df.columns:
+                print(f"Missing Date column in odds_{season_key}.")
+                continue
+
+            new_dates = []
+            seen_january = False
+            base_year = season_key.split("-")[0]
+
+            for raw_date in odds_df["Date"].tolist():
+                parsed_date, seen_january = parse_legacy_date(raw_date, base_year, seen_january)
+                if parsed_date is None:
+                    new_dates.append(None)
+                    print(f"Skipping invalid date: {raw_date}")
+                    continue
+                new_dates.append(str(parsed_date))
+                print(f"Old date = {raw_date} : New date = {parsed_date}")
+
+            odds_df["Date"] = new_dates
+            odds_df.drop(odds_df.filter(regex="Unname"), axis=1, inplace=True)
+            odds_df.to_sql(f"odds_{season_key}_new", odds_con, if_exists="replace", index=False)
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Process-Data/Get_Data.py
+================================================
+import argparse
+import os
+import random
+import sqlite3
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pandas as pd
+import toml
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+sys.path.insert(1, os.fspath(BASE_DIR))
+
+from src.Utils.tools import get_json_data, to_data_frame  # noqa: E402
+
+CONFIG_PATH = BASE_DIR / "config.toml"
+DB_PATH = BASE_DIR / "Data" / "TeamData.sqlite"
+MIN_DELAY_SECONDS = 1
+MAX_DELAY_SECONDS = 3
+MAX_RETRIES = 3
+
+
+def load_config():
+    return toml.load(CONFIG_PATH)
+
+
+def iter_dates(start_date, end_date):
+    date_pointer = start_date
+    while date_pointer <= end_date:
+        yield date_pointer
+        date_pointer += timedelta(days=1)
+
+
+def select_current_season(config, today):
+    for season_key, value in config["get-data"].items():
+        start_date = datetime.strptime(value["start_date"], "%Y-%m-%d").date()
+        end_date = datetime.strptime(value["end_date"], "%Y-%m-%d").date()
+        if start_date <= today <= end_date:
+            return season_key, value, start_date, end_date
+    return None, None, None, None
+
+
+def get_table_dates(con):
+    table_dates = []
+    cursor = con.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    for (name,) in cursor.fetchall():
+        try:
+            table_dates.append(datetime.strptime(name, "%Y-%m-%d").date())
+        except ValueError:
+            continue
+    return table_dates
+
+
+def fetch_data(url, date_pointer, start_year, season_key):
+    for attempt in range(1, MAX_RETRIES + 1):
+        raw_data = get_json_data(
+            url.format(date_pointer.month, date_pointer.day, start_year, date_pointer.year, season_key)
+        )
+        df = to_data_frame(raw_data)
+        if not df.empty:
+            return df
+        if attempt < MAX_RETRIES:
+            time.sleep(MIN_DELAY_SECONDS + random.random() * (MAX_DELAY_SECONDS - MIN_DELAY_SECONDS))
+    return pd.DataFrame(data={})
+
+
+def backfill_season(con, url, season_key, value, existing_dates, today):
+    start_date = datetime.strptime(value["start_date"], "%Y-%m-%d").date()
+    end_date = datetime.strptime(value["end_date"], "%Y-%m-%d").date()
+    fetch_end = min(today - timedelta(days=1), end_date)
+    missing_dates = [
+        date_pointer
+        for date_pointer in iter_dates(start_date, fetch_end)
+        if date_pointer not in existing_dates
+    ]
+
+    if not missing_dates:
+        print(f"No missing dates for season {season_key}.")
+        return
+
+    print(f"Backfilling {len(missing_dates)} dates for season {season_key}.")
+    for date_pointer in missing_dates:
+        print("Getting data:", date_pointer)
+        df = fetch_data(url, date_pointer, value["start_year"], season_key)
+        if df.empty:
+            print("No data returned for:", date_pointer)
+            continue
+
+        table_name = date_pointer.strftime("%Y-%m-%d")
+        df["Date"] = table_name
+        df.to_sql(table_name, con, if_exists="replace", index=False)
+        existing_dates.add(date_pointer)
+
+        time.sleep(random.randint(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS))
+
+        # TODO: Add tests
+
+
+def main(config=None, db_path=DB_PATH, today=None, backfill=False, season=None):
+    if config is None:
+        config = load_config()
+    url = config["data_url"]
+    if today is None:
+        today = datetime.today().date()
+
+    with sqlite3.connect(db_path) as con:
+        existing_dates = set(get_table_dates(con))
+        if backfill:
+            season_items = config["get-data"].items()
+            if season:
+                season_items = [
+                    (key, value) for key, value in season_items if key == season
+                ]
+                if not season_items:
+                    print("Season not found in config:", season)
+                    return
+
+            for season_key, value in season_items:
+                backfill_season(con, url, season_key, value, existing_dates, today)
+            return
+
+        season_key, value, start_date, end_date = select_current_season(config, today)
+        if not season_key:
+            print("No current season found for today:", today)
+            return
+
+        fetch_end = min(today, end_date)
+        season_dates = [
+            date_value for date_value in existing_dates
+            if start_date <= date_value <= fetch_end
+        ]
+        latest_date = max(season_dates) if season_dates else None
+        fetch_start = start_date if latest_date is None else latest_date + timedelta(days=1)
+
+        if fetch_start > fetch_end:
+            print("No new dates to fetch. Latest date:", latest_date)
+            return
+
+        for date_pointer in iter_dates(fetch_start, fetch_end):
+            print("Getting data:", date_pointer)
+            df = fetch_data(url, date_pointer, value["start_year"], season_key)
+            if df.empty:
+                print("No data returned for:", date_pointer)
+                continue
+
+            table_name = date_pointer.strftime("%Y-%m-%d")
+            df["Date"] = table_name
+            df.to_sql(table_name, con, if_exists="replace", index=False)
+
+            time.sleep(random.randint(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS))
+
+            # TODO: Add tests
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Fetch NBA team stats data.")
+    parser.add_argument(
+        "--backfill",
+        action="store_true",
+        help="Fetch all missing dates for seasons in config.toml.",
+    )
+    parser.add_argument(
+        "--season",
+        help="Limit backfill to a single season key (e.g. 2025-26).",
+    )
+    args = parser.parse_args()
+    main(backfill=args.backfill, season=args.season)
+
+
+
+================================================
+FILE: src/Process-Data/Get_Odds_Data.py
+================================================
+import argparse
+import os
+import random
+import sqlite3
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pandas as pd
+import toml
+from sbrscrape import Scoreboard
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+sys.path.insert(1, os.fspath(BASE_DIR))
+
+CONFIG_PATH = BASE_DIR / "config.toml"
+DB_PATH = BASE_DIR / "Data" / "OddsData.sqlite"
+MIN_DELAY_SECONDS = 1
+MAX_DELAY_SECONDS = 3
+
+
+def load_config():
+    return toml.load(CONFIG_PATH)
+
+
+def iter_dates(start_date, end_date):
+    date_pointer = start_date
+    while date_pointer <= end_date:
+        yield date_pointer
+        date_pointer += timedelta(days=1)
+
+
+def fetch_scoreboard(date_pointer):
+    try:
+        return Scoreboard(date=date_pointer)
+    except Exception as exc:
+        print(f"Failed to fetch odds data for {date_pointer}: {exc}")
+        return None
+
+
+def parse_date_value(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, str):
+        for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                continue
+        try:
+            return datetime.fromisoformat(value).date()
+        except ValueError:
+            return None
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(str(value)).date()
+    except ValueError:
+        return None
+
+
+def table_exists(con, table_name):
+    cursor = con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        (table_name,),
+    )
+    return cursor.fetchone() is not None
+
+
+def select_current_season(config, today):
+    for season_key, value in config["get-odds-data"].items():
+        start_date = datetime.strptime(value["start_date"], "%Y-%m-%d").date()
+        end_date = datetime.strptime(value["end_date"], "%Y-%m-%d").date()
+        if start_date <= today <= end_date:
+            return season_key, value, start_date, end_date
+    return None, None, None, None
+
+
+def get_existing_dates(con, season_key):
+    if not table_exists(con, season_key):
+        return set()
+    cursor = con.execute(f'SELECT DISTINCT Date FROM "{season_key}"')
+    dates = set()
+    for (value,) in cursor.fetchall():
+        date_value = parse_date_value(value)
+        if date_value:
+            dates.add(date_value)
+    return dates
+
+
+def get_teams_last_played(con, season_key, before_date):
+    if not table_exists(con, season_key):
+        return {}
+    df = pd.read_sql_query(
+        f'SELECT Date, Home, Away FROM "{season_key}" WHERE Date < ?',
+        con,
+        params=[before_date],
+    )
+    teams_last_played = {}
+    for row in df.itertuples(index=False):
+        date_value = parse_date_value(row.Date)
+        if not date_value:
+            continue
+        teams_last_played[row.Home] = max(date_value, teams_last_played.get(row.Home, date_value))
+        teams_last_played[row.Away] = max(date_value, teams_last_played.get(row.Away, date_value))
+    return teams_last_played
+
+
+def get_existing_games_by_date(con, season_key, start_date, end_date):
+    if not table_exists(con, season_key):
+        return {}
+    df = pd.read_sql_query(
+        f'SELECT Date, Home, Away FROM "{season_key}" WHERE Date BETWEEN ? AND ?',
+        con,
+        params=[start_date, end_date],
+    )
+    games_by_date = {}
+    for row in df.itertuples(index=False):
+        date_value = parse_date_value(row.Date)
+        if not date_value:
+            continue
+        games_by_date.setdefault(date_value, []).append((row.Home, row.Away))
+    return games_by_date
+
+
+def append_game_rows(game_rows, date_pointer, game, sportsbook, teams_last_played):
+    def days_rest(team):
+        last_played = teams_last_played.get(team)
+        if last_played is None:
+            return 7
+        return (date_pointer - last_played).days
+
+    home_team = game["home_team"]
+    away_team = game["away_team"]
+    home_days = days_rest(home_team)
+    away_days = days_rest(away_team)
+
+    teams_last_played[home_team] = date_pointer
+    teams_last_played[away_team] = date_pointer
+
+    game_rows.append({
+        "Date": date_pointer,
+        "Home": home_team,
+        "Away": away_team,
+        "OU": game["total"][sportsbook],
+        "Spread": game["away_spread"][sportsbook],
+        "ML_Home": game["home_ml"][sportsbook],
+        "ML_Away": game["away_ml"][sportsbook],
+        "Points": game["away_score"] + game["home_score"],
+        "Win_Margin": game["home_score"] - game["away_score"],
+        "Days_Rest_Home": home_days,
+        "Days_Rest_Away": away_days,
+    })
+
+
+def collect_odds_for_dates(dates, sportsbook, teams_last_played):
+    df_data = []
+    for date_pointer in dates:
+        print("Getting odds data:", date_pointer)
+        sb = fetch_scoreboard(date_pointer)
+        if not sb or not hasattr(sb, "games") or not sb.games:
+            time.sleep(random.randint(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS))
+            continue
+
+        for game in sb.games:
+            try:
+                append_game_rows(df_data, date_pointer, game, sportsbook, teams_last_played)
+            except KeyError:
+                print(f"No {sportsbook} odds data found for game: {game}")
+
+        time.sleep(random.randint(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS))
+
+    return df_data
+
+
+def backfill_season(con, season_key, value, sportsbook, today):
+    start_date = datetime.strptime(value["start_date"], "%Y-%m-%d").date()
+    end_date = datetime.strptime(value["end_date"], "%Y-%m-%d").date()
+    fetch_end = min(today - timedelta(days=1), end_date)
+
+    existing_by_date = get_existing_games_by_date(con, season_key, start_date, fetch_end)
+    teams_last_played = {}
+    new_rows = []
+
+    for date_pointer in iter_dates(start_date, fetch_end):
+        if date_pointer in existing_by_date:
+            for home_team, away_team in existing_by_date[date_pointer]:
+                teams_last_played[home_team] = date_pointer
+                teams_last_played[away_team] = date_pointer
+            continue
+
+        sb = fetch_scoreboard(date_pointer)
+        if not sb or not hasattr(sb, "games") or not sb.games:
+            time.sleep(random.randint(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS))
+            continue
+
+        print("Backfilling odds data:", date_pointer)
+        for game in sb.games:
+            try:
+                append_game_rows(new_rows, date_pointer, game, sportsbook, teams_last_played)
+            except KeyError:
+                print(f"No {sportsbook} odds data found for game: {game}")
+
+        time.sleep(random.randint(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS))
+
+    if new_rows:
+        df = pd.DataFrame(new_rows)
+        df.to_sql(season_key, con, if_exists="append", index=False)
+
+
+def main(sportsbook="fanduel", backfill=False, season=None, today=None, db_path=DB_PATH):
+    config = load_config()
+    if today is None:
+        today = datetime.today().date()
+
+    with sqlite3.connect(db_path) as con:
+        if backfill:
+            season_items = config["get-odds-data"].items()
+            if season:
+                season_items = [
+                    (key, value) for key, value in season_items if key == season
+                ]
+                if not season_items:
+                    print("Season not found in config:", season)
+                    return
+            for season_key, value in season_items:
+                backfill_season(con, season_key, value, sportsbook, today)
+            return
+
+        season_key, value, start_date, end_date = select_current_season(config, today)
+        if not season_key:
+            print("No current season found for today:", today)
+            return
+
+        fetch_end = min(today, end_date)
+        existing_dates = get_existing_dates(con, season_key)
+        latest_date = max(existing_dates) if existing_dates else None
+        fetch_start = start_date if latest_date is None else latest_date + timedelta(days=1)
+        if fetch_start > fetch_end:
+            print("No new odds dates to fetch. Latest date:", latest_date)
+            return
+
+        teams_last_played = get_teams_last_played(con, season_key, fetch_start)
+        df_data = collect_odds_for_dates(iter_dates(fetch_start, fetch_end), sportsbook, teams_last_played)
+        if df_data:
+            df = pd.DataFrame(df_data)
+            df.to_sql(season_key, con, if_exists="append", index=False)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Fetch NBA odds data from SBR.")
+    parser.add_argument(
+        "--sportsbook",
+        default="fanduel",
+        help="Sportsbook key to pull odds from (default: fanduel).",
+    )
+    parser.add_argument(
+        "--backfill",
+        action="store_true",
+        help="Fetch missing odds dates for seasons in config.toml.",
+    )
+    parser.add_argument(
+        "--season",
+        help="Limit backfill to a single season key (e.g. 2025-26).",
+    )
+    args = parser.parse_args()
+    main(sportsbook=args.sportsbook, backfill=args.backfill, season=args.season)
+
+
+
+================================================
+FILE: src/Train-Models/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: src/Train-Models/Logistic_Regression_ML.py
+================================================
+import argparse
+import sqlite3
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, classification_report, log_loss
+from sklearn.model_selection import TimeSeriesSplit
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATASET_DB = BASE_DIR / "Data" / "dataset.sqlite"
+
+DEFAULT_DATASET = "dataset_2012-26_new"
+TARGET_COLUMN = "Home-Team-Win"
+DATE_COLUMN = "Date"
+DROP_COLUMNS = [
+    "index",
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "TEAM_ID",
+    "Date",
+    "index.1",
+    "TEAM_NAME.1",
+    "TEAM_ID.1",
+    "Date.1",
+    "OU-Cover",
+    "OU",
+]
+
+
+def load_dataset(dataset_name):
+    with sqlite3.connect(DATASET_DB) as con:
+        return pd.read_sql_query(f'SELECT * FROM "{dataset_name}"', con)
+
+
+def prepare_data(df):
+    data = df.copy()
+    if DATE_COLUMN in data.columns:
+        data[DATE_COLUMN] = pd.to_datetime(data[DATE_COLUMN], errors="coerce")
+        data = data.sort_values(DATE_COLUMN)
+    y = data[TARGET_COLUMN].astype(int).to_numpy()
+    X = data.drop(columns=DROP_COLUMNS, errors="ignore")
+    X = X.replace([np.inf, -np.inf], np.nan)
+    X = X.fillna(X.median(numeric_only=True)).fillna(0)
+    return X, y
+
+
+def split_time_series(X, y, val_size=0.1, test_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    val_start = int(n * (1 - val_size - test_size))
+    test_start = int(n * (1 - test_size))
+    X_train, y_train = X.iloc[:val_start], y[:val_start]
+    X_test, y_test = X.iloc[test_start:], y[test_start:]
+    return X_train, X_test, y_train, y_test
+
+
+def split_train_test(X, y, test_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    test_start = int(n * (1 - test_size))
+    return X.iloc[:test_start], y[:test_start], X.iloc[test_start:], y[test_start:]
+
+
+def split_train_calib(X, y, calib_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    calib_start = int(n * (1 - calib_size))
+    return X.iloc[:calib_start], y[:calib_start], X.iloc[calib_start:], y[calib_start:]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train logistic regression moneyline model.")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET, help="Dataset table name.")
+    parser.add_argument("--trials", type=int, default=50, help="Number of hyperparameter trials.")
+    parser.add_argument("--splits", type=int, default=5, help="Walk-forward CV splits.")
+    parser.add_argument(
+        "--calibration",
+        default="sigmoid",
+        choices=["sigmoid", "isotonic", "none"],
+        help="Calibration method for probabilities.",
+    )
+    parser.add_argument("--seed", type=int, default=42, help="Random seed.")
+    args = parser.parse_args()
+
+    df = load_dataset(args.dataset)
+    if df.empty:
+        print(f"No rows found for dataset {args.dataset}.")
+        return
+
+    X, y = prepare_data(df)
+    X_train_val, y_train_val, X_test, y_test = split_train_test(X, y)
+
+    rng = np.random.default_rng(args.seed)
+    best = {
+        "val_loss": float("inf"),
+        "params": None,
+    }
+
+    for trial in range(1, args.trials + 1):
+        C = float(10 ** rng.uniform(np.log10(0.01), np.log10(10.0)))
+        penalty = rng.choice(["l2", "l1"])
+        solver = "liblinear" if penalty == "l1" else "lbfgs"
+
+        base_model = make_pipeline(
+            StandardScaler(),
+            LogisticRegression(
+                max_iter=3000,
+                class_weight="balanced",
+                C=C,
+                penalty=penalty,
+                solver=solver,
+            ),
+        )
+
+        tscv = TimeSeriesSplit(n_splits=args.splits)
+        losses = []
+        for train_idx, val_idx in tscv.split(X_train_val):
+            base_model.fit(X_train_val.iloc[train_idx], y_train_val[train_idx])
+            val_proba = base_model.predict_proba(X_train_val.iloc[val_idx])
+            loss = log_loss(y_train_val[val_idx], val_proba, labels=[0, 1])
+            losses.append(loss)
+        val_loss = float(np.mean(losses)) if losses else float("inf")
+        print(f"Trial {trial}/{args.trials}: val log loss {val_loss:.4f}")
+
+        if val_loss < best["val_loss"]:
+            best["val_loss"] = val_loss
+            best["params"] = {"C": C, "penalty": penalty, "solver": solver}
+
+    if best["params"] is None:
+        print("No valid model trained.")
+        return
+
+    X_train, y_train, X_calib, y_calib = split_train_calib(X_train_val, y_train_val)
+    model = make_pipeline(
+        StandardScaler(),
+        LogisticRegression(
+            max_iter=3000,
+            class_weight="balanced",
+            C=best["params"]["C"],
+            penalty=best["params"]["penalty"],
+            solver=best["params"]["solver"],
+        ),
+    )
+    model.fit(X_train, y_train)
+
+    if args.calibration == "none":
+        calibrated = model
+    else:
+        calibrated = CalibratedClassifierCV(model, method=args.calibration, cv="prefit")
+        calibrated.fit(X_calib, y_calib)
+
+    y_pred = calibrated.predict(X_test)
+    y_proba = calibrated.predict_proba(X_test)
+    accuracy = accuracy_score(y_test, y_pred)
+    loss = log_loss(y_test, y_proba)
+
+    print(f"Best val log loss: {best['val_loss']:.4f}")
+    print(f"Test accuracy: {accuracy:.4f}")
+    print(f"Test log loss: {loss:.4f}")
+    print("Classification report:")
+    print(classification_report(y_test, y_pred))
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Train-Models/Logistic_Regression_UO.py
+================================================
+import argparse
+import sqlite3
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, classification_report, log_loss
+from sklearn.model_selection import TimeSeriesSplit
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATASET_DB = BASE_DIR / "Data" / "dataset.sqlite"
+
+DEFAULT_DATASET = "dataset_2012-26_new"
+TARGET_COLUMN = "OU-Cover"
+DATE_COLUMN = "Date"
+DROP_COLUMNS = [
+    "index",
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "TEAM_ID",
+    "Date",
+    "index.1",
+    "TEAM_NAME.1",
+    "TEAM_ID.1",
+    "Date.1",
+    "OU-Cover",
+]
+
+
+def load_dataset(dataset_name):
+    with sqlite3.connect(DATASET_DB) as con:
+        return pd.read_sql_query(f'SELECT * FROM "{dataset_name}"', con)
+
+
+def prepare_data(df):
+    data = df.copy()
+    if DATE_COLUMN in data.columns:
+        data[DATE_COLUMN] = pd.to_datetime(data[DATE_COLUMN], errors="coerce")
+        data = data.sort_values(DATE_COLUMN)
+    y = data[TARGET_COLUMN].astype(int).to_numpy()
+    X = data.drop(columns=DROP_COLUMNS, errors="ignore")
+    X = X.replace([np.inf, -np.inf], np.nan)
+    X = X.fillna(X.median(numeric_only=True)).fillna(0)
+    return X, y
+
+
+def split_time_series(X, y, val_size=0.1, test_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    val_start = int(n * (1 - val_size - test_size))
+    test_start = int(n * (1 - test_size))
+    X_train, y_train = X.iloc[:val_start], y[:val_start]
+    X_test, y_test = X.iloc[test_start:], y[test_start:]
+    return X_train, X_test, y_train, y_test
+
+
+def split_train_test(X, y, test_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    test_start = int(n * (1 - test_size))
+    return X.iloc[:test_start], y[:test_start], X.iloc[test_start:], y[test_start:]
+
+
+def split_train_calib(X, y, calib_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    calib_start = int(n * (1 - calib_size))
+    return X.iloc[:calib_start], y[:calib_start], X.iloc[calib_start:], y[calib_start:]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train logistic regression totals model.")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET, help="Dataset table name.")
+    parser.add_argument("--trials", type=int, default=50, help="Number of hyperparameter trials.")
+    parser.add_argument("--splits", type=int, default=5, help="Walk-forward CV splits.")
+    parser.add_argument(
+        "--calibration",
+        default="sigmoid",
+        choices=["sigmoid", "isotonic", "none"],
+        help="Calibration method for probabilities.",
+    )
+    parser.add_argument("--seed", type=int, default=42, help="Random seed.")
+    args = parser.parse_args()
+
+    df = load_dataset(args.dataset)
+    if df.empty:
+        print(f"No rows found for dataset {args.dataset}.")
+        return
+
+    X, y = prepare_data(df)
+    X_train_val, y_train_val, X_test, y_test = split_train_test(X, y)
+
+    rng = np.random.default_rng(args.seed)
+    best = {
+        "val_loss": float("inf"),
+        "params": None,
+    }
+
+    for trial in range(1, args.trials + 1):
+        C = float(10 ** rng.uniform(np.log10(0.01), np.log10(10.0)))
+        penalty = rng.choice(["l2", "l1"])
+        solver = "saga" if penalty == "l1" else "lbfgs"
+
+        base_model = make_pipeline(
+            StandardScaler(),
+            LogisticRegression(
+                max_iter=4000,
+                class_weight="balanced",
+                C=C,
+                penalty=penalty,
+                solver=solver,
+                multi_class="multinomial",
+            ),
+        )
+
+        tscv = TimeSeriesSplit(n_splits=args.splits)
+        losses = []
+        for train_idx, val_idx in tscv.split(X_train_val):
+            base_model.fit(X_train_val.iloc[train_idx], y_train_val[train_idx])
+            val_proba = base_model.predict_proba(X_train_val.iloc[val_idx])
+            loss = log_loss(y_train_val[val_idx], val_proba, labels=[0, 1, 2])
+            losses.append(loss)
+        val_loss = float(np.mean(losses)) if losses else float("inf")
+        print(f"Trial {trial}/{args.trials}: val log loss {val_loss:.4f}")
+
+        if val_loss < best["val_loss"]:
+            best["val_loss"] = val_loss
+            best["params"] = {"C": C, "penalty": penalty, "solver": solver}
+
+    if best["params"] is None:
+        print("No valid model trained.")
+        return
+
+    X_train, y_train, X_calib, y_calib = split_train_calib(X_train_val, y_train_val)
+    model = make_pipeline(
+        StandardScaler(),
+        LogisticRegression(
+            max_iter=4000,
+            class_weight="balanced",
+            C=best["params"]["C"],
+            penalty=best["params"]["penalty"],
+            solver=best["params"]["solver"],
+            multi_class="multinomial",
+        ),
+    )
+    model.fit(X_train, y_train)
+
+    if args.calibration == "none":
+        calibrated = model
+    else:
+        calibrated = CalibratedClassifierCV(model, method=args.calibration, cv="prefit")
+        calibrated.fit(X_calib, y_calib)
+
+    y_pred = calibrated.predict(X_test)
+    y_proba = calibrated.predict_proba(X_test)
+    accuracy = accuracy_score(y_test, y_pred)
+    loss = log_loss(y_test, y_proba, labels=[0, 1, 2])
+
+    print(f"Best val log loss: {best['val_loss']:.4f}")
+    print(f"Test accuracy: {accuracy:.4f}")
+    print(f"Test log loss: {loss:.4f}")
+    print("Classification report:")
+    print(classification_report(y_test, y_pred))
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Train-Models/NN_Model_ML.py
+================================================
+import argparse
+import sqlite3
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import tensorflow as tf
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATASET_DB = BASE_DIR / "Data" / "dataset.sqlite"
+MODEL_DIR = BASE_DIR / "Models"
+
+DEFAULT_DATASET = "dataset_2012-24_new"
+TARGET_COLUMN = "Home-Team-Win"
+DATE_COLUMN = "Date"
+DROP_COLUMNS = [
+    "index",
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "Date",
+    "index.1",
+    "TEAM_NAME.1",
+    "Date.1",
+    "OU",
+    "OU-Cover",
+]
+NUM_CLASSES = 2
+
+
+def load_dataset(dataset_name):
+    with sqlite3.connect(DATASET_DB) as con:
+        return pd.read_sql_query(f'SELECT * FROM "{dataset_name}"', con)
+
+
+def prepare_data(df):
+    data = df.copy()
+    if DATE_COLUMN in data.columns:
+        data[DATE_COLUMN] = pd.to_datetime(data[DATE_COLUMN], errors="coerce")
+        data = data.sort_values(DATE_COLUMN)
+    y = data[TARGET_COLUMN].astype(int).to_numpy()
+    X = data.drop(columns=DROP_COLUMNS, errors="ignore")
+    X = X.replace([np.inf, -np.inf], np.nan)
+    X = X.fillna(X.median(numeric_only=True)).fillna(0)
+    X = X.to_numpy(dtype=float)
+    X = tf.keras.utils.normalize(X, axis=1)
+    return X, y
+
+
+def split_time_series(X, y, val_size=0.1, test_size=0.1):
+    if not (0 < val_size < 1) or not (0 < test_size < 1):
+        raise ValueError("val_size and test_size must be in (0, 1).")
+    if val_size + test_size >= 1:
+        raise ValueError("val_size + test_size must be < 1.")
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    val_start = int(n * (1 - val_size - test_size))
+    test_start = int(n * (1 - test_size))
+    X_train, y_train = X[:val_start], y[:val_start]
+    X_val, y_val = X[val_start:test_start], y[val_start:test_start]
+    X_test, y_test = X[test_start:], y[test_start:]
+    return X_train, X_val, X_test, y_train, y_val, y_test
+
+
+def sample_params(rng):
+    depth = int(rng.integers(2, 7))
+    width = int(rng.choice([64, 96, 128, 160, 192, 256]))
+    units = [max(32, int(width / (2 ** i))) for i in range(depth)]
+    return {
+        "units": units,
+        "dropout": float(rng.uniform(0.0, 0.4)),
+        "batch_norm": bool(rng.integers(0, 2)),
+        "l2": float(10 ** rng.uniform(np.log10(1e-6), np.log10(1e-4))),
+        "lr": float(10 ** rng.uniform(np.log10(5e-5), np.log10(5e-3))),
+        "batch_size": int(rng.choice([64, 128, 256])),
+        "epochs": int(rng.integers(40, 121)),
+    }
+
+
+def build_model(input_dim, params):
+    reg = tf.keras.regularizers.l2(params["l2"]) if params["l2"] > 0 else None
+    inputs = tf.keras.Input(shape=(input_dim,))
+    x = inputs
+    for units in params["units"]:
+        x = tf.keras.layers.Dense(units, activation="relu", kernel_regularizer=reg)(x)
+        if params["batch_norm"]:
+            x = tf.keras.layers.BatchNormalization()(x)
+        if params["dropout"] > 0:
+            x = tf.keras.layers.Dropout(params["dropout"])(x)
+    outputs = tf.keras.layers.Dense(NUM_CLASSES, activation="softmax")(x)
+    return tf.keras.Model(inputs, outputs)
+
+
+def format_param(value, precision=3):
+    formatted = f"{value:.{precision}f}" if isinstance(value, float) else str(value)
+    return formatted.replace(".", "p")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train NN moneyline model (random search).")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET, help="Dataset table name.")
+    parser.add_argument("--trials", type=int, default=50, help="Number of parameter trials.")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed.")
+    parser.add_argument("--val-size", type=float, default=0.1, help="Validation size.")
+    parser.add_argument("--test-size", type=float, default=0.1, help="Test size.")
+    args = parser.parse_args()
+
+    np.random.seed(args.seed)
+    tf.random.set_seed(args.seed)
+    tf.config.optimizer.set_experimental_options({"remapping": False})
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+    df = load_dataset(args.dataset)
+    if df.empty:
+        print(f"No rows found for dataset {args.dataset}.")
+        return
+
+    X, y = prepare_data(df)
+    X_train, X_val, X_test, y_train, y_val, y_test = split_time_series(
+        X, y, val_size=args.val_size, test_size=args.test_size
+    )
+    rng = np.random.default_rng(args.seed)
+    best = {"val_loss": float("inf"), "params": None}
+    temp_path = MODEL_DIR / "best_ml_temp.keras"
+
+    for trial in range(1, args.trials + 1):
+        tf.keras.backend.clear_session()
+        params = sample_params(rng)
+        model = build_model(X_train.shape[1], params)
+        model.compile(
+            optimizer=tf.keras.optimizers.legacy.Adam(learning_rate=params["lr"]),
+            loss="sparse_categorical_crossentropy",
+            metrics=["accuracy"],
+        )
+        callbacks = [
+            tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True),
+            tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=5, min_lr=1e-6),
+        ]
+        history = model.fit(
+            X_train,
+            y_train,
+            validation_data=(X_val, y_val),
+            epochs=params["epochs"],
+            batch_size=params["batch_size"],
+            callbacks=callbacks,
+            verbose=0,
+        )
+        val_loss = float(np.min(history.history["val_loss"]))
+        if not np.isfinite(val_loss):
+            print(f"Trial {trial}/{args.trials}: val loss invalid, skipping")
+            continue
+        print(f"Trial {trial}/{args.trials}: val loss {val_loss:.4f}")
+
+        if val_loss < best["val_loss"]:
+            best["val_loss"] = val_loss
+            best["params"] = params
+            model.save(temp_path)
+
+    if best["params"] is None or not temp_path.exists():
+        print("No valid model trained.")
+        return
+
+    best_model = tf.keras.models.load_model(temp_path, compile=False)
+    best_model.compile(
+        optimizer=tf.keras.optimizers.legacy.Adam(learning_rate=best["params"]["lr"]),
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+    loss, accuracy = best_model.evaluate(X_test, y_test, verbose=0)
+    print(f"Best val loss: {best['val_loss']:.4f}")
+    print(f"Test accuracy: {accuracy:.4f}")
+    print(f"Test loss: {loss:.4f}")
+
+    params = best["params"]
+    model_name = (
+        f"Trained-Model-ML-{accuracy * 100:.1f}"
+        f"_d{len(params['units'])}"
+        f"_u{params['units'][0]}"
+        f"_dr{format_param(params['dropout'])}"
+        f"_bn{int(params['batch_norm'])}"
+        f"_l2{format_param(params['l2'])}"
+        f"_lr{format_param(params['lr'])}"
+        f"_bs{params['batch_size']}.keras"
+    )
+    model_path = MODEL_DIR / model_name
+    best_model.save(model_path)
+    temp_path.unlink(missing_ok=True)
+    print(f"Saved model: {model_path}")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Train-Models/NN_Model_UO.py
+================================================
+import argparse
+import sqlite3
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import tensorflow as tf
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATASET_DB = BASE_DIR / "Data" / "dataset.sqlite"
+MODEL_DIR = BASE_DIR / "Models"
+
+DEFAULT_DATASET = "dataset_2012-24_new"
+TARGET_COLUMN = "OU-Cover"
+DATE_COLUMN = "Date"
+DROP_COLUMNS = [
+    "index",
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "Date",
+    "index.1",
+    "TEAM_NAME.1",
+    "Date.1",
+    "OU-Cover",
+    "OU",
+]
+NUM_CLASSES = 3
+
+
+def load_dataset(dataset_name):
+    with sqlite3.connect(DATASET_DB) as con:
+        return pd.read_sql_query(f'SELECT * FROM "{dataset_name}"', con)
+
+
+def prepare_data(df):
+    data = df.copy()
+    if DATE_COLUMN in data.columns:
+        data[DATE_COLUMN] = pd.to_datetime(data[DATE_COLUMN], errors="coerce")
+        data = data.sort_values(DATE_COLUMN)
+    y = data[TARGET_COLUMN].astype(int).to_numpy()
+    ou_values = data["OU"].to_numpy()
+    X = data.drop(columns=DROP_COLUMNS, errors="ignore")
+    X["OU"] = ou_values
+    X = X.replace([np.inf, -np.inf], np.nan)
+    X = X.fillna(X.median(numeric_only=True)).fillna(0)
+    X = X.to_numpy(dtype=float)
+    X = tf.keras.utils.normalize(X, axis=1)
+    return X, y
+
+
+def split_time_series(X, y, val_size=0.1, test_size=0.1):
+    if not (0 < val_size < 1) or not (0 < test_size < 1):
+        raise ValueError("val_size and test_size must be in (0, 1).")
+    if val_size + test_size >= 1:
+        raise ValueError("val_size + test_size must be < 1.")
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    val_start = int(n * (1 - val_size - test_size))
+    test_start = int(n * (1 - test_size))
+    X_train, y_train = X[:val_start], y[:val_start]
+    X_val, y_val = X[val_start:test_start], y[val_start:test_start]
+    X_test, y_test = X[test_start:], y[test_start:]
+    return X_train, X_val, X_test, y_train, y_val, y_test
+
+
+def sample_params(rng):
+    depth = int(rng.integers(2, 7))
+    width = int(rng.choice([64, 96, 128, 160, 192, 256]))
+    units = [max(32, int(width / (2 ** i))) for i in range(depth)]
+    return {
+        "units": units,
+        "dropout": float(rng.uniform(0.0, 0.4)),
+        "batch_norm": bool(rng.integers(0, 2)),
+        "l2": float(10 ** rng.uniform(np.log10(1e-6), np.log10(1e-4))),
+        "lr": float(10 ** rng.uniform(np.log10(5e-5), np.log10(5e-3))),
+        "batch_size": int(rng.choice([64, 128, 256])),
+        "epochs": int(rng.integers(40, 121)),
+    }
+
+
+def build_model(input_dim, params):
+    reg = tf.keras.regularizers.l2(params["l2"]) if params["l2"] > 0 else None
+    inputs = tf.keras.Input(shape=(input_dim,))
+    x = inputs
+    for units in params["units"]:
+        x = tf.keras.layers.Dense(units, activation="relu", kernel_regularizer=reg)(x)
+        if params["batch_norm"]:
+            x = tf.keras.layers.BatchNormalization()(x)
+        if params["dropout"] > 0:
+            x = tf.keras.layers.Dropout(params["dropout"])(x)
+    outputs = tf.keras.layers.Dense(NUM_CLASSES, activation="softmax")(x)
+    return tf.keras.Model(inputs, outputs)
+
+
+def format_param(value, precision=3):
+    formatted = f"{value:.{precision}f}" if isinstance(value, float) else str(value)
+    return formatted.replace(".", "p")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train NN totals model (random search).")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET, help="Dataset table name.")
+    parser.add_argument("--trials", type=int, default=50, help="Number of parameter trials.")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed.")
+    parser.add_argument("--val-size", type=float, default=0.1, help="Validation size.")
+    parser.add_argument("--test-size", type=float, default=0.1, help="Test size.")
+    args = parser.parse_args()
+
+    np.random.seed(args.seed)
+    tf.random.set_seed(args.seed)
+    tf.config.optimizer.set_experimental_options({"remapping": False})
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+    df = load_dataset(args.dataset)
+    if df.empty:
+        print(f"No rows found for dataset {args.dataset}.")
+        return
+
+    X, y = prepare_data(df)
+    X_train, X_val, X_test, y_train, y_val, y_test = split_time_series(
+        X, y, val_size=args.val_size, test_size=args.test_size
+    )
+    rng = np.random.default_rng(args.seed)
+    best = {"val_loss": float("inf"), "params": None}
+    temp_path = MODEL_DIR / "best_uo_temp.keras"
+
+    for trial in range(1, args.trials + 1):
+        tf.keras.backend.clear_session()
+        params = sample_params(rng)
+        model = build_model(X_train.shape[1], params)
+        model.compile(
+            optimizer=tf.keras.optimizers.legacy.Adam(learning_rate=params["lr"]),
+            loss="sparse_categorical_crossentropy",
+            metrics=["accuracy"],
+        )
+        callbacks = [
+            tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True),
+            tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=5, min_lr=1e-6),
+        ]
+        history = model.fit(
+            X_train,
+            y_train,
+            validation_data=(X_val, y_val),
+            epochs=params["epochs"],
+            batch_size=params["batch_size"],
+            callbacks=callbacks,
+            verbose=0,
+        )
+        val_loss = float(np.min(history.history["val_loss"]))
+        if not np.isfinite(val_loss):
+            print(f"Trial {trial}/{args.trials}: val loss invalid, skipping")
+            continue
+        print(f"Trial {trial}/{args.trials}: val loss {val_loss:.4f}")
+
+        if val_loss < best["val_loss"]:
+            best["val_loss"] = val_loss
+            best["params"] = params
+            model.save(temp_path)
+
+    if best["params"] is None or not temp_path.exists():
+        print("No valid model trained.")
+        return
+
+    best_model = tf.keras.models.load_model(temp_path, compile=False)
+    best_model.compile(
+        optimizer=tf.keras.optimizers.legacy.Adam(learning_rate=best["params"]["lr"]),
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+    loss, accuracy = best_model.evaluate(X_test, y_test, verbose=0)
+    print(f"Best val loss: {best['val_loss']:.4f}")
+    print(f"Test accuracy: {accuracy:.4f}")
+    print(f"Test loss: {loss:.4f}")
+
+    params = best["params"]
+    model_name = (
+        f"Trained-Model-OU-{accuracy * 100:.1f}"
+        f"_d{len(params['units'])}"
+        f"_u{params['units'][0]}"
+        f"_dr{format_param(params['dropout'])}"
+        f"_bn{int(params['batch_norm'])}"
+        f"_l2{format_param(params['l2'])}"
+        f"_lr{format_param(params['lr'])}"
+        f"_bs{params['batch_size']}.keras"
+    )
+    model_path = MODEL_DIR / model_name
+    best_model.save(model_path)
+    temp_path.unlink(missing_ok=True)
+    print(f"Saved model: {model_path}")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Train-Models/XGBoost_Model_ML.py
+================================================
+import argparse
+import sqlite3
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import xgboost as xgb
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.metrics import accuracy_score, log_loss
+from sklearn.model_selection import TimeSeriesSplit
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATASET_DB = BASE_DIR / "Data" / "dataset.sqlite"
+MODEL_DIR = BASE_DIR / "Models" / "XGBoost_Models"
+
+DEFAULT_DATASET = "dataset_2012-26"
+TARGET_COLUMN = "Home-Team-Win"
+DATE_COLUMN = "Date"
+DROP_COLUMNS = [
+    "index",
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "Date",
+    "index.1",
+    "TEAM_NAME.1",
+    "Date.1",
+    "OU-Cover",
+    "OU",
+]
+NUM_CLASSES = 2
+
+
+def load_dataset(dataset_name):
+    with sqlite3.connect(DATASET_DB) as con:
+        return pd.read_sql_query(f'SELECT * FROM "{dataset_name}"', con)
+
+
+def prepare_data(df):
+    data = df.copy()
+    if DATE_COLUMN in data.columns:
+        data[DATE_COLUMN] = pd.to_datetime(data[DATE_COLUMN], errors="coerce")
+        data = data.sort_values(DATE_COLUMN)
+    y = data[TARGET_COLUMN].astype(int).to_numpy()
+    X = data.drop(columns=DROP_COLUMNS, errors="ignore").astype(float).to_numpy()
+    return X, y
+
+
+def split_train_test(X, y, test_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    test_start = int(n * (1 - test_size))
+    return X[:test_start], y[:test_start], X[test_start:], y[test_start:]
+
+
+def split_train_calib(X, y, calib_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    calib_start = int(n * (1 - calib_size))
+    return X[:calib_start], y[:calib_start], X[calib_start:], y[calib_start:]
+
+
+
+def compute_sample_weights(y, num_classes):
+    counts = np.bincount(y, minlength=num_classes)
+    total = len(y)
+    class_weights = {
+        cls: (total / (num_classes * count)) if count else 1.0
+        for cls, count in enumerate(counts)
+    }
+    return np.array([class_weights[label] for label in y])
+
+
+def sample_params(rng, seed):
+    eta = 10 ** rng.uniform(np.log10(0.003), np.log10(0.3))
+    params = {
+        "max_depth": int(rng.integers(2, 13)),
+        "eta": float(eta),
+        "subsample": float(rng.uniform(0.5, 1.0)),
+        "colsample_bytree": float(rng.uniform(0.5, 1.0)),
+        "colsample_bylevel": float(rng.uniform(0.5, 1.0)),
+        "colsample_bynode": float(rng.uniform(0.5, 1.0)),
+        "min_child_weight": int(rng.integers(1, 21)),
+        "gamma": float(rng.uniform(0.0, 10.0)),
+        "max_delta_step": int(rng.integers(0, 11)),
+        "max_bin": int(rng.integers(128, 1025)),
+        "lambda": float(10 ** rng.uniform(np.log10(0.1), np.log10(10.0))),
+        "alpha": float(10 ** rng.uniform(np.log10(0.01), np.log10(5.0))),
+        "objective": "multi:softprob",
+        "num_class": NUM_CLASSES,
+        "eval_metric": ["mlogloss", "merror"],
+        "seed": seed,
+        "tree_method": "hist",
+    }
+    num_boost_round = int(rng.integers(300, 2501))
+    return params, num_boost_round
+
+
+def train_model(X_train, y_train, X_val, y_val, params, num_boost_round):
+    dtrain = xgb.DMatrix(X_train, label=y_train, weight=compute_sample_weights(y_train, num_classes=NUM_CLASSES))
+    dval = xgb.DMatrix(X_val, label=y_val)
+    model = xgb.train(
+        params,
+        dtrain,
+        num_boost_round=num_boost_round,
+        evals=[(dtrain, "train"), (dval, "val")],
+        early_stopping_rounds=60,
+        verbose_eval=False,
+    )
+    return model
+
+
+def format_param(value, precision=3):
+    formatted = f"{value:.{precision}f}" if isinstance(value, float) else str(value)
+    return formatted.replace(".", "p")
+
+
+class BoosterWrapper:
+    def __init__(self, booster, num_class):
+        self.booster = booster
+        self.classes_ = np.arange(num_class)
+
+    def fit(self, X, y):
+        return self
+
+    def predict_proba(self, X):
+        return self.booster.predict(xgb.DMatrix(X))
+
+
+def walk_forward_cv_loss(X, y, params, num_boost_round, n_splits):
+    tscv = TimeSeriesSplit(n_splits=n_splits)
+    losses = []
+    for train_idx, val_idx in tscv.split(X):
+        model = train_model(X[train_idx], y[train_idx], X[val_idx], y[val_idx], params, num_boost_round)
+        val_probs = model.predict(xgb.DMatrix(X[val_idx]))
+        loss = log_loss(y[val_idx], val_probs, labels=list(range(NUM_CLASSES)))
+        losses.append(loss)
+    return float(np.mean(losses)) if losses else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train XGBoost moneyline model with walk-forward CV.")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET, help="Dataset table name.")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed.")
+    parser.add_argument("--trials", type=int, default=100, help="Number of parameter trials.")
+    parser.add_argument("--splits", type=int, default=5, help="Walk-forward CV splits.")
+    parser.add_argument(
+        "--calibration",
+        default="sigmoid",
+        choices=["sigmoid", "isotonic", "none"],
+        help="Calibration method for probabilities.",
+    )
+    args = parser.parse_args()
+
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+    df = load_dataset(args.dataset)
+    if df.empty:
+        print(f"No rows found for dataset {args.dataset}.")
+        return
+
+    X, y = prepare_data(df)
+    X_train_val, y_train_val, X_test, y_test = split_train_test(X, y)
+
+    rng = np.random.default_rng(args.seed)
+    best = {
+        "val_loss": float("inf"),
+        "params": None,
+        "num_boost_round": None,
+    }
+
+    for trial in range(1, args.trials + 1):
+        params, num_boost_round = sample_params(rng, seed=args.seed + trial)
+        val_loss = walk_forward_cv_loss(X_train_val, y_train_val, params, num_boost_round, args.splits)
+        if val_loss is None:
+            continue
+
+        if val_loss < best["val_loss"]:
+            best["val_loss"] = val_loss
+            best["params"] = params
+            best["num_boost_round"] = num_boost_round
+
+        print(f"Trial {trial}/{args.trials}: val log loss {val_loss:.4f}")
+
+    if best["params"] is None:
+        print("No valid parameter set found.")
+        return
+
+    X_train, y_train, X_calib, y_calib = split_train_calib(X_train_val, y_train_val)
+    best_model = train_model(
+        X_train,
+        y_train,
+        X_calib,
+        y_calib,
+        best["params"],
+        best["num_boost_round"],
+    )
+
+    calibrator = None
+    if args.calibration == "none":
+        probabilities = best_model.predict(xgb.DMatrix(X_test))
+    else:
+        calibrator = CalibratedClassifierCV(
+            BoosterWrapper(best_model, NUM_CLASSES),
+            method=args.calibration,
+            cv="prefit",
+        )
+        calibrator.fit(X_calib, y_calib)
+        probabilities = calibrator.predict_proba(X_test)
+
+    y_pred = np.argmax(probabilities, axis=1)
+    accuracy = accuracy_score(y_test, y_pred)
+    test_loss = log_loss(y_test, probabilities, labels=list(range(NUM_CLASSES)))
+
+    print(f"Best val log loss: {best['val_loss']:.4f}")
+    print(f"Test accuracy: {accuracy:.4f}")
+    print(f"Test log loss: {test_loss:.4f}")
+
+    params = best["params"]
+    model_name = (
+        f"XGBoost_{accuracy * 100:.1f}%_ML"
+        f"_md{params['max_depth']}"
+        f"_eta{format_param(params['eta'])}"
+        f"_sub{format_param(params['subsample'])}"
+        f"_col{format_param(params['colsample_bytree'])}"
+        f"_cbl{format_param(params['colsample_bylevel'])}"
+        f"_cbn{format_param(params['colsample_bynode'])}"
+        f"_mcw{params['min_child_weight']}"
+        f"_g{format_param(params['gamma'])}"
+        f"_mds{params['max_delta_step']}"
+        f"_mb{params['max_bin']}"
+        f"_l{format_param(params['lambda'])}"
+        f"_a{format_param(params['alpha'])}"
+        f"_nb{best['num_boost_round']}.json"
+    )
+    model_path = MODEL_DIR / model_name
+    best_model.save_model(str(model_path))
+    print(f"Saved model: {model_path}")
+
+    if calibrator is not None:
+        calibration_path = MODEL_DIR / f"{model_path.stem}_calibration.pkl"
+        joblib.dump(calibrator, calibration_path)
+        print(f"Saved calibration: {calibration_path}")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Train-Models/XGBoost_Model_UO.py
+================================================
+import argparse
+import sqlite3
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import xgboost as xgb
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.metrics import accuracy_score, log_loss
+from sklearn.model_selection import TimeSeriesSplit
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATASET_DB = BASE_DIR / "Data" / "dataset.sqlite"
+MODEL_DIR = BASE_DIR / "Models" / "XGBoost_Models"
+
+DEFAULT_DATASET = "dataset_2012-26"
+TARGET_COLUMN = "OU-Cover"
+DATE_COLUMN = "Date"
+DROP_COLUMNS = [
+    "index",
+    "Score",
+    "Home-Team-Win",
+    "TEAM_NAME",
+    "Date",
+    "index.1",
+    "TEAM_NAME.1",
+    "Date.1",
+    "OU-Cover",
+]
+NUM_CLASSES = 3
+
+
+def load_dataset(dataset_name):
+    with sqlite3.connect(DATASET_DB) as con:
+        return pd.read_sql_query(f'SELECT * FROM "{dataset_name}"', con)
+
+
+def prepare_data(df):
+    data = df.copy()
+    if DATE_COLUMN in data.columns:
+        data[DATE_COLUMN] = pd.to_datetime(data[DATE_COLUMN], errors="coerce")
+        data = data.sort_values(DATE_COLUMN)
+    y = data[TARGET_COLUMN].astype(int).to_numpy()
+    X = data.drop(columns=DROP_COLUMNS, errors="ignore").astype(float).to_numpy()
+    return X, y
+
+
+def split_train_test(X, y, test_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    test_start = int(n * (1 - test_size))
+    return X[:test_start], y[:test_start], X[test_start:], y[test_start:]
+
+
+def split_train_calib(X, y, calib_size=0.1):
+    n = len(X)
+    if n == 0:
+        raise ValueError("Empty dataset.")
+    calib_start = int(n * (1 - calib_size))
+    return X[:calib_start], y[:calib_start], X[calib_start:], y[calib_start:]
+
+
+
+def compute_sample_weights(y, num_classes):
+    counts = np.bincount(y, minlength=num_classes)
+    total = len(y)
+    class_weights = {
+        cls: (total / (num_classes * count)) if count else 1.0
+        for cls, count in enumerate(counts)
+    }
+    return np.array([class_weights[label] for label in y])
+
+
+def sample_params(rng, seed):
+    eta = 10 ** rng.uniform(np.log10(0.003), np.log10(0.3))
+    params = {
+        "max_depth": int(rng.integers(2, 13)),
+        "eta": float(eta),
+        "subsample": float(rng.uniform(0.5, 1.0)),
+        "colsample_bytree": float(rng.uniform(0.5, 1.0)),
+        "colsample_bylevel": float(rng.uniform(0.5, 1.0)),
+        "colsample_bynode": float(rng.uniform(0.5, 1.0)),
+        "min_child_weight": int(rng.integers(1, 21)),
+        "gamma": float(rng.uniform(0.0, 10.0)),
+        "max_delta_step": int(rng.integers(0, 11)),
+        "max_bin": int(rng.integers(128, 1025)),
+        "lambda": float(10 ** rng.uniform(np.log10(0.1), np.log10(10.0))),
+        "alpha": float(10 ** rng.uniform(np.log10(0.01), np.log10(5.0))),
+        "objective": "multi:softprob",
+        "num_class": NUM_CLASSES,
+        "eval_metric": ["mlogloss", "merror"],
+        "seed": seed,
+        "tree_method": "hist",
+    }
+    num_boost_round = int(rng.integers(300, 2501))
+    return params, num_boost_round
+
+
+def train_model(X_train, y_train, X_val, y_val, params, num_boost_round):
+    dtrain = xgb.DMatrix(X_train, label=y_train, weight=compute_sample_weights(y_train, num_classes=NUM_CLASSES))
+    dval = xgb.DMatrix(X_val, label=y_val)
+    model = xgb.train(
+        params,
+        dtrain,
+        num_boost_round=num_boost_round,
+        evals=[(dtrain, "train"), (dval, "val")],
+        early_stopping_rounds=60,
+        verbose_eval=False,
+    )
+    return model
+
+
+def format_param(value, precision=3):
+    formatted = f"{value:.{precision}f}" if isinstance(value, float) else str(value)
+    return formatted.replace(".", "p")
+
+
+class BoosterWrapper:
+    def __init__(self, booster, num_class):
+        self.booster = booster
+        self.classes_ = np.arange(num_class)
+
+    def fit(self, X, y):
+        return self
+
+    def predict_proba(self, X):
+        return self.booster.predict(xgb.DMatrix(X))
+
+
+def walk_forward_cv_loss(X, y, params, num_boost_round, n_splits):
+    tscv = TimeSeriesSplit(n_splits=n_splits)
+    losses = []
+    for train_idx, val_idx in tscv.split(X):
+        model = train_model(X[train_idx], y[train_idx], X[val_idx], y[val_idx], params, num_boost_round)
+        val_probs = model.predict(xgb.DMatrix(X[val_idx]))
+        loss = log_loss(y[val_idx], val_probs, labels=list(range(NUM_CLASSES)))
+        losses.append(loss)
+    return float(np.mean(losses)) if losses else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train XGBoost totals model with walk-forward CV.")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET, help="Dataset table name.")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed.")
+    parser.add_argument("--trials", type=int, default=100, help="Number of parameter trials.")
+    parser.add_argument("--splits", type=int, default=5, help="Walk-forward CV splits.")
+    parser.add_argument(
+        "--calibration",
+        default="sigmoid",
+        choices=["sigmoid", "isotonic", "none"],
+        help="Calibration method for probabilities.",
+    )
+    args = parser.parse_args()
+
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+    df = load_dataset(args.dataset)
+    if df.empty:
+        print(f"No rows found for dataset {args.dataset}.")
+        return
+
+    X, y = prepare_data(df)
+    X_train_val, y_train_val, X_test, y_test = split_train_test(X, y)
+
+    rng = np.random.default_rng(args.seed)
+    best = {
+        "val_loss": float("inf"),
+        "params": None,
+        "num_boost_round": None,
+    }
+
+    for trial in range(1, args.trials + 1):
+        params, num_boost_round = sample_params(rng, seed=args.seed + trial)
+        val_loss = walk_forward_cv_loss(X_train_val, y_train_val, params, num_boost_round, args.splits)
+        if val_loss is None:
+            continue
+
+        if val_loss < best["val_loss"]:
+            best["val_loss"] = val_loss
+            best["params"] = params
+            best["num_boost_round"] = num_boost_round
+
+        print(f"Trial {trial}/{args.trials}: val log loss {val_loss:.4f}")
+
+    if best["params"] is None:
+        print("No valid parameter set found.")
+        return
+
+    X_train, y_train, X_calib, y_calib = split_train_calib(X_train_val, y_train_val)
+    best_model = train_model(
+        X_train,
+        y_train,
+        X_calib,
+        y_calib,
+        best["params"],
+        best["num_boost_round"],
+    )
+
+    calibrator = None
+    if args.calibration == "none":
+        probabilities = best_model.predict(xgb.DMatrix(X_test))
+    else:
+        calibrator = CalibratedClassifierCV(
+            BoosterWrapper(best_model, NUM_CLASSES),
+            method=args.calibration,
+            cv="prefit",
+        )
+        calibrator.fit(X_calib, y_calib)
+        probabilities = calibrator.predict_proba(X_test)
+
+    y_pred = np.argmax(probabilities, axis=1)
+    accuracy = accuracy_score(y_test, y_pred)
+    test_loss = log_loss(y_test, probabilities, labels=list(range(NUM_CLASSES)))
+
+    print(f"Best val log loss: {best['val_loss']:.4f}")
+    print(f"Test accuracy: {accuracy:.4f}")
+    print(f"Test log loss: {test_loss:.4f}")
+
+    params = best["params"]
+    model_name = (
+        f"XGBoost_{accuracy * 100:.1f}%_UO"
+        f"_md{params['max_depth']}"
+        f"_eta{format_param(params['eta'])}"
+        f"_sub{format_param(params['subsample'])}"
+        f"_col{format_param(params['colsample_bytree'])}"
+        f"_cbl{format_param(params['colsample_bylevel'])}"
+        f"_cbn{format_param(params['colsample_bynode'])}"
+        f"_mcw{params['min_child_weight']}"
+        f"_g{format_param(params['gamma'])}"
+        f"_mds{params['max_delta_step']}"
+        f"_mb{params['max_bin']}"
+        f"_l{format_param(params['lambda'])}"
+        f"_a{format_param(params['alpha'])}"
+        f"_nb{best['num_boost_round']}.json"
+    )
+    model_path = MODEL_DIR / model_name
+    best_model.save_model(str(model_path))
+    print(f"Saved model: {model_path}")
+
+    if calibrator is not None:
+        calibration_path = MODEL_DIR / f"{model_path.stem}_calibration.pkl"
+        joblib.dump(calibrator, calibration_path)
+        print(f"Saved calibration: {calibration_path}")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: src/Utils/Dictionaries.py
+================================================
+team_codes = {
+    'Atlanta': 'Atlanta Hawks',
+    'NewJersey': 'New Jersey Nets',
+    'Boston': 'Boston Celtics',
+    'Brooklyn': 'Brooklyn Nets',
+    'Charlotte': 'Charlotte Bobcats',
+    'Chicago': 'Chicago Bulls',
+    'Cleveland': 'Cleveland Cavaliers',
+    'Dallas': 'Dallas Mavericks',
+    'Denver': 'Denver Nuggets',
+    'Detroit': 'Detroit Pistons',
+    'GoldenState': 'Golden State Warriors',
+    'Houston': 'Houston Rockets',
+    'Indiana': 'Indiana Pacers',
+    'LAClippers': 'Los Angeles Clippers',
+    'LALakers': 'Los Angeles Lakers',
+    'Memphis': 'Memphis Grizzlies',
+    'Miami': 'Miami Heat',
+    'Milwaukee': 'Milwaukee Bucks',
+    'Minnesota': 'Minnesota Timberwolves',
+    'NewOrleans': 'New Orleans Pelicans',
+    'NewYork': 'New York Knicks',
+    'OklahomaCity': 'Oklahoma City Thunder',
+    'Seattle': 'Seattle SuperSonics',
+    'Orlando': 'Orlando Magic',
+    'Philadelphia': 'Philadelphia 76ers',
+    'Phoenix': 'Phoenix Suns',
+    'Portland': 'Portland Trail Blazers',
+    'Sacramento': 'Sacramento Kings',
+    'SanAntonio': 'San Antonio Spurs',
+    'Toronto': 'Toronto Raptors',
+    'Utah': 'Utah Jazz',
+    'Washington': 'Washington Wizards',
+}
+
+team_index_07 = {
+    'Atlanta Hawks': 0,
+    'Boston Celtics': 1,
+    'Charlotte Bobcats': 2,
+    'Chicago Bulls': 3,
+    'Cleveland Cavaliers': 4,
+    'Dallas Mavericks': 5,
+    'Denver Nuggets': 6,
+    'Detroit Pistons': 7,
+    'Golden State Warriors': 8,
+    'Houston Rockets': 9,
+    'Indiana Pacers': 10,
+    'Los Angeles Clippers': 11,
+    'Los Angeles Lakers': 12,
+    'Memphis Grizzlies': 13,
+    'Miami Heat': 14,
+    'Milwaukee Bucks': 15,
+    'Minnesota Timberwolves': 16,
+    'New Jersey Nets': 17,
+    'New Orleans Pelicans': 18,
+    'New York Knicks': 19,
+    'Orlando Magic': 20,
+    'Philadelphia 76ers': 21,
+    'Phoenix Suns': 22,
+    'Portland Trail Blazers': 23,
+    'Sacramento Kings': 24,
+    'San Antonio Spurs': 25,
+    'Seattle SuperSonics': 26,
+    'Toronto Raptors': 27,
+    'Utah Jazz': 28,
+    'Washington Wizards': 29
+}
+
+team_index_08 = {
+    'Atlanta Hawks': 0,
+    'Boston Celtics': 1,
+    'Charlotte Bobcats': 2,
+    'Chicago Bulls': 3,
+    'Cleveland Cavaliers': 4,
+    'Dallas Mavericks': 5,
+    'Denver Nuggets': 6,
+    'Detroit Pistons': 7,
+    'Golden State Warriors': 8,
+    'Houston Rockets': 9,
+    'Indiana Pacers': 10,
+    'Los Angeles Clippers': 11,
+    'Los Angeles Lakers': 12,
+    'Memphis Grizzlies': 13,
+    'Miami Heat': 14,
+    'Milwaukee Bucks': 15,
+    'Minnesota Timberwolves': 16,
+    'New Jersey Nets': 17,
+    'New Orleans Pelicans': 18,
+    'New York Knicks': 19,
+    'Oklahoma City Thunder': 20,
+    'Orlando Magic': 21,
+    'Philadelphia 76ers': 22,
+    'Phoenix Suns': 23,
+    'Portland Trail Blazers': 24,
+    'Sacramento Kings': 25,
+    'San Antonio Spurs': 26,
+    'Toronto Raptors': 27,
+    'Utah Jazz': 28,
+    'Washington Wizards': 29
+}
+
+team_index_12 = {
+    'Atlanta Hawks': 0,
+    'Boston Celtics': 1,
+    'Brooklyn Nets': 2,
+    'Charlotte Bobcats': 3,
+    'Chicago Bulls': 4,
+    'Cleveland Cavaliers': 5,
+    'Dallas Mavericks': 6,
+    'Denver Nuggets': 7,
+    'Detroit Pistons': 8,
+    'Golden State Warriors': 9,
+    'Houston Rockets': 10,
+    'Indiana Pacers': 11,
+    'Los Angeles Clippers': 12,
+    'Los Angeles Lakers': 13,
+    'Memphis Grizzlies': 14,
+    'Miami Heat': 15,
+    'Milwaukee Bucks': 16,
+    'Minnesota Timberwolves': 17,
+    'New Orleans Pelicans': 18,
+    'New York Knicks': 19,
+    'Oklahoma City Thunder': 20,
+    'Orlando Magic': 21,
+    'Philadelphia 76ers': 22,
+    'Phoenix Suns': 23,
+    'Portland Trail Blazers': 24,
+    'Sacramento Kings': 25,
+    'San Antonio Spurs': 26,
+    'Toronto Raptors': 27,
+    'Utah Jazz': 28,
+    'Washington Wizards': 29
+}
+
+team_index_13 = {
+    'Atlanta Hawks': 0,
+    'Boston Celtics': 1,
+    'Brooklyn Nets': 2,
+    'Charlotte Bobcats': 3,
+    'Chicago Bulls': 4,
+    'Cleveland Cavaliers': 5,
+    'Dallas Mavericks': 6,
+    'Denver Nuggets': 7,
+    'Detroit Pistons': 8,
+    'Golden State Warriors': 9,
+    'Houston Rockets': 10,
+    'Indiana Pacers': 11,
+    'Los Angeles Clippers': 12,
+    'Los Angeles Lakers': 13,
+    'Memphis Grizzlies': 14,
+    'Miami Heat': 15,
+    'Milwaukee Bucks': 16,
+    'Minnesota Timberwolves': 17,
+    'New Orleans Pelicans': 18,
+    'New York Knicks': 19,
+    'Oklahoma City Thunder': 20,
+    'Orlando Magic': 21,
+    'Philadelphia 76ers': 22,
+    'Phoenix Suns': 23,
+    'Portland Trail Blazers': 24,
+    'Sacramento Kings': 25,
+    'San Antonio Spurs': 26,
+    'Toronto Raptors': 27,
+    'Utah Jazz': 28,
+    'Washington Wizards': 29
+}
+
+team_index_14 = {
+    'Atlanta Hawks': 0,
+    'Boston Celtics': 1,
+    'Brooklyn Nets': 2,
+    'Charlotte Bobcats': 3,
+    'Chicago Bulls': 4,
+    'Cleveland Cavaliers': 5,
+    'Dallas Mavericks': 6,
+    'Denver Nuggets': 7,
+    'Detroit Pistons': 8,
+    'Golden State Warriors': 9,
+    'Houston Rockets': 10,
+    'Indiana Pacers': 11,
+    'Los Angeles Clippers': 12,
+    'Los Angeles Lakers': 13,
+    'Memphis Grizzlies': 14,
+    'Miami Heat': 15,
+    'Milwaukee Bucks': 16,
+    'Minnesota Timberwolves': 17,
+    'New Orleans Pelicans': 18,
+    'New York Knicks': 19,
+    'Oklahoma City Thunder': 20,
+    'Orlando Magic': 21,
+    'Philadelphia 76ers': 22,
+    'Phoenix Suns': 23,
+    'Portland Trail Blazers': 24,
+    'Sacramento Kings': 25,
+    'San Antonio Spurs': 26,
+    'Toronto Raptors': 27,
+    'Utah Jazz': 28,
+    'Washington Wizards': 29
+}
+
+team_index_current = {
+    'Atlanta Hawks': 0,
+    'Boston Celtics': 1,
+    'Brooklyn Nets': 2,
+    'Charlotte Hornets': 3,
+    'Chicago Bulls': 4,
+    'Cleveland Cavaliers': 5,
+    'Dallas Mavericks': 6,
+    'Denver Nuggets': 7,
+    'Detroit Pistons': 8,
+    'Golden State Warriors': 9,
+    'Houston Rockets': 10,
+    'Indiana Pacers': 11,
+    'Los Angeles Clippers': 12,
+    'LA Clippers': 12,
+    'Los Angeles Lakers': 13,
+    'Memphis Grizzlies': 14,
+    'Miami Heat': 15,
+    'Milwaukee Bucks': 16,
+    'Minnesota Timberwolves': 17,
+    'New Orleans Pelicans': 18,
+    'New York Knicks': 19,
+    'Oklahoma City Thunder': 20,
+    'Orlando Magic': 21,
+    'Philadelphia 76ers': 22,
+    'Phoenix Suns': 23,
+    'Portland Trail Blazers': 24,
+    'Sacramento Kings': 25,
+    'San Antonio Spurs': 26,
+    'Toronto Raptors': 27,
+    'Utah Jazz': 28,
+    'Washington Wizards': 29
+}
+
+
+
+================================================
+FILE: src/Utils/Expected_Value.py
+================================================
+def expected_value(Pwin, odds):
+    Ploss = 1 - Pwin
+    Mwin = payout(odds)
+    return round((Pwin * Mwin) - (Ploss * 100), 2)
+
+
+def payout(odds):
+    if odds > 0:
+        return odds
+    else:
+        return (100 / (-1 * odds)) * 100
+
+
+
+================================================
+FILE: src/Utils/Kelly_Criterion.py
+================================================
+def american_to_decimal(american_odds):
+    """
+    Converts American odds to decimal odds (European odds).
+    """
+    if american_odds >= 100:
+        decimal_odds = (american_odds / 100)
+    else:
+        decimal_odds = (100 / abs(american_odds))
+    return round(decimal_odds, 2)
+
+def calculate_kelly_criterion(american_odds, model_prob):
+    """
+    Calculates the fraction of the bankroll to be wagered on each bet
+    """
+    decimal_odds = american_to_decimal(american_odds)
+    bankroll_fraction = round((100 * (decimal_odds * model_prob - (1 - model_prob))) / decimal_odds, 2)
+    return bankroll_fraction if bankroll_fraction > 0 else 0
+
+
+================================================
+FILE: src/Utils/tools.py
+================================================
+import re
+from datetime import datetime
+
+import pandas as pd
+import requests
+
+from .Dictionaries import team_index_current
+
+games_header = {
+    'user-agent': 'Mozilla/5.0 (Windows NT 6.2; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) '
+                  'Chrome/57.0.2987.133 Safari/537.36',
+    'Dnt': '1',
+    'Accept-Encoding': 'gzip, deflate, sdch',
+    'Accept-Language': 'en',
+    'origin': 'http://stats.nba.com',
+    'Referer': 'https://github.com'
+}
+
+data_headers = {
+    "Accept": "*/*",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Connection": "keep-alive",
+    "Origin": "https://www.nba.com",
+    "Priority": "u=3, i",
+    "Referer": "https://www.nba.com/",
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-site",
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0.1 Safari/605.1.15"
+}
+
+
+def get_json_data(url):
+    raw_data = requests.get(url, headers=data_headers)
+    try:
+        json = raw_data.json()
+    except Exception as e:
+        print(e)
+        return {}
+    return json.get('resultSets')
+
+
+def get_todays_games_json(url):
+    raw_data = requests.get(url, headers=games_header)
+    json = raw_data.json()
+    return json.get('gs').get('g')
+
+
+def to_data_frame(data):
+    try:
+        data_list = data[0]
+    except Exception as e:
+        print(e)
+        return pd.DataFrame(data={})
+    return pd.DataFrame(data=data_list.get('rowSet'), columns=data_list.get('headers'))
+
+
+def create_todays_games(input_list):
+    games = []
+    for game in input_list:
+        home = game.get('h')
+        away = game.get('v')
+        home_team = home.get('tc') + ' ' + home.get('tn')
+        away_team = away.get('tc') + ' ' + away.get('tn')
+        games.append([home_team, away_team])
+    return games
+
+
+def create_todays_games_from_odds(input_dict):
+    games = []
+    for game in input_dict.keys():
+        home_team, away_team = game.split(":")
+        if home_team not in team_index_current or away_team not in team_index_current:
+            continue
+        games.append([home_team, away_team])
+    return games
+
+
+def get_date(date_string):
+    year1, month, day = re.search(r'(\d+)-\d+-(\d\d)(\d\d)', date_string).groups()
+    year = year1 if int(month) > 8 else int(year1) + 1
+    return datetime.strptime(f"{year}-{month}-{day}", '%Y-%m-%d')
+
+
+
+================================================
+FILE: Tests/test_create_games.py
+================================================
+import importlib.util
+import sqlite3
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+CREATE_GAMES_PATH = Path(__file__).resolve().parents[1] / "src" / "Process-Data" / "Create_Games.py"
+SPEC = importlib.util.spec_from_file_location("create_games", CREATE_GAMES_PATH)
+create_games = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(create_games)
+
+
+class TestCreateGames(unittest.TestCase):
+
+    def test_normalize_date(self):
+        self.assertEqual(create_games.normalize_date("2025-01-02"), "2025-01-02")
+        self.assertEqual(create_games.normalize_date(datetime(2025, 1, 2, 12, 0, 0)), "2025-01-02")
+
+    def test_get_team_index_map(self):
+        self.assertIs(create_games.get_team_index_map("2023-24"), create_games.team_index_current)
+        self.assertIs(create_games.get_team_index_map("2015-16"), create_games.team_index_14)
+        self.assertIs(create_games.get_team_index_map("bad-key"), create_games.team_index_current)
+
+    def test_select_odds_table(self):
+        with sqlite3.connect(":memory:") as con:
+            con.execute('CREATE TABLE "odds_2024-25_new" (Date TEXT)')
+            con.execute('CREATE TABLE "2023-24" (Date TEXT)')
+            self.assertEqual(create_games.select_odds_table(con, "2024-25"), "odds_2024-25_new")
+            self.assertEqual(create_games.select_odds_table(con, "2023-24"), "2023-24")
+            self.assertIsNone(create_games.select_odds_table(con, "2022-23"))
+
+    def test_build_game_features(self):
+        team_df = pd.DataFrame(
+            {
+                "TEAM_ID": list(range(30)),
+                "TEAM_NAME": [f"Team {i}" for i in range(30)],
+                "STAT_A": list(range(30)),
+            }
+        )
+        index_map = {"Team A": 0, "Team B": 1}
+        features = create_games.build_game_features(team_df, "Team A", "Team B", index_map)
+        self.assertIsNotNone(features)
+        self.assertIn("TEAM_NAME", features.index)
+        self.assertIn("TEAM_NAME.1", features.index)
+
+    def test_fetch_team_table_missing(self):
+        with sqlite3.connect(":memory:") as con:
+            result = create_games.fetch_team_table(con, "2025-01-02")
+        self.assertIsNone(result)
+
+    def test_main_writes_dataset(self):
+        config = {
+            "create-games": {
+                "2023-24": {
+                    "start_date": "2023-10-23",
+                    "end_date": "2024-04-28",
+                }
+            }
+        }
+        odds_rows = [
+            {
+                "Date": "2025-01-02",
+                "Home": "Team A",
+                "Away": "Team B",
+                "OU": 210.5,
+                "Points": 205.0,
+                "Win_Margin": 5,
+                "Days_Rest_Home": 2,
+                "Days_Rest_Away": 4,
+            }
+        ]
+        team_df = pd.DataFrame(
+            {
+                "TEAM_ID": list(range(30)),
+                "TEAM_NAME": [f"Team {i}" for i in range(30)],
+                "STAT_A": list(range(30)),
+            }
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            odds_path = Path(tmpdir) / "odds.sqlite"
+            teams_path = Path(tmpdir) / "teams.sqlite"
+            out_path = Path(tmpdir) / "out.sqlite"
+
+            with sqlite3.connect(odds_path) as con:
+                pd.DataFrame(odds_rows).to_sql("2023-24", con, if_exists="replace", index=False)
+            with sqlite3.connect(teams_path) as con:
+                team_df.to_sql("2025-01-02", con, if_exists="replace", index=False)
+
+            original_config_path = create_games.CONFIG_PATH
+            original_odds_path = create_games.ODDS_DB_PATH
+            original_teams_path = create_games.TEAMS_DB_PATH
+            original_output_path = create_games.OUTPUT_DB_PATH
+            original_output_table = create_games.OUTPUT_TABLE
+            original_team_map = create_games.TEAM_INDEX_BY_SEASON
+
+            try:
+                create_games.CONFIG_PATH = Path(tmpdir) / "config.toml"
+                create_games.ODDS_DB_PATH = odds_path
+                create_games.TEAMS_DB_PATH = teams_path
+                create_games.OUTPUT_DB_PATH = out_path
+                create_games.OUTPUT_TABLE = "dataset_test"
+                create_games.TEAM_INDEX_BY_SEASON = {"2023-24": {"Team A": 0, "Team B": 1}}
+
+                create_games.toml.dump(config, create_games.CONFIG_PATH.open("w"))
+                create_games.main()
+
+                with sqlite3.connect(out_path) as con:
+                    df = pd.read_sql_query('SELECT * FROM "dataset_test"', con)
+            finally:
+                create_games.CONFIG_PATH = original_config_path
+                create_games.ODDS_DB_PATH = original_odds_path
+                create_games.TEAMS_DB_PATH = original_teams_path
+                create_games.OUTPUT_DB_PATH = original_output_path
+                create_games.OUTPUT_TABLE = original_output_table
+                create_games.TEAM_INDEX_BY_SEASON = original_team_map
+
+        self.assertEqual(len(df.index), 1)
+        self.assertIn("Score", df.columns)
+        self.assertIn("OU-Cover", df.columns)
+
+
+
+================================================
+FILE: Tests/test_expected_value.py
+================================================
+import unittest
+from src.Utils import Expected_Value
+
+
+class TestExpectedValue(unittest.TestCase):
+
+    def test_expected_value_1(self):
+        result = Expected_Value.expected_value(.76, -200)
+        self.assertEqual(result, 14)
+
+    def test_expected_value_2(self):
+        result = Expected_Value.expected_value(.3, -500)
+        self.assertEqual(result, -64)
+
+    def test_expected_value_3(self):
+        result = Expected_Value.expected_value(.6, 250)
+        self.assertEqual(result, 110)
+
+    def test_expected_value_4(self):
+        result = Expected_Value.expected_value(.2, -200)
+        self.assertEqual(result, -70)
+
+    def test_expected_value_5(self):
+        result = Expected_Value.expected_value(.8137, -200)
+        self.assertEqual(result, 22.05)
+
+    def test_expected_value_6(self):
+        result = Expected_Value.expected_value(.2175, -550)
+        self.assertEqual(result, -74.30)
+
+    def test_expected_value_7(self):
+        result = Expected_Value.expected_value(.5298, 1000)
+        self.assertEqual(result, 482.78)
+
+    def test_expected_value_8(self):
+        result = Expected_Value.expected_value(.638, 275)
+        self.assertEqual(result, 139.25)
+
+
+
+================================================
+FILE: Tests/test_get_data.py
+================================================
+import importlib.util
+import sqlite3
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+import pandas as pd
+
+GET_DATA_PATH = Path(__file__).resolve().parents[1] / "src" / "Process-Data" / "Get_Data.py"
+SPEC = importlib.util.spec_from_file_location("get_data", GET_DATA_PATH)
+get_data = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(get_data)
+
+
+class TestGetData(unittest.TestCase):
+
+    def test_iter_dates_inclusive(self):
+        dates = list(get_data.iter_dates(date(2025, 1, 1), date(2025, 1, 3)))
+        self.assertEqual(dates, [date(2025, 1, 1), date(2025, 1, 2), date(2025, 1, 3)])
+
+    def test_select_current_season(self):
+        config = {
+            "get-data": {
+                "2025-26": {
+                    "start_date": "2025-10-01",
+                    "end_date": "2026-06-01",
+                    "start_year": "2025",
+                    "end_year": "2026"
+                }
+            }
+        }
+        season_key, value, start_date, end_date = get_data.select_current_season(
+            config, date(2025, 12, 1)
+        )
+        self.assertEqual(season_key, "2025-26")
+        self.assertEqual(value["start_year"], "2025")
+        self.assertEqual(start_date, date(2025, 10, 1))
+        self.assertEqual(end_date, date(2026, 6, 1))
+
+    def test_get_table_dates_ignores_non_dates(self):
+        with sqlite3.connect(":memory:") as con:
+            con.execute('CREATE TABLE "2025-01-01" (id INTEGER)')
+            con.execute('CREATE TABLE "not_a_date" (id INTEGER)')
+            table_dates = get_data.get_table_dates(con)
+        self.assertEqual(table_dates, [date(2025, 1, 1)])
+
+    def test_fetch_data_retries_until_non_empty(self):
+        df_empty = pd.DataFrame(data={})
+        df_ok = pd.DataFrame({"A": [1]})
+        with mock.patch.object(get_data, "get_json_data", return_value={"resultSets": []}) as mock_json, \
+             mock.patch.object(get_data, "to_data_frame", side_effect=[df_empty, df_ok]), \
+             mock.patch.object(get_data.time, "sleep"):
+            result = get_data.fetch_data("http://example.com", date(2025, 1, 1), "2025", "2025-26")
+        self.assertFalse(result.empty)
+        self.assertEqual(mock_json.call_count, 2)
+
+    def test_main_fetches_only_new_dates(self):
+        config = {
+            "data_url": "http://example.com",
+            "get-data": {
+                "2025-26": {
+                    "start_date": "2025-10-01",
+                    "end_date": "2025-10-03",
+                    "start_year": "2025",
+                    "end_year": "2026"
+                }
+            }
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "test.sqlite"
+            with sqlite3.connect(db_path) as con:
+                con.execute('CREATE TABLE "2025-10-01" (id INTEGER)')
+
+            called_dates = []
+
+            def fake_fetch_data(url, date_pointer, start_year, season_key):
+                called_dates.append(date_pointer)
+                return pd.DataFrame({"A": [1]})
+
+            with mock.patch.object(get_data, "fetch_data", side_effect=fake_fetch_data), \
+                 mock.patch.object(get_data.time, "sleep"):
+                get_data.main(config=config, db_path=db_path, today=date(2025, 10, 3))
+
+            self.assertEqual(called_dates, [date(2025, 10, 2), date(2025, 10, 3)])
+
+
+
+================================================
+FILE: Tests/test_get_odds_data.py
+================================================
+import importlib.util
+import sqlite3
+import tempfile
+import types
+import sys
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+from unittest import mock
+
+import pandas as pd
+
+try:
+    import sbrscrape  # noqa: F401
+except ImportError:
+    stub = types.ModuleType("sbrscrape")
+
+    class Scoreboard:
+        def __init__(self, *args, **kwargs):
+            self.games = []
+
+    stub.Scoreboard = Scoreboard
+    sys.modules["sbrscrape"] = stub
+
+GET_ODDS_PATH = Path(__file__).resolve().parents[1] / "src" / "Process-Data" / "Get_Odds_Data.py"
+SPEC = importlib.util.spec_from_file_location("get_odds_data", GET_ODDS_PATH)
+get_odds_data = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(get_odds_data)
+
+
+class DummyScoreboard:
+    def __init__(self, games):
+        self.games = games
+
+
+def build_game():
+    return {
+        "home_team": "Team A",
+        "away_team": "Team B",
+        "total": {"fanduel": 210.5},
+        "away_spread": {"fanduel": -3.5},
+        "home_ml": {"fanduel": -150},
+        "away_ml": {"fanduel": 130},
+        "away_score": 100,
+        "home_score": 110,
+    }
+
+
+def build_row(date_value):
+    return {
+        "Date": date_value,
+        "Home": "Team A",
+        "Away": "Team B",
+        "OU": 210.5,
+        "Spread": -3.5,
+        "ML_Home": -150,
+        "ML_Away": 130,
+        "Points": 210,
+        "Win_Margin": 10,
+        "Days_Rest_Home": 2,
+        "Days_Rest_Away": 7,
+    }
+
+
+class TestGetOddsData(unittest.TestCase):
+
+    def test_iter_dates_inclusive(self):
+        dates = list(get_odds_data.iter_dates(date(2025, 1, 1), date(2025, 1, 3)))
+        self.assertEqual(dates, [date(2025, 1, 1), date(2025, 1, 2), date(2025, 1, 3)])
+
+    def test_parse_date_value(self):
+        self.assertEqual(get_odds_data.parse_date_value("2025-01-02"), date(2025, 1, 2))
+        self.assertEqual(get_odds_data.parse_date_value("2025-01-03 00:00:00"), date(2025, 1, 3))
+        self.assertEqual(get_odds_data.parse_date_value(datetime(2025, 1, 4, 5, 6, 7)), date(2025, 1, 4))
+        self.assertIsNone(get_odds_data.parse_date_value("not-a-date"))
+
+    def test_select_current_season(self):
+        config = {
+            "get-odds-data": {
+                "2025-26": {
+                    "start_date": "2025-10-01",
+                    "end_date": "2026-06-01",
+                    "start_year": "2025",
+                    "end_year": "2026",
+                }
+            }
+        }
+        season_key, value, start_date, end_date = get_odds_data.select_current_season(
+            config, date(2025, 12, 1)
+        )
+        self.assertEqual(season_key, "2025-26")
+        self.assertEqual(value["start_year"], "2025")
+        self.assertEqual(start_date, date(2025, 10, 1))
+        self.assertEqual(end_date, date(2026, 6, 1))
+
+    def test_get_existing_dates(self):
+        with sqlite3.connect(":memory:") as con:
+            con.execute('CREATE TABLE "2025-26" (Date TEXT)')
+            con.execute('INSERT INTO "2025-26" (Date) VALUES (?)', ("2025-10-01",))
+            con.execute('INSERT INTO "2025-26" (Date) VALUES (?)', ("2025-10-02 00:00:00",))
+            dates = get_odds_data.get_existing_dates(con, "2025-26")
+        self.assertEqual(dates, {date(2025, 10, 1), date(2025, 10, 2)})
+
+    def test_get_teams_last_played(self):
+        with sqlite3.connect(":memory:") as con:
+            con.execute('CREATE TABLE "2025-26" (Date TEXT, Home TEXT, Away TEXT)')
+            con.execute(
+                'INSERT INTO "2025-26" (Date, Home, Away) VALUES (?, ?, ?)',
+                ("2025-10-01", "Team A", "Team B"),
+            )
+            con.execute(
+                'INSERT INTO "2025-26" (Date, Home, Away) VALUES (?, ?, ?)',
+                ("2025-10-03", "Team A", "Team C"),
+            )
+            con.execute(
+                'INSERT INTO "2025-26" (Date, Home, Away) VALUES (?, ?, ?)',
+                ("2025-10-02", "Team B", "Team C"),
+            )
+            teams_last_played = get_odds_data.get_teams_last_played(con, "2025-26", date(2025, 10, 4))
+        self.assertEqual(teams_last_played["Team A"], date(2025, 10, 3))
+        self.assertEqual(teams_last_played["Team B"], date(2025, 10, 2))
+        self.assertEqual(teams_last_played["Team C"], date(2025, 10, 3))
+
+    def test_append_game_rows_updates_days_rest(self):
+        game_rows = []
+        teams_last_played = {"Team A": date(2025, 1, 1)}
+        get_odds_data.append_game_rows(
+            game_rows,
+            date(2025, 1, 3),
+            build_game(),
+            "fanduel",
+            teams_last_played,
+        )
+        self.assertEqual(len(game_rows), 1)
+        self.assertEqual(game_rows[0]["Days_Rest_Home"], 2)
+        self.assertEqual(game_rows[0]["Days_Rest_Away"], 7)
+        self.assertEqual(teams_last_played["Team A"], date(2025, 1, 3))
+        self.assertEqual(teams_last_played["Team B"], date(2025, 1, 3))
+
+    def test_collect_odds_for_dates(self):
+        with mock.patch.object(get_odds_data, "fetch_scoreboard", return_value=DummyScoreboard([build_game()])), \
+             mock.patch.object(get_odds_data.time, "sleep"):
+            rows = get_odds_data.collect_odds_for_dates(
+                [date(2025, 1, 1)],
+                "fanduel",
+                {},
+            )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["Home"], "Team A")
+
+    def test_backfill_season_appends_missing_dates(self):
+        config_value = {
+            "start_date": "2025-10-01",
+            "end_date": "2025-10-02",
+            "start_year": "2025",
+            "end_year": "2026",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "odds.sqlite"
+            with sqlite3.connect(db_path) as con:
+                pd.DataFrame([build_row("2025-10-01")]).to_sql(
+                    "2025-26", con, if_exists="replace", index=False
+                )
+                with mock.patch.object(
+                    get_odds_data,
+                    "fetch_scoreboard",
+                    side_effect=lambda d: DummyScoreboard([build_game()]) if d == date(2025, 10, 2) else None,
+                ), mock.patch.object(get_odds_data.time, "sleep"):
+                    get_odds_data.backfill_season(
+                        con,
+                        "2025-26",
+                        config_value,
+                        "fanduel",
+                        date(2025, 10, 3),
+                    )
+                df = pd.read_sql_query('SELECT * FROM "2025-26"', con)
+        self.assertEqual(len(df.index), 2)
+
+
+
+================================================
+FILE: Tests/test_kelly_criterion.py
+================================================
+import unittest
+from src.Utils import Kelly_Criterion as kc
+
+
+class TestKellyCriterion(unittest.TestCase):
+
+    def test_calculate_kelly_criterion_1(self):
+        result = kc.calculate_kelly_criterion(-110, .6)
+        self.assertEqual(result, 16.04)
+
+    def test_calculate_kelly_criterion_2(self):
+        result = kc.calculate_kelly_criterion(-110, .4)
+        self.assertEqual(result, 0)
+
+    def test_calculate_kelly_criterion_3(self):
+        result = kc.calculate_kelly_criterion(400, .35)
+        self.assertEqual(result, 18.75)
+
+    def test_calculate_kelly_criterion_4(self):
+        result = kc.calculate_kelly_criterion(-500, .85)
+        self.assertEqual(result, 10)
+
+    def test_calculate_kelly_criterion_5(self):
+        result = kc.calculate_kelly_criterion(100, .99)
+        self.assertEqual(result, 98)
+
+
