@@ -218,6 +218,7 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
           modelProb: card.calibratedProbPct ?? card.rawProbPct,
           evPct: card.calibratedEvPct,
           marketType: card.market,
+          pushProb: card.pushProbPct != null ? card.pushProbPct / 100 : 0,
           provenanceTier: card.status === 'model_only' ? 'model_only' : undefined,
         });
         const flagged = consistency.flagged_for_review;

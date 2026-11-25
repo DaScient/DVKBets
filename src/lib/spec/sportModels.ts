@@ -1108,7 +1108,7 @@ export function tennisSetOutcome(input: {
   bestOf: 3 | 5;
   /** Per-set win probability for player A (derived from Elo/surface rating). */
   playerASetProb: number;
-  side: 'home' | 'away';
+  side: 'home' | 'away' | 'over' | 'under';
   marketType: 'moneyline' | 'spread' | 'total';
   /** Set handicap (e.g. -1.5 sets for player A) or total sets line (e.g. 2.5). */
   line?: number | null;
@@ -1147,8 +1147,13 @@ export function tennisSetOutcome(input: {
       const line = input.line ?? (input.bestOf === 3 ? 2.5 : 3.5);
       const tot = o.setsA + o.setsB;
       if (Math.abs(tot - line) < 1e-9) push += o.prob;
-      else if (tot > line) win += o.prob;
-      else loss += o.prob;
+      else if (tot > line) {
+        if (input.side === 'under') loss += o.prob;
+        else win += o.prob;
+      } else {
+        if (input.side === 'under') win += o.prob;
+        else loss += o.prob;
+      }
     } else {
       const line = input.line ?? -1.5;
       const diff = input.side === 'home' ? o.setsA - o.setsB + line : o.setsB - o.setsA + line;
@@ -1300,7 +1305,7 @@ export function evaluateSportMarketDistribution(input: {
     return tennisSetOutcome({
       bestOf: 3,
       playerASetProb: pSet,
-      side: input.side === 'away' ? 'away' : 'home',
+      side: input.side === 'draw' ? 'home' : input.side,
       marketType: m === 'total' ? 'total' : m === 'moneyline' ? 'moneyline' : 'spread',
       line: input.line,
     });

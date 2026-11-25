@@ -9,7 +9,7 @@ import type {
   RlSportKey,
   ScenarioRegime,
 } from '../../src/lib/rl/types.ts';
-import { multiplicativeDevig } from '../../src/lib/spec/devig.ts';
+import { devigAuto, multiplicativeDevig } from '../../src/lib/spec/devig.ts';
 import { americanToDecimal, clampDecimal } from '../../src/lib/spec/oddsMath.ts';
 import { evaluateSportMarketDistribution } from '../../src/lib/spec/sportModels.ts';
 import type { MarketType } from '../../src/types/prediction.ts';
@@ -200,7 +200,10 @@ export function buildClaimFromGradedScores(input: {
   }
 
   const devig = isThreeWay && drawDecimalOdds != null
-    ? multiplicativeDevig([backDecimalOdds, drawDecimalOdds, opposingDecimalOdds])
+    ? devigAuto([backDecimalOdds, drawDecimalOdds, opposingDecimalOdds], {
+        marketType: '1x2',
+        sport: 'soccer',
+      })
     : multiplicativeDevig([backDecimalOdds, opposingDecimalOdds]);
   const marketProb = devig ? devig.probs[0] : 1 / backDecimalOdds;
   const layDecimalOdds = isThreeWay
@@ -523,7 +526,10 @@ export function buildDeterministicSportClaims(
     const drawDecimalOdds = marketType === '1x2' ? Number((3.2 + u3 * 0.8).toFixed(3)) : null;
     let layDecimalOdds = opposingDecimalOdds;
     if (marketType === '1x2' && drawDecimalOdds != null) {
-      const devig3 = multiplicativeDevig([backDecimalOdds, drawDecimalOdds, opposingDecimalOdds]);
+      const devig3 = devigAuto([backDecimalOdds, drawDecimalOdds, opposingDecimalOdds], {
+        marketType: '1x2',
+        sport: 'soccer',
+      });
       const fairHome = devig3 ? devig3.probs[0] : baseMarketProb;
       layDecimalOdds = Number(computeFairLayHomeOdds(fairHome, 0.98).toFixed(3));
     }

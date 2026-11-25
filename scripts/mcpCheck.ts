@@ -77,6 +77,12 @@ async function main() {
 
     const devig = await call('dvk_devig', { prices: [1.91, 1.91] });
     check('de-vigs a pick-em to two halves', Math.abs((devig.json?.probs?.[0] ?? 0) - 0.5) < 1e-9, devig.text);
+    const arbDevig = await call('dvk_devig', { prices: [2.1, 2.1] });
+    check(
+      'dvk_devig preserves < 1.0 arb overround instead of clamping to 1 + vig',
+      (arbDevig.json?.overround ?? 99) < 1 && Math.abs((arbDevig.json?.overround ?? 0) - 2 / 2.1) < 1e-5,
+      arbDevig.text,
+    );
     check('warns that one price is not a market', (await call('dvk_devig', { prices: [1.91] })).json?.warning != null);
 
     const stake = await call('dvk_kelly', { prob: 0.55, price: 2.1, bankroll: 100_000 });
@@ -425,6 +431,179 @@ async function main() {
     const short = await callTool('dvk_prepare', { eventIds: ids, confirm_cost: 1 });
     check('a short confirmation still refuses', short.isError === true && safe(short.content[0].text)?.refusal === 'mismatch', short.content[0].text);
     clear();
+
+    // (a) Integer -3 push-adjusted validateOddsEvConsistency card rendering & DNB/asian_handicap canPush
+    const { validateOddsEvConsistency } = await import('../src/lib/marketIsolation');
+    const { auditPredictionItem } = await import('../server/dvkMath');
+    const intSpreadCard = {
+      price: '-110',
+      market: 'spread',
+      rawProbPct: 49.0,
+      calibratedProbPct: 49.0,
+      calibratedEvPct: 2.5,
+      pushProbPct: 9.5,
+    };
+    const intSpreadWithPush = validateOddsEvConsistency({
+      odds: intSpreadCard.price,
+      modelProb: intSpreadCard.calibratedProbPct ?? intSpreadCard.rawProbPct,
+      evPct: intSpreadCard.calibratedEvPct,
+      marketType: intSpreadCard.market,
+      pushProb: intSpreadCard.pushProbPct != null ? intSpreadCard.pushProbPct / 100 : 0,
+    });
+    const intSpreadWithoutPush = validateOddsEvConsistency({
+      odds: intSpreadCard.price,
+      modelProb: intSpreadCard.calibratedProbPct ?? intSpreadCard.rawProbPct,
+      evPct: intSpreadCard.calibratedEvPct,
+      marketType: intSpreadCard.market,
+      pushProb: 0,
+    });
+    check(
+      'integer -3 spread card passes validateOddsEvConsistency with pushProb=9.5% (and would flag without pushProb)',
+      intSpreadWithPush.passed && !intSpreadWithPush.flagged_for_review && !intSpreadWithoutPush.passed && intSpreadWithoutPush.flagged_for_review,
+      JSON.stringify({ intSpreadWithPush, intSpreadWithoutPush }),
+    );
+
+    const dnbAudit = auditPredictionItem({
+      ...baseItem,
+      domain: 'soccer',
+      league: 'EPL',
+      leagueName: 'EPL',
+      odds: { provider: 'FanDuel', homeMl: -150, awayMl: 130 },
+      prediction: { ...baseItem.prediction, market: 'draw_no_bet', pick: 'home', line: null, prob: 0.56, price: 1.67, american: '-150' },
+      markets: {
+        draw_no_bet: {
+          market_type: 'draw_no_bet',
+          sport_key: 'soccer',
+          period: 'full_game',
+          selection: 'New York Knicks DNB',
+          selection_side: 'home',
+          scoring_unit: 'goals',
+          pick: 'home',
+          odds: -150,
+          american: '-150',
+          model_prob: 0.56,
+          market_devigged_prob: 0.54,
+          push_prob: 0.22,
+          edge_pct: 2.0,
+          ev_pct: 12.0,
+          stake_units: 1.0,
+          confidence: 70,
+          band: 'strong',
+          band_note: 'DNB',
+          verdict: 'bet',
+          conflicts: 0,
+          data_quality: 0.9,
+          signals: [],
+          rationale: [],
+        },
+      },
+    });
+    const ahIntAudit = auditPredictionItem({
+      ...baseItem,
+      domain: 'soccer',
+      prediction: { ...baseItem.prediction, market: 'asian_handicap', pick: 'home', line: -1, prob: 0.52, price: 1.91, american: '-110' },
+      markets: {
+        asian_handicap: {
+          market_type: 'asian_handicap',
+          sport_key: 'soccer',
+          period: 'full_game',
+          selection: 'Home -1',
+          selection_side: 'home',
+          scoring_unit: 'goals',
+          pick: 'home',
+          posted_line: -1,
+          odds: -110,
+          american: '-110',
+          model_prob: 0.52,
+          market_devigged_prob: 0.5,
+          push_prob: 0.19,
+          edge_pct: 2.0,
+          ev_pct: 10.0,
+          stake_units: 1.0,
+          confidence: 70,
+          band: 'strong',
+          band_note: 'AH -1',
+          verdict: 'bet',
+          conflicts: 0,
+          data_quality: 0.9,
+          signals: [],
+          rationale: [],
+        },
+      },
+    });
+    const ahHalfAudit = auditPredictionItem({
+      ...baseItem,
+      domain: 'soccer',
+      prediction: { ...baseItem.prediction, market: 'asian_handicap', pick: 'home', line: -1.5, prob: 0.52, price: 1.91, american: '-110' },
+      markets: {
+        asian_handicap: {
+          market_type: 'asian_handicap',
+          sport_key: 'soccer',
+          period: 'full_game',
+          selection: 'Home -1.5',
+          selection_side: 'home',
+          scoring_unit: 'goals',
+          pick: 'home',
+          posted_line: -1.5,
+          odds: -110,
+          american: '-110',
+          model_prob: 0.52,
+          market_devigged_prob: 0.5,
+          push_prob: 0.19,
+          edge_pct: 2.0,
+          ev_pct: 10.0,
+          stake_units: 1.0,
+          confidence: 70,
+          band: 'strong',
+          band_note: 'AH -1.5',
+          verdict: 'bet',
+          conflicts: 0,
+          data_quality: 0.9,
+          signals: [],
+          rationale: [],
+        },
+      },
+    });
+    check(
+      'draw_no_bet and integer asian_handicap preserve canPush=true & pushProb>0 while .5 asian_handicap forces canPush=false & pushProb=0',
+      dnbAudit.canPush === true &&
+        (dnbAudit.pushProb ?? 0) > 0.2 &&
+        ahIntAudit.canPush === true &&
+        (ahIntAudit.pushProb ?? 0) > 0.15 &&
+        ahHalfAudit.canPush === false &&
+        ahHalfAudit.pushProb === 0,
+      JSON.stringify({ dnb: [dnbAudit.canPush, dnbAudit.pushProb], ahInt: [ahIntAudit.canPush, ahIntAudit.pushProb], ahHalf: [ahHalfAudit.canPush, ahHalfAudit.pushProb] }),
+    );
+
+    // (b) Tennis Under 2.5 + Over 2.5 sets sum to 1.0
+    const { evaluateSportMarketDistribution, tennisSetOutcome } = await import('../src/lib/spec/sportModels');
+    const tennisOverDirect = tennisSetOutcome({ bestOf: 3, playerASetProb: 0.65, side: 'over', marketType: 'total', line: 2.5 });
+    const tennisUnderDirect = tennisSetOutcome({ bestOf: 3, playerASetProb: 0.65, side: 'under', marketType: 'total', line: 2.5 });
+    const tennisOverEval = evaluateSportMarketDistribution({
+      sportKey: 'tennis',
+      marketType: 'total',
+      side: 'over',
+      line: 2.5,
+      projectedHomeMargin: 1.5,
+      projectedTotal: 2.5,
+    });
+    const tennisUnderEval = evaluateSportMarketDistribution({
+      sportKey: 'tennis',
+      marketType: 'total',
+      side: 'under',
+      line: 2.5,
+      projectedHomeMargin: 1.5,
+      projectedTotal: 2.5,
+    });
+    check(
+      'Tennis Under 2.5 + Over 2.5 sets sum cleanly to 1.0 via both tennisSetOutcome and evaluateSportMarketDistribution',
+      Math.abs(tennisOverDirect.winProb + tennisUnderDirect.winProb - 1.0) < 1e-6 &&
+        Math.abs(tennisOverDirect.winProb - tennisUnderDirect.lossProb) < 1e-6 &&
+        Math.abs(tennisOverEval.winProb + tennisUnderEval.winProb - 1.0) < 1e-6 &&
+        Math.abs(tennisOverEval.winProb - tennisUnderEval.lossProb) < 1e-6 &&
+        tennisUnderEval.winProb > 0.5,
+      JSON.stringify({ tennisOverDirect, tennisUnderDirect, tennisOverEval, tennisUnderEval }),
+    );
 
     await client.close();
   } finally {

@@ -152,11 +152,12 @@ export function buildLiveClaimFromAuditedRow(
 ): ClaimRecord {
   const rawMarket = row.audit.market || row.item.selected_pick?.market_type || 'moneyline';
   const mkt = normalizeIngestedMarketType(rawMarket, { domain: sport.toLowerCase() });
-  const isolationKey = `${sport}::${mkt}`;
   const isThreeWay =
     mkt === '1x2' ||
     row.audit.modelOutputSpace === '3way_1x2' ||
     (row.item.odds?.drawMl != null && Number.isFinite(row.item.odds.drawMl));
+  const resolvedMarketType = isThreeWay && mkt === 'moneyline' ? '1x2' : mkt;
+  const isolationKey = `${sport}::${resolvedMarketType}`;
 
   const pickIsAway = isPickAwaySide(row);
   const backDec = clampDecimal(row.audit.decimalOdds ?? 1.91);
@@ -240,9 +241,9 @@ export function buildLiveClaimFromAuditedRow(
   const momentumVelocity = isLive && elapsedPct > 0 ? Number((rawScoreDiff / Math.max(0.25, elapsedPct * 10)).toFixed(4)) : 0;
 
   return {
-    claimId: `live_${row.audit.eventId}_${mkt}`,
+    claimId: `live_${row.audit.eventId}_${resolvedMarketType}`,
     sport,
-    marketType: isThreeWay && mkt === 'moneyline' ? '1x2' : mkt,
+    marketType: resolvedMarketType,
     isolationKey,
     eventId: row.audit.eventId,
     eventName: row.audit.eventName,

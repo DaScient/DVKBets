@@ -129,7 +129,7 @@ export const TOOLS: ToolDefinition[] = [
         method: result.method,
         probs: result.probs.map((prob) => Number(prob.toFixed(6))),
         vig: Number(result.vig.toFixed(6)),
-        overround: Number((1 + result.vig).toFixed(6)),
+        overround: Number(result.overround.toFixed(6)),
         fairPrices: result.probs.map((prob) => Number((1 / prob).toFixed(4))),
       };
       return ok(payload);

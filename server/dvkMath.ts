@@ -539,10 +539,18 @@ export function auditPredictionItem(
     activeMarketEntry?.posted_line ?? item.selected_pick?.line_value ?? p.line ?? null;
   const isHalfPointHook = activeLine != null && isHalfPointLine(activeLine);
   const isLineMarket =
-    normalizedMarket === 'spread' || normalizedMarket === 'total' || normalizedMarket === 'team_total';
-  const canPush = isHalfPointHook
-    ? false
-    : isLineMarket && activeLine != null && Math.abs(activeLine - Math.round(activeLine)) < 1e-6;
+    normalizedMarket === 'spread' ||
+    normalizedMarket === 'asian_handicap' ||
+    normalizedMarket === 'puck_line' ||
+    normalizedMarket === 'run_line' ||
+    normalizedMarket === 'total' ||
+    normalizedMarket === 'team_total';
+  const canPush =
+    normalizedMarket === 'draw_no_bet'
+      ? true
+      : isHalfPointHook
+        ? false
+        : isLineMarket && activeLine != null && Math.abs(activeLine - Math.round(activeLine)) < 1e-6;
   // Deterministic .5 hook invariant: half-point spreads & totals can NEVER push (pushProb = 0).
   const pushProb = isHalfPointHook
     ? 0

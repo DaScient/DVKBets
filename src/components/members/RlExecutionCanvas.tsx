@@ -6,6 +6,39 @@ interface RlExecutionCanvasProps {
   latestAudit: ClaimAuditRow | null;
 }
 
+function resolveCanvasActionProbs(latestAudit: ClaimAuditRow | null): {
+  pBack: number;
+  pLay: number;
+  pAbstain: number;
+} {
+  const action = latestAudit?.agentAction;
+  const activeSide = action?.side ?? 'ABSTAIN';
+  const rawBack = action && Number.isFinite(action.backProb) ? Math.max(0, action.backProb) : 0.5;
+  const hasLay = action?.layProb != null && Number.isFinite(action.layProb);
+  const hasAbstain = action?.abstainProb != null && Number.isFinite(action.abstainProb);
+
+  const rawAbstain = hasAbstain
+    ? Math.max(0, action!.abstainProb!)
+    : hasLay
+      ? Math.max(0, 1 - rawBack - Math.max(0, action!.layProb!))
+      : activeSide === 'ABSTAIN'
+        ? 0.65
+        : 0.15;
+  const rawLay = hasLay
+    ? Math.max(0, action!.layProb!)
+    : Math.max(0, (1 - rawBack) * (1 - Math.min(0.95, rawAbstain)));
+
+  const total = rawBack + rawLay + rawAbstain;
+  if (!Number.isFinite(total) || total <= 0) {
+    return { pBack: 1 / 3, pLay: 1 / 3, pAbstain: 1 / 3 };
+  }
+  return {
+    pBack: rawBack / total,
+    pLay: rawLay / total,
+    pAbstain: rawAbstain / total,
+  };
+}
+
 export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isGbdt = agent?.agentId === 'XGB-DISTILL';
@@ -74,11 +107,11 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
       ctx.fillStyle = '#9CA3AF';
       ctx.fillText('ENSEMBLE MARGIN & GATE', rightX, 20);
 
-      const pBack = latestAudit?.agentAction.backProb ?? 0.5;
-      const pLay = 1 - pBack;
+      const { pBack, pLay, pAbstain } = resolveCanvasActionProbs(latestAudit);
       const tiers: Array<{ label: string; value: number; color: string }> = [
         { label: 'CLASS-1 BACK', value: pBack, color: '#10B981' },
-        { label: 'CLASS-0 LAY/NO-BET', value: pLay, color: '#F59E0B' },
+        { label: 'CLASS-0 LAY', value: pLay, color: '#EF4444' },
+        { label: 'ABSTAIN / NO-BET', value: pAbstain, color: '#F59E0B' },
         {
           label: 'EARLY-STOP HORIZON',
           value: Math.min(1, (agent.earlyStoppedRound ?? 12) / 42),
@@ -87,7 +120,7 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
       ];
 
       tiers.forEach((t, idx) => {
-        const y = 46 + idx * 46;
+        const y = 40 + idx * 42;
         const bw = Math.max(80, width - rightX - 20);
         ctx.fillStyle = '#9CA3AF';
         ctx.fillText(`${t.label}: ${(t.value * 100).toFixed(1)}%`, rightX, y);
@@ -154,17 +187,12 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
       ctx.fillText(`${lbl} (${wVal.toFixed(1)})`, col1X + 12, y1 + 3);
     });
 
-    const pBack = latestAudit?.agentAction.backProb ?? 0.5;
+    const { pBack, pLay, pAbstain } = resolveCanvasActionProbs(latestAudit);
     const activeSide = latestAudit?.agentAction.side ?? 'ABSTAIN';
     const actionNodes = [
       { side: 'BACK', y: height * 0.28, prob: pBack, color: '#10B981' },
-      { side: 'LAY_FADE', y: height * 0.52, prob: 1 - pBack, color: '#EF4444' },
-      {
-        side: 'ABSTAIN',
-        y: height * 0.76,
-        prob: activeSide === 'ABSTAIN' ? 0.65 : 0.15,
-        color: '#F59E0B',
-      },
+      { side: 'LAY_FADE', y: height * 0.52, prob: pLay, color: '#EF4444' },
+      { side: 'ABSTAIN', y: height * 0.76, prob: pAbstain, color: '#F59E0B' },
     ];
 
     hiddenNodes.forEach((hn) => {
