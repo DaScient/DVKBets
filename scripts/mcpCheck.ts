@@ -251,6 +251,117 @@ async function main() {
       JSON.stringify(vetoSig),
     );
 
+    // Directional BACK-only pass gates (NEGATIVE_CALIBRATED_EV, BELOW_EDGE_THRESHOLD) must veto BACK
+    // while allowing valid LAY_FADE signals when zero hard safety gates are tripped.
+    const backBlockedByPassGates = evaluateAuditedRowWithRlPolicy(
+      {
+        ...vetoedRow,
+        item: {
+          ...baseItem,
+          odds: { provider: 'FanDuel', homeMl: -102, awayMl: -118 },
+          prediction: { ...baseItem.prediction, prob: 0.64, modelHomeProb: 0.64, impliedProb: 0.49, price: 1.98 },
+        },
+        audit: {
+          ...vetoedRow.audit,
+          eventId: 'nba_evt_back_pass_gate',
+          decimalOdds: 1.98,
+          rawProb: 0.64,
+          deviggedImpliedProb: 0.49,
+          calibratedProb: 0.64,
+          rawEdge: 0.15,
+          calibratedEdge: 0.15,
+          dataQuality: 0.94,
+          auditedStatus: 'pass' as const,
+          refusalGates: ['NEGATIVE_CALIBRATED_EV', 'BELOW_EDGE_THRESHOLD'],
+          refusalReasons: ['Directional BACK pass'],
+          isExpiredOrLive: false,
+        },
+      },
+      { bankroll: 10_000 },
+    );
+    check(
+      'directional BACK-only pass gates veto BACK to ABSTAIN / 0.00u / VETOED_BY_GUARDRAIL',
+      backBlockedByPassGates != null &&
+        backBlockedByPassGates.action === 'ABSTAIN' &&
+        backBlockedByPassGates.stakeFraction === 0 &&
+        backBlockedByPassGates.verdictStatus === 'VETOED_BY_GUARDRAIL' &&
+        backBlockedByPassGates.deskAgreement === 'GUARDRAIL_VETO',
+      JSON.stringify(backBlockedByPassGates),
+    );
+
+    const layFadeBaseRow = {
+      ...vetoedRow,
+      item: {
+        ...baseItem,
+        odds: { provider: 'FanDuel', homeMl: -120, awayMl: 112 },
+        prediction: { ...baseItem.prediction, prob: 0.34, modelHomeProb: 0.34, impliedProb: 0.545, price: 1.83 },
+      },
+      audit: {
+        ...vetoedRow.audit,
+        eventId: 'nba_evt_lay_fade_allowed',
+        decimalOdds: 1.83,
+        americanOdds: '-120',
+        rawProb: 0.34,
+        deviggedImpliedProb: 0.545,
+        calibratedProb: 0.34,
+        rawEdge: -0.205,
+        calibratedEdge: -0.205,
+        dataQuality: 0.94,
+        agreement: { aligned: 0, conflicts: 3, totalNonMarket: 3, netAgreementRatio: -0.9, demotedToLean: true, suppressed: false },
+        auditedStatus: 'pass' as const,
+        refusalGates: ['NEGATIVE_CALIBRATED_EV', 'BELOW_EDGE_THRESHOLD'] as Array<'NEGATIVE_CALIBRATED_EV' | 'BELOW_EDGE_THRESHOLD'>,
+        refusalReasons: ['Negative BACK EV'],
+        isExpiredOrLive: false,
+      },
+    };
+    const layFadeAllowedSig = evaluateAuditedRowWithRlPolicy(layFadeBaseRow, { bankroll: 10_000 });
+    check(
+      'directional BACK-only pass gates allow valid LAY_FADE (DIVERGE_LAY_FADE) when zero hard safety gates exist',
+      layFadeAllowedSig != null &&
+        layFadeAllowedSig.deploymentStatus === 'DEPLOYED' &&
+        layFadeAllowedSig.action === 'LAY_FADE' &&
+        layFadeAllowedSig.stakeFraction > 0 &&
+        layFadeAllowedSig.verdictStatus === 'ACTIVE_SIGNAL' &&
+        layFadeAllowedSig.deskAgreement === 'DIVERGE_LAY_FADE' &&
+        layFadeAllowedSig.guardrailVeto.length === 0,
+      JSON.stringify(layFadeAllowedSig),
+    );
+
+    const layFadeBlockedLive = evaluateAuditedRowWithRlPolicy(
+      {
+        ...layFadeBaseRow,
+        audit: {
+          ...layFadeBaseRow.audit,
+          refusalGates: ['LIVE_OR_EXPIRED'],
+          isExpiredOrLive: true,
+        },
+      },
+      { bankroll: 10_000 },
+    );
+    const layFadeBlockedQuality = evaluateAuditedRowWithRlPolicy(
+      {
+        ...layFadeBaseRow,
+        audit: {
+          ...layFadeBaseRow.audit,
+          refusalGates: ['LOW_DATA_QUALITY'],
+          isExpiredOrLive: false,
+        },
+      },
+      { bankroll: 10_000 },
+    );
+    check(
+      'hard safety gates LIVE_OR_EXPIRED and LOW_DATA_QUALITY block LAY_FADE as well as BACK',
+      layFadeBlockedLive != null &&
+        layFadeBlockedLive.action === 'ABSTAIN' &&
+        layFadeBlockedLive.stakeFraction === 0 &&
+        layFadeBlockedLive.verdictStatus === 'VETOED_BY_GUARDRAIL' &&
+        layFadeBlockedQuality != null &&
+        layFadeBlockedQuality.action === 'ABSTAIN' &&
+        layFadeBlockedQuality.stakeFraction === 0 &&
+        layFadeBlockedQuality.verdictStatus === 'VETOED_BY_GUARDRAIL',
+      JSON.stringify({ layFadeBlockedLive, layFadeBlockedQuality }),
+    );
+
     const nflUndeployedSig = evaluateAuditedRowWithRlPolicy({
       ...vetoedRow,
       audit: {

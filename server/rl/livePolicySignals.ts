@@ -1,4 +1,11 @@
-import { buildLiveClaimFromAuditedRow, mapDomainToRlSport } from '../../src/lib/rl/liveClaimAdapter.ts';
+import {
+  buildLiveClaimFromAuditedRow,
+  HARD_SAFETY_REFUSAL_GATES,
+  mapDomainToRlSport,
+  partitionRlRefusalGates,
+} from '../../src/lib/rl/liveClaimAdapter.ts';
+
+export { HARD_SAFETY_REFUSAL_GATES };
 import {
   createInitialAgentState,
   selectPolicyAction,
@@ -150,6 +157,7 @@ export function evaluateAuditedRowWithRlPolicy(
   row: AuditedEventRow,
   options: {
     bankroll?: number | null;
+    activeExposureFraction?: number;
     includeShadowWhenUndeployed?: boolean;
     nowMs?: number;
   } = {},
@@ -161,6 +169,7 @@ export function evaluateAuditedRowWithRlPolicy(
 
   const nowMs = options.nowMs ?? Date.now();
   const bankroll = options.bankroll && options.bankroll > 0 ? options.bankroll : DEFAULT_EVAL_BANKROLL;
+  const activeExposureFraction = Math.max(0, options.activeExposureFraction ?? 0);
   const includeShadow = Boolean(options.includeShadowWhenUndeployed);
 
   const deployed = rlArenaEngine.getDeployedPolicy(sport);
@@ -168,16 +177,11 @@ export function evaluateAuditedRowWithRlPolicy(
 
   const liveClaim = buildLiveClaimFromAuditedRow(row, sport, nowMs);
   const isolationKey = buildIsolationPartitionKey(sport, liveClaim.marketType);
-  const guardrailVeto = [
-    ...(row.audit.refusalGates || []),
-    ...(row.audit.isExpiredOrLive && !(row.audit.refusalGates || []).includes('LIVE_OR_EXPIRED')
-      ? ['LIVE_OR_EXPIRED']
-      : []),
-  ];
-  const isVetoed = guardrailVeto.length > 0;
 
   // Honest undeployed reporting when no policy is promoted and shadow mode is off
   if (!policy || deploymentStatus === 'UNDEPLOYED') {
+    const undeployedGateCheck = partitionRlRefusalGates(row.audit, null);
+    const isVetoed = undeployedGateCheck.hardSafetyGates.length > 0;
     const verdictStatus = isVetoed ? 'VETOED_BY_GUARDRAIL' : 'UNDEPLOYED';
     const deskAgreement: DeskAgreementStatus = isVetoed ? 'GUARDRAIL_VETO' : 'UNDEPLOYED';
     return {
@@ -210,21 +214,21 @@ export function evaluateAuditedRowWithRlPolicy(
       expectedEdge: null,
       deskAgreement,
       verdictStatus,
-      guardrailVeto,
+      guardrailVeto: isVetoed ? undeployedGateCheck.allGates : [],
       stateHighlights: null,
       rationale: isVetoed
-        ? `Refusal gates [${guardrailVeto.join(', ')}] vetoed sizing; no RL policy is deployed for ${sport}.`
+        ? `Refusal gates [${undeployedGateCheck.allGates.join(', ')}] vetoed sizing; no RL policy is deployed for ${sport}.`
         : `No RL/GBDT policy is currently promoted for ${sport} (UNDEPLOYED).`,
     };
   }
 
-  const state = extractStateAtOpen(liveClaim, 0);
+  const state = extractStateAtOpen(liveClaim, activeExposureFraction);
   const rawAction = selectPolicyAction({
     policy,
     claim: liveClaim,
     state,
     bankroll,
-    activeExposureFraction: 0,
+    activeExposureFraction,
   });
 
   const devigEdgePp = Number((state.named.devigged_edge * 100).toFixed(2));
@@ -246,8 +250,10 @@ export function evaluateAuditedRowWithRlPolicy(
   const wilcoxonP = deploymentStatus === 'DEPLOYED' && deployed ? deployed.wilcoxonPValue : null;
   const rewardObj = deploymentStatus === 'DEPLOYED' && deployed ? deployed.rewardObjective : 'LOG_WEALTH_KELLY';
 
-  // Hard Refusal-Gate Supremacy: RL policies NEVER override dvkMath post-gate vetoes
-  if (isVetoed) {
+  // Hard safety gates ALWAYS veto every RL action (BACK & LAY_FADE);
+  // Directional BACK-only pass gates (BELOW_EDGE_THRESHOLD, NEGATIVE_CALIBRATED_EV) veto BACK but allow LAY_FADE.
+  const gateCheck = partitionRlRefusalGates(row.audit, rawAction.side);
+  if (gateCheck.isVetoed) {
     return {
       eventId: row.audit.eventId,
       eventName: row.audit.eventName,
@@ -278,9 +284,9 @@ export function evaluateAuditedRowWithRlPolicy(
       expectedEdge: Number(state.named.devigged_edge.toFixed(4)),
       deskAgreement: 'GUARDRAIL_VETO',
       verdictStatus: 'VETOED_BY_GUARDRAIL',
-      guardrailVeto,
+      guardrailVeto: gateCheck.effectiveVetoGates,
       stateHighlights,
-      rationale: `Post-gate refusal [${guardrailVeto.join(', ')}] overrode ${policy.agentId} (${rawAction.side}) -> clamped to ABSTAIN (0.00u).`,
+      rationale: `Post-gate refusal [${gateCheck.effectiveVetoGates.join(', ')}] overrode ${resolvedAgentId} (${rawAction.side}) -> clamped to ABSTAIN (0.00u).`,
     };
   }
 
@@ -300,15 +306,19 @@ export function evaluateAuditedRowWithRlPolicy(
   if (rawAction.side === 'BACK') {
     deskAgreement = 'AGREE_BACK';
     verdictStatus = 'ACTIVE_SIGNAL';
-    rationale = `${policy.agentId} confirms BACK (${stakeTier}x Kelly · ${(stakeFraction * 100).toFixed(2)}% bankroll) with ${devigEdgePp > 0 ? '+' : ''}${devigEdgePp.toFixed(2)} pp de-vigged edge vs ${epistemicUncertaintyPct.toFixed(2)}% epistemic unc.`;
+    rationale = `${resolvedAgentId} confirms BACK (${stakeTier}x Kelly · ${(stakeFraction * 100).toFixed(2)}% bankroll) with ${devigEdgePp > 0 ? '+' : ''}${devigEdgePp.toFixed(2)} pp de-vigged edge vs ${epistemicUncertaintyPct.toFixed(2)}% epistemic unc.`;
   } else if (rawAction.side === 'LAY_FADE') {
     deskAgreement = 'DIVERGE_LAY_FADE';
     verdictStatus = 'ACTIVE_SIGNAL';
-    rationale = `${policy.agentId} diverges with LAY_FADE (${stakeTier}x Kelly · ${(stakeFraction * 100).toFixed(2)}% bankroll) fading crowded side (${(liveClaim.crowdBackShare * 100).toFixed(0)}% crowd share).`;
+    const backPassNote =
+      gateCheck.directionalBackPassGates.length > 0
+        ? ` (BACK-side gates [${gateCheck.directionalBackPassGates.join(', ')}] bypassed for LAY_FADE)`
+        : '';
+    rationale = `${resolvedAgentId} diverges with LAY_FADE (${stakeTier}x Kelly · ${(stakeFraction * 100).toFixed(2)}% bankroll) fading crowded side (${(liveClaim.crowdBackShare * 100).toFixed(0)}% crowd share)${backPassNote}.`;
   } else {
     deskAgreement = 'RL_ABSTAIN_FILTER';
     verdictStatus = 'ABSTAIN';
-    rationale = `${policy.agentId} filters to ABSTAIN (0.00u): uncertainty (${epistemicUncertaintyPct.toFixed(2)}%) or adverse steam masks the ${devigEdgePp.toFixed(2)} pp edge.`;
+    rationale = `${resolvedAgentId} filters to ABSTAIN (0.00u): uncertainty (${epistemicUncertaintyPct.toFixed(2)}%) or adverse steam masks the ${devigEdgePp.toFixed(2)} pp edge.`;
   }
 
   return {
@@ -399,17 +409,30 @@ export async function getLivePolicySlateSignals(options: {
     : slate.rows;
 
   const signals: LivePolicySlateSignal[] = [];
+  const runningExposureBySport = new Map<RlSportKey, number>();
   const maxRows = Math.max(1, Math.min(25, options.limit ?? 12));
   const nowMs = Date.now();
 
   for (const row of matchedRows) {
+    const rowSport = mapDomainToRlSport(row.audit.domain || row.item.domain, row.audit.leagueName || row.item.league);
+    if (!rowSport) continue;
+    if (requestedSport !== 'ALL' && rowSport !== requestedSport) continue;
+
+    const activeExposureFraction = runningExposureBySport.get(rowSport) ?? 0;
     const sig = evaluateAuditedRowWithRlPolicy(row, {
       bankroll: options.bankroll,
+      activeExposureFraction,
       includeShadowWhenUndeployed: options.includeShadowWhenUndeployed,
       nowMs,
     });
     if (!sig) continue;
-    if (requestedSport !== 'ALL' && sig.sport !== requestedSport) continue;
+    if (
+      sig.verdictStatus !== 'VETOED_BY_GUARDRAIL' &&
+      (sig.action === 'BACK' || sig.action === 'LAY_FADE') &&
+      sig.stakeFraction > 0
+    ) {
+      runningExposureBySport.set(sig.sport, activeExposureFraction + sig.stakeFraction);
+    }
     signals.push(sig);
     if (signals.length >= maxRows) break;
   }

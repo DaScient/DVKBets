@@ -1,8 +1,68 @@
 import { normalizeIngestedMarketType } from '../marketIsolation.ts';
 import { devigAuto } from '../spec/devig.ts';
 import { americanToDecimal, clampDecimal } from '../spec/oddsMath.ts';
-import type { AuditedEventRow } from '../../types/dvk.ts';
-import type { ClaimRecord, RlSportKey } from './types.ts';
+import type { AuditedEventRow, CalibratedAudit } from '../../types/dvk.ts';
+import type { ActionSide, ClaimRecord, RlSportKey } from './types.ts';
+
+export const HARD_SAFETY_REFUSAL_GATES = new Set<string>([
+  'MODEL_ONLY',
+  'LOW_DATA_QUALITY',
+  'NO_TOTAL_SIGNALS',
+  'SIGNAL_CONFLICT',
+  'PALP_OR_MODEL_OUTLIER',
+  'DEVIG_INVARIANT_VIOLATION',
+  'MODEL_SPACE_MISMATCH',
+  'SIGN_MISMATCH',
+  'LIVE_OR_EXPIRED',
+  'CONTEXT_FEED_DEGRADED',
+  'CIRCUIT_OPEN',
+  'MISSING_PRICE',
+]);
+
+export const DIRECTIONAL_BACK_PASS_GATES = new Set<string>([
+  'BELOW_EDGE_THRESHOLD',
+  'NEGATIVE_CALIBRATED_EV',
+]);
+
+export function partitionRlRefusalGates(
+  audit: Pick<CalibratedAudit, 'refusalGates' | 'isExpiredOrLive'>,
+  actionSide: ActionSide | null,
+): {
+  allGates: string[];
+  hardSafetyGates: string[];
+  directionalBackPassGates: string[];
+  isVetoed: boolean;
+  effectiveVetoGates: string[];
+} {
+  const allGates = [
+    ...(audit.refusalGates || []),
+    ...(audit.isExpiredOrLive && !(audit.refusalGates || []).includes('LIVE_OR_EXPIRED')
+      ? ['LIVE_OR_EXPIRED']
+      : []),
+  ];
+  const hardSafetyGates = allGates.filter(
+    (g) => HARD_SAFETY_REFUSAL_GATES.has(g) || !DIRECTIONAL_BACK_PASS_GATES.has(g),
+  );
+  const directionalBackPassGates = allGates.filter((g) => DIRECTIONAL_BACK_PASS_GATES.has(g));
+
+  const vetoedByHardSafety = hardSafetyGates.length > 0;
+  const vetoedByDirectionalBackPass =
+    !vetoedByHardSafety && directionalBackPassGates.length > 0 && actionSide === 'BACK';
+  const isVetoed = vetoedByHardSafety || vetoedByDirectionalBackPass;
+  const effectiveVetoGates = vetoedByHardSafety
+    ? allGates
+    : vetoedByDirectionalBackPass
+      ? directionalBackPassGates
+      : [];
+
+  return {
+    allGates,
+    hardSafetyGates,
+    directionalBackPassGates,
+    isVetoed,
+    effectiveVetoGates,
+  };
+}
 
 const SOCCER_LEAGUE_PATTERN =
   /\b(soccer|epl|premier league|mls|ucl|champions league|la liga|laliga|bundesliga|serie a|ligue 1|europa|copa|fifa|world cup|liga mx)\b/i;

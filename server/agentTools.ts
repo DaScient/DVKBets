@@ -286,6 +286,7 @@ export interface ToolExecutionContext {
   defaultDomain: string;
   userState: string;
   userTimeZone?: string;
+  bankroll?: number | null;
   deskCards: DeskStructuredCards;
   invocations: AgentToolInvocationSummary[];
 }
@@ -695,6 +696,7 @@ export async function executeDeskAgentTool(
       const signalsRes = await getLivePolicySlateSignals({
         sport,
         eventId,
+        bankroll: ctx.bankroll,
         includeShadowWhenUndeployed,
         limit: 10,
       });

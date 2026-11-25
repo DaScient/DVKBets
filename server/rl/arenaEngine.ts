@@ -4,7 +4,13 @@ import path from 'node:path';
 import { brierScore, logLoss as specLogLoss, reportCalibration } from '../../src/lib/spec/calibration.ts';
 import { clampDecimal } from '../../src/lib/spec/oddsMath.ts';
 import { normalizeIngestedMarketType } from '../../src/lib/marketIsolation.ts';
-import { buildLiveClaimFromAuditedRow } from '../../src/lib/rl/liveClaimAdapter.ts';
+import {
+  buildLiveClaimFromAuditedRow,
+  HARD_SAFETY_REFUSAL_GATES,
+  partitionRlRefusalGates,
+} from '../../src/lib/rl/liveClaimAdapter.ts';
+
+export { HARD_SAFETY_REFUSAL_GATES };
 import {
   DEFAULT_GBDT_PARAMS,
   trainGbdtEnsemble,
@@ -114,9 +120,12 @@ export class RlArenaEngine {
   syncCheckpointsIfNewerOnDisk(): void {
     const filePath = resolveCheckpointsPath();
     if (!fs.existsSync(filePath)) {
-      if (this.lastCheckpointsPath === filePath && this.lastCheckpointsMtimeMs !== 0) {
+      if (this.lastCheckpointsMtimeMs !== 0 || filePath !== this.lastCheckpointsPath) {
+        this.deployedPolicies.clear();
+        this.learnedPolicies.clear();
         this.lastCheckpointsMtimeMs = 0;
       }
+      this.lastCheckpointsPath = filePath;
       return;
     }
     try {
@@ -1041,19 +1050,20 @@ export class RlArenaEngine {
       }
     }
 
+    let runningExposure = 0;
     for (const row of rows) {
       const now = Date.now();
       const liveClaim = buildLiveClaimFromAuditedRow(row, options.sport, now);
       const mkt = liveClaim.marketType;
       const isolationKey = buildIsolationPartitionKey(options.sport, mkt);
 
-      const state = extractStateAtOpen(liveClaim, 0);
+      const state = extractStateAtOpen(liveClaim, runningExposure);
       const action = selectPolicyAction({
         policy,
         claim: liveClaim,
         state,
         bankroll: INITIAL_BANKROLL,
-        activeExposureFraction: 0,
+        activeExposureFraction: runningExposure,
       });
 
       emitted.push(
@@ -1062,27 +1072,32 @@ export class RlArenaEngine {
           isolationKey,
           agentId: options.agentId,
           stage: 'STATE',
-          message: `Live fixture ${row.audit.eventName} (${mkt}): p_cal=${(row.audit.calibratedProb * 100).toFixed(1)}%, devigEdge=${(state.named.devigged_edge * 100).toFixed(2)}pp, unc=${(state.named.epistemic_uncertainty * 100).toFixed(2)}%.`,
+          message: `Live fixture ${row.audit.eventName} (${mkt}): p_cal=${(row.audit.calibratedProb * 100).toFixed(1)}%, devigEdge=${(state.named.devigged_edge * 100).toFixed(2)}pp, unc=${(state.named.epistemic_uncertainty * 100).toFixed(2)}%, exp=${(runningExposure * 100).toFixed(2)}%.`,
           metrics: {
             eventId: row.audit.eventId,
             pCal: row.audit.calibratedProb,
             devigEdge: state.named.devigged_edge,
+            activeExposure: runningExposure,
           },
         }),
       );
 
-      if (row.audit.refusalGates.length > 0) {
+      const gateCheck = partitionRlRefusalGates(row.audit, action.side);
+      if (gateCheck.isVetoed) {
         emitted.push(
           this.emitFrame({
             sport: options.sport,
             isolationKey,
             agentId: options.agentId,
             stage: 'GUARDRAIL',
-            message: `Refusal gates tripped on ${row.audit.eventName}: [${row.audit.refusalGates.join(', ')}] -> Kelly sizing halted to 0.00u.`,
-            metrics: { gates: row.audit.refusalGates.join(',') },
+            message: `Refusal gates tripped on ${row.audit.eventName}: [${gateCheck.effectiveVetoGates.join(', ')}] -> ${action.side} halted to ABSTAIN (0.00u).`,
+            metrics: { gates: gateCheck.effectiveVetoGates.join(',') },
           }),
         );
       } else {
+        if ((action.side === 'BACK' || action.side === 'LAY_FADE') && action.stakeFraction > 0) {
+          runningExposure += action.stakeFraction;
+        }
         emitted.push(
           this.emitFrame({
             sport: options.sport,
@@ -1094,6 +1109,7 @@ export class RlArenaEngine {
               side: action.side,
               stakeTier: action.stakeTier,
               backProb: action.backProb,
+              runningExposure,
             },
           }),
         );

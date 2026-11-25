@@ -54,14 +54,19 @@ function RlProvenanceStrip({ signal }: RlProvenanceStripProps) {
   if (signal.deploymentStatus === 'UNDEPLOYED') return null;
 
   const isVeto = signal.verdictStatus === 'VETOED_BY_GUARDRAIL' || signal.deskAgreement === 'GUARDRAIL_VETO';
+  const isShadow = signal.deploymentStatus === 'SHADOW_UNVERIFIED';
   const isFade = signal.deskAgreement === 'DIVERGE_LAY_FADE';
   const isAbstain = signal.deskAgreement === 'RL_ABSTAIN_FILTER';
 
-  const toneClasses = isVeto || isFade
+  const toneClasses = isVeto
     ? 'border-rose-500/25 bg-rose-50/70 dark:bg-rose-950/20 text-rose-800 dark:text-rose-300'
-    : isAbstain
+    : isShadow
       ? 'border-amber-500/25 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300'
-      : 'border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-300';
+      : isFade
+        ? 'border-rose-500/25 bg-rose-50/70 dark:bg-rose-950/20 text-rose-800 dark:text-rose-300'
+        : isAbstain
+          ? 'border-amber-500/25 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300'
+          : 'border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-300';
 
   const shortHash = signal.provenanceHash ? `#${signal.provenanceHash.slice(0, 8)}` : null;
 
@@ -85,7 +90,7 @@ function RlProvenanceStrip({ signal }: RlProvenanceStripProps) {
       className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] tabular-nums ${toneClasses}`}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="font-semibold">RL</span>
+        <span className="font-semibold">{isShadow ? 'RL SHADOW (UNVERIFIED)' : 'RL'}</span>
         <span aria-hidden="true">·</span>
         <span>{signal.agentId || 'POLICY'}</span>
         <span aria-hidden="true">·</span>

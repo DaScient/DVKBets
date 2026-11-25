@@ -56,7 +56,8 @@ import {
   getReadOnlyPolicyRegistry,
   toCompactRlSignalSummary,
 } from './rl/livePolicySignals.ts';
-import type { LivePolicySlateSignal } from '../src/lib/rl/types.ts';
+import { mapDomainToRlSport } from '../src/lib/rl/liveClaimAdapter.ts';
+import type { LivePolicySlateSignal, RlSportKey } from '../src/lib/rl/types.ts';
 import {
   getGroundingCircuitState,
   isBilling402Error,
@@ -1497,9 +1498,24 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
   // Evaluate deployed RL/GBDT policy consensus strictly read-only across top audited candidates
   const rlRegistry = getReadOnlyPolicyRegistry('ALL');
   const rlSignalById = new Map<string, LivePolicySlateSignal>();
+  const runningExposureBySport = new Map<RlSportKey, number>();
   for (const r of mergedRanked.slice(0, 14)) {
-    const sig = evaluateAuditedRowWithRlPolicy(r, { bankroll: intent.inferredBankroll });
-    if (sig) rlSignalById.set(r.audit.eventId, sig);
+    const rowSport = mapDomainToRlSport(r.audit.domain || r.item.domain, r.audit.leagueName || r.item.league);
+    if (!rowSport) continue;
+    const activeExposureFraction = runningExposureBySport.get(rowSport) ?? 0;
+    const sig = evaluateAuditedRowWithRlPolicy(r, {
+      bankroll: intent.inferredBankroll,
+      activeExposureFraction,
+    });
+    if (!sig) continue;
+    if (
+      sig.verdictStatus !== 'VETOED_BY_GUARDRAIL' &&
+      (sig.action === 'BACK' || sig.action === 'LAY_FADE') &&
+      sig.stakeFraction > 0
+    ) {
+      runningExposureBySport.set(sig.sport, activeExposureFraction + sig.stakeFraction);
+    }
+    rlSignalById.set(r.audit.eventId, sig);
   }
   const deployedRlSignals = Array.from(rlSignalById.values()).filter(
     (s) => s.deploymentStatus === 'DEPLOYED'

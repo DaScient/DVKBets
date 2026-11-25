@@ -26,6 +26,7 @@ import {
   evaluateAuditedRowWithRlPolicy,
   getReadOnlyPolicyRegistry,
 } from './rl/livePolicySignals.ts';
+import { mapDomainToRlSport } from '../src/lib/rl/liveClaimAdapter.ts';
 import { RL_SPORT_KEYS, type LivePolicySlateSignal, type RlSportKey } from '../src/lib/rl/types.ts';
 import { fetchWorkerHealth } from './dvkWorkerClient.ts';
 import {
@@ -1588,11 +1589,26 @@ export async function runTradingDeskChat(
 
           if (asksRlSignalsInMessage || rlRegistrySnapshot.deployedCount > 0) {
             const evaluatedRlSignals: LivePolicySlateSignal[] = [];
+            const runningExposureBySport = new Map<RlSportKey, number>();
             for (const row of slate.rows.slice(0, 14)) {
+              const rowSport = mapDomainToRlSport(
+                row.audit.domain || row.item.domain,
+                row.audit.leagueName || row.item.league,
+              );
+              if (!rowSport) continue;
+              const activeExposureFraction = runningExposureBySport.get(rowSport) ?? 0;
               const sig = evaluateAuditedRowWithRlPolicy(row, {
                 bankroll: intent.bankroll,
+                activeExposureFraction,
               });
               if (!sig) continue;
+              if (
+                sig.verdictStatus !== 'VETOED_BY_GUARDRAIL' &&
+                (sig.action === 'BACK' || sig.action === 'LAY_FADE') &&
+                sig.stakeFraction > 0
+              ) {
+                runningExposureBySport.set(sig.sport, activeExposureFraction + sig.stakeFraction);
+              }
               if (asksRlSignalsInMessage || sig.deploymentStatus === 'DEPLOYED') {
                 evaluatedRlSignals.push(sig);
               }
@@ -1967,6 +1983,7 @@ export async function runTradingDeskChat(
                   defaultDomain: intent.sportDomain,
                   userState: intent.userState,
                   userTimeZone,
+                  bankroll: intent.bankroll,
                   deskCards,
                   invocations: toolInvocations,
                 }
