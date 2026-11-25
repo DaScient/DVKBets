@@ -1,61 +1,264 @@
 # Don's Vegas Killer (DVKbets™)
 
-**Conversational Prediction Agent · 8-Domain Quantitative Trading Desk**
+**Quantitative Sports & Prediction-Market Trading Desk · Walk-Forward RL & GBDT Command Center · `dvk-desk` MCP Server**
 
-> A conversational quantitative sports and prediction-market trading desk powered by multi-agent AI, live web grounding, and calibrated edge auditing.
-
----
-
-## Overview
-
-Operating under **DVKbets™** (a quantitative analytics initiative by **DaScient**), Don's Vegas Killer bridges the gap between institutional quantitative trading desks and modern conversational AI for sports bettors and prediction-market traders. 
-
-By combining an embedded deterministic worker (**BetsWorker™**) with live web-grounded **Gemini** search and **DeepSeek** calibrated edge auditing, the platform eliminates the guesswork, hidden vig, and hype typical of retail sports betting picks. Our core mission is to deliver mathematically rigorous, latency-verified, and jurisdiction-compliant market intelligence.
+> An institutional-grade quantitative sports and event-contract platform combining deterministic pricing math (`src/lib/spec/*`), multi-provider live feeds (`bets_worker.js` + `sports_worker.js`), an 8-domain Dual-Agent Trading Desk (`MadMoneyChatbot`), a password-protected **Members-Only RL & GBDT Command Center (`/members`)**, and a 10-tool **Model Context Protocol (`dvk-desk`)** server.
 
 *Disclaimer: Informational analytics only. DVKbets™ is not a sportsbook, exchange, or financial advisor.*
 
 ---
 
-## Core Architecture & Multi-Engine Routing
+## 1. Platform Overview & End-to-End Architecture
 
-DVKbets™ operates on a zero-fabrication, deterministic-first execution model with real-time telemetry monitoring ("Upstream & Agents"). Users can route queries across four distinct execution modes via the workspace engine selector:
+DVKbets™ operates on a **zero-fabrication, deterministic-first execution model**. LLMs never perform arithmetic on odds, vig, Kelly sizing, or joint probabilities: all pricing, de-vigging, calibration shrinkage, refusal-gate auditing, and policy evaluation are executed by TypeScript kernels and verified against conformance vectors.
 
-1. **Dual Agent:** Combines live web-grounded search with calibrated edge auditing for end-to-end synthesis.
-2. **Gemini Engine:** Handles real-time news grounding, injury status verification, and live play-by-play synchronization.
-3. **DeepSeek Engine:** Executes multi-step quantitative reasoning, Bayesian shrinkage, and expected value (+EV) auditing.
-4. **Worker Desk (`BetsWorker™`):** An embedded deterministic computation engine responsible for exact arbitrage splits, de-vigging, Kelly criterion sizing, and SGP correlation tax calculations.
+### Core Subsystems
+
+1. **Deterministic Math Kernel (`src/lib/spec/*` & `server/dvkMath.ts`)**
+   - Exact **Shin (1993)**, **Power**, **Multiplicative**, and **Additive** n-way de-vigging (`devigAuto` / `devigByMethod`).
+   - Push-aware fractional Kelly sizing (`sizeStake`, quarter-Kelly capped at `3.0u` and `2%` bankroll, halting to `0.00u` on synthetic/stale provenance or tripped refusal gates).
+   - Sport-specific scoring distributions (`src/lib/spec/sportModels.ts`: NFL key numbers, Soccer Dixon-Coles bivariate Poisson & Asian quarter-lines, NHL Skellam empty-net puck lines, MLB Negative Binomial & F5, NBA dynamic variance + OT, Combat rounds, Tennis sets).
+   - Stand-alone temperature calibration, market-blended log-odds shrinkage, and post-close CLV (`deviggedClv`).
+2. **Embedded Workers & Multi-Tier Feeds (`server/betsWorkerBridge.ts`, `server/multiTierFeeds.ts`)**
+   - Embedded `bets_worker.js` + `sports_worker.js` runtimes alongside tiered adapters for Odds-API.io v3, The Odds API v4, SportsGameOdds v2, GetOdds v1, PinnRadar/PinnOdds, Realtime Sports API v1, PropLine API v1, dino.markets, Polymarket Gamma, Kalshi, ESPN, FanDuel, DraftKings, RSS, and Open-Meteo.
+3. **8-Domain Dual-Agent Trading Desk (`MadMoneyChatbot` / `server/chatbotAgent.ts` / `server/dvkEngine.ts`)**
+   - Routes queries across **Dual Agent**, **Gemini**, **DeepSeek**, and **Worker Desk** modes across the **8-Domain Bento Grid**:
+     1. Cross-Book Arbitrage & Middles (with $100 integer stake splits & palp-risk flags)
+     2. De-Vigged Consensus & +EV
+     3. Prediction-Market & Futures Divergences (Kalshi / Polymarket vs. sportsbooks)
+     4. SGP Correlation Tax Audits
+     5. Live Feed Latency & Stale Line Detection (`oddsLatencyMs`)
+     6. Injury Void Protection & Official League Roster Impact
+     7. Jurisdictional & Regulatory Compliance (state-filtered books & college prop bans, defaulting to `USER_DEFAULT_STATE=AZ`)
+     8. Bankroll Management & Unit Sizing + Read-Only Deployed RL Consensus
+4. **Members-Only RL & GBDT Command Center (`/members` / `server/rl/arenaEngine.ts`)**
+   - Walk-forward counterfactual learning arena where adaptive RL and top-quintile GBDT agents compete against heuristic baselines, pass non-parametric statistical gates, stamp SHA-256 provenance checkpoints, and bridge read-only post-gate signals back into the Trading Desk and MCP server.
+5. **Model Context Protocol Server (`dvk-desk` / `src/mcp/tools.ts`, `src/mcp/server.ts`)**
+   - Exposes 10 deterministic & read-only RL tools over stdio (`scripts/mcp.ts`) and HTTP (`/api/mcp/tools`, `/api/mcp/call`).
+
+### Closed-Loop Quantitative Data Flow
+
+```text
+  Settled Ledger & Worker Fixtures (.data/settled-claims.json, betsWorkerBridge)
+                 │
+                 ▼
+  Sport-Isolated Replay Buffer (NBA | NFL | MLB | SOCCER | NHL :: marketType)
+    • Zero-lookahead split purge: max(train.settledTs) <= min(val.openTs)
+    • Causal pendingSettlements queue: update ONLY when settledTs <= current.openTs
+                 │
+                 ▼
+  Walk-Forward RL & GBDT Arena (server/rl/arenaEngine.ts)
+    • 5 Adaptive Agents (APEX-KELLY, SENTINEL-CLV, BAYES-LIVE, CITADEL-MM, XGB-DISTILL)
+    • vs. 4 BBE Heuristic Baselines (BTF-FAV, LINEX-MOMENTUM, REP-PUBLIC, MC-PRIVILEGED)
+                 │
+                 ▼
+  Non-Parametric Promotion Gate (src/lib/rl/statsGate.ts)
+    • KDE + Jarque-Bera non-normality diagnostics
+    • 1-sided Wilcoxon-Mann-Whitney U-test (p < 0.05 across all baselines)
+    • ECE <= 0.14 | Net Profit > 0% | Dual-class precision >= 0.45
+                 │
+                 ▼
+  SHA-256 Provenance Checkpoint (.data/rl-checkpoints.json)
+    • Parameter fingerprint + canonical src/lib/spec/provenance.ts rule refs
+                 │
+                 ├──► Read-Only MCP Tools (dvk_rl_deployed_policies, dvk_rl_live_signals)
+                 └──► Trading Desk & MadMoneyChatbot (get_rl_deployed_policies, get_rl_live_signals,
+                        DvkPickCards provenance strip + hard refusal-gate supremacy)
+```
 
 ---
 
-## The 8 Analytical Domains
+## 2. Members-Only RL & GBDT Command Center (`/members`)
 
-The workspace is structured around an interactive **8-Domain Bento Grid**, providing instant prompt triggers and deep quantitative execution across:
+### Strict Sport & Market Isolation
+- Policies, replay buffers, equity curves, and checkpoints are strictly partitioned per isolated sport (`NBA`, `NFL`, `MLB`, `SOCCER`, `NHL`) via `src/lib/marketIsolation.ts` and `buildIsolationPartitionKey(sport, marketType)`.
+- **3-Way `1x2` Soccer Math:** Preserves `drawDecimalOdds` and models the `LAY_FADE` counter-side as fair exchange Lay-Home odds covering `Draw + Away` outcomes (`1 + (pBack / (1 - pBack)) * 0.98`) rather than collapsing onto Away-only odds, with full 3-way de-vigged CLV in `src/lib/rl/rewards.ts`.
+- **Cumulative Per-Sport Slate Exposure:** Live multi-game evaluators (`getLivePolicySlateSignals`, `chatbotAgent.ts`, `dvkEngine.ts`, and `arenaEngine.evaluateLiveMarket`) accumulate `runningExposureBySport` across non-vetoed `BACK`/`LAY_FADE` allocations so inventory-aware agents (`CITADEL-MM`) and house exposure caps throttle correlated same-sport slates accurately.
 
-1. **Cross-Book Arbitrage & Middles:** Identifies real-time pricing discrepancies, calculates exact stake splits, and flags palp-risk (palpable error) arbs.
-2. **De-Vigged Consensus & +EV:** Strips sportsbook overround (vig) across sharp market-makers to establish true fair-value probabilities.
-3. **Prediction-Market & Futures Divergences:** Audits pricing gaps and liquidity spreads between traditional sportsbooks and event-contract exchanges (**Kalshi**, **Polymarket**).
-4. **SGP Correlation Tax Audits:** Evaluates Same-Game Parlay pricing against true joint probabilities to expose hidden correlation taxes.
-5. **Live Feed Latency & Stale Line Detection:** Benchmarks sportsbook odds latency (`oddsLatencyMs`) against live play-by-play feeds (e.g., ESPN) to detect stale lines.
-6. **Injury Void Protection & Roster Impact:** Cross-references breaking beat-writer reports with house void rules and player-level efficiency shifts.
-7. **Jurisdictional & Regulatory Compliance:** Dynamically filters markets, player props, and exchange availability based on user-selected state codes (e.g., `CA`, `NY`, `AZ`).
-8. **Bankroll Management & Unit Sizing:** Enforces disciplined fractional Kelly sizing and variance risk gates.
+### Zero-Lookahead Causality
+- `extractStateAtOpen(claim, activeExposureFraction)` builds the 13-feature `RlStateVector` (`devigged_edge`, `devigged_market_prob`, `model_calibrated_prob`, `game_progress`, `remaining_time_norm`, `score_margin_norm`, `rank_velocity`, `line_steam_pts`, `crowd_fade_gap`, `epistemic_uncertainty`, `calibration_reliability`, `active_exposure_norm`, `favorite_longshot_bias`) strictly from information known at `openTs`.
+- `purgeOverlappingSettlements` and `assertZeroLookaheadSplit` enforce `max(train.settledTs) <= min(validation.openTs)` so overlapping concurrent-slate settlements never leak across train/validation/OOS boundaries.
+- During warm-up, walk-forward replay, and hyperparameter sweeps, `pendingSettlements` queues hold transitions until `settledTs <= t.claim.openTs` before executing `updatePolicyFromSettlement` or appending to the online GBDT buffer.
+
+### Competing Agents (`src/lib/rl/personas.ts` & `src/lib/rl/gbdt.ts`)
+
+| Agent ID | Class | Architecture & Decision Formulation |
+| :--- | :--- | :--- |
+| `APEX-KELLY` | Adaptive RL | 3-action softmax Actor-Critic (`BACK` / `LAY_FADE` / `ABSTAIN`) optimizing fractional Kelly geometric growth |
+| `SENTINEL-CLV` | Adaptive RL | Contextual Policy Gradient incorporating closing-line velocity (`line_steam_pts`) and adverse-selection gating |
+| `BAYES-LIVE` | Adaptive RL | Epistemic uncertainty-gated sequential RL widening abstain thresholds during noisy in-play states |
+| `CITADEL-MM` | Adaptive RL | Quadratic inventory-penalized (`-λ·q²`) fade & market-making policy targeting crowded public bias |
+| `XGB-DISTILL` | Regularized GBDT | Top-20% Kelly-profit trajectory distilled GBDT (`eta`, `maxDepth`, `colsampleBytree`, `gamma`), exact 2nd-order splits, chronological early stopping, F-score feature attribution, and bounded online leaf shrinkage |
+| `BTF-FAV` | BBE Baseline | *BackTheFavourite* — naive favorite-chasing heuristic |
+| `LINEX-MOMENTUM` | BBE Baseline | *LinearExtrapolator* — naive score-margin & rank-velocity extrapolator |
+| `REP-PUBLIC` | BBE Baseline | *RepresentativeBettor* — favorite-longshot bias & public-share chaser |
+| `MC-PRIVILEGED` | BBE Baseline | *Privileged-MC* — raw Monte Carlo rollout from `sportModels.ts` without adaptive RL/GBDT calibration |
+
+### Optimization Objectives & Market Regimes
+
+| Reward Objective ID (`RewardObjectiveId`) | Optimization Formulation (`src/lib/rl/rewards.ts`) |
+| :--- | :--- |
+| `LOG_WEALTH_KELLY` | `Δln(W_t) = ln(1 + f_t · r_t)` minus overbetting variance drag |
+| `CLV_CALIBRATED_ACCURACY` | `CLV_t - Brier(p_t, y_t)` plus vig-cleared calibration bonus |
+| `INVENTORY_RISK_SHARPE` | `f_t · r_t - λ·q_t²` minus adverse closing-line steam penalty |
+| `SELECTIVE_PRECISION_EDGE` | Asymmetric false-positive penalty with uncertainty-zone `ABSTAIN` preservation |
+| `TOP_QUINTILE_DISTILLATION_LOSS` | Profit-weighted logistic alignment with top-20% realized replay trajectories |
+
+Arena runs execute across two selectable claim-ecology regimes (`ScenarioRegime`):
+- **`BALANCED_ECOLOGY`**: Representative mixed pregame/in-play odds & settlement flow (`settled-claims.json` + worker graded fixtures primary; `BALANCED_ECOLOGY` corpus bootstrap fallback only when fewer than 60 real claims exist).
+- **`ADVERSARIAL_STEAM_BIAS`**: Sharp late-steam and heavy favorite-longshot distortion stress test.
+
+Every `/api/members/rl/*` response and the Command Center Top Ribbon explicitly declare data provenance (`LIVE SETTLED LOGS` vs `BOOTSTRAP CORPUS` and exact claim counts).
+
+### Non-Parametric Statistical Promotion Gate & Cryptographic Provenance (`src/lib/rl/statsGate.ts`)
+- **Distribution Diagnostics:** Gaussian Kernel Density Estimation (KDE) + Jarque-Bera test (`computePnlKde`) explicitly confirming non-normal, heavy-tailed sports-betting PnL distributions before testing.
+- **Promotion Gate (`evaluatePromotionGate`):** Candidates must achieve:
+  - Minimum `25` OOS transitions and `15` active non-abstain trades
+  - One-sided tie-corrected **Wilcoxon-Mann-Whitney U-test** over chronological slate blocks (`aggregateSlateBlocks`, default 10-game blocks) beating **every** BBE baseline at $p < 0.05$
+  - Calibration $\text{ECE} \le 0.14$
+  - Positive out-of-sample net profit (`netProfitPct > 0`)
+  - Dual-class precision $\ge 0.45$ across both `BACK` (`class1Back`) and `LAY`/`NO-BET` (`class0LayNoBet`, plus `class0LayOnly` when $\ge 5$ lays attempted)
+- **SHA-256 Provenance (`stampPolicyProvenance`):** Promoted checkpoints compute a 64-character SHA-256 `provenanceHash` over the sport, isolation key, metrics, canonical `src/lib/spec/provenance.ts` rule refs, and full `parameterFingerprint` (RL actor/lay/abstain weight vectors + full GBDT tree structures & F-scores).
+
+### Refusal-Gate Supremacy & Trading Desk Bridge (`server/rl/livePolicySignals.ts`)
+- **Hard Refusal-Gate Supremacy:** `HARD_SAFETY_REFUSAL_GATES` (`MODEL_ONLY`, `LOW_DATA_QUALITY`, `NO_TOTAL_SIGNALS`, `SIGNAL_CONFLICT`, `PALP_OR_MODEL_OUTLIER`, `DEVIG_INVARIANT_VIOLATION`, `MODEL_SPACE_MISMATCH`, `SIGN_MISMATCH`, `LIVE_OR_EXPIRED`, `CONTEXT_FEED_DEGRADED`, `CIRCUIT_OPEN`, `MISSING_PRICE`) **always** veto every RL action (`BACK` and `LAY_FADE`) to `ABSTAIN` (`0.00u`, `VETOED_BY_GUARDRAIL` / `GUARDRAIL_VETO`).
+- **Directional `BACK`-Only Pass Code Separation:** `BELOW_EDGE_THRESHOLD` and `NEGATIVE_CALIBRATED_EV` veto `rawAction.side === 'BACK'` to `ABSTAIN`, while allowing `rawAction.side === 'LAY_FADE'` (`DIVERGE_LAY_FADE`) when zero hard safety gates are tripped so deployed RL agents can fade overpriced public favorites.
+- **Honest Undeployed & Shadow Reporting:** Sports without a promoted checkpoint strictly report `UNDEPLOYED` (`provenanceHash: null`, `action: null`) unless `includeShadowWhenUndeployed: true`, in which case `DvkPickCards` renders `RL SHADOW (UNVERIFIED)` in amber (`provenanceHash: null`). Deployed picks display copyable SHA-256 provenance strips on `DvkPickCards` and RL Consensus tables inside `MadMoneyChatbot`.
+
+### Research Grounding (`docs/rl-research/`)
+- `docs/rl-research/RL_Picking_Bankroll_NBA_Moneyline_Betting.pdf` — Joint discrete-continuous/discretized pick + fractional bankroll sizing and geometric wealth vs. risk-adjusted RL rewards.
+- `docs/rl-research/BSML_MLB_Live_Betting.pdf` — Sequential in-play state transitions, bootstrapped/epistemic win-probability uncertainty vs. live market odds, and dynamic threshold gating.
+- `docs/rl-research/rl_for_market_making_in_sports_trading.txt` — Quadratic inventory exposure penalties, adverse selection / closing-line steam awareness, and asymmetric risk-penalized market-making rewards.
+- `docs/rl-research/xgboost_learning_wager_placement_inplay_betting.pdf` — Top-quintile profitable trajectory distillation, 2nd-order gradient-boosted splits with early stopping, F-score interpretability, and imbalanced dual-class precision diagnostics.
 
 ---
 
-## Key Principles
+## 3. Complete MCP Tool Catalog (`dvk-desk`)
 
-* **Quantitative Precision:** Every probability, hold percentage, and edge calculation relies on deterministic math (`BetsWorker™`), never LLM arithmetic.
-* **Zero Fabrication & Near-Misses:** Strict grounding rules prevent hallucinated odds, fake win rates, or unverified injury statuses.
-* **Regulatory Compliance:** Built-in state-level legal filtering ensures outputs respect local restrictions (such as restricted college player props or state-specific exchange rules).
-* **Institutional Aesthetic:** Designed with a daylight-first, paper-like Stone palette (`#FAFAF9` / `#FFFFFF`), stark Obsidian typography (`#0C0A09`), semantic Emerald health indicators (`#047857`), and tabular monospace telemetry (`IBM Plex Mono`).
+The `dvk-desk` MCP server exposes the exact `src/lib/spec/*` deterministic math kernel and read-only RL signals over two parity transports.
+
+### Transports
+
+1. **Stdio Transport (`scripts/mcp.ts`)**
+   Run standalone via `npm run mcp` or configure in Claude Desktop / Cursor:
+   ```json
+   {
+     "mcpServers": {
+       "dvk-desk": {
+         "command": "npx",
+         "args": ["tsx", "scripts/mcp.ts"],
+         "cwd": "/absolute/path/to/dvkbets",
+         "env": {
+           "DVK_RL_DATA_DIR": "/absolute/path/to/dvkbets/.data"
+         }
+       }
+     }
+   }
+   ```
+   > Pointing `DVK_RL_DATA_DIR` to the same directory used by the Express server lets the standalone stdio MCP process auto-sync promoted policies from `.data/rl-checkpoints.json` via file `mtime` checks (`syncCheckpointsIfNewerOnDisk`).
+
+2. **HTTP Bridge (`server.ts`)**
+   - `GET /api/mcp/tools` — Lists all 10 tools with Zod-derived JSON Schemas (`z.toJSONSchema(..., { io: 'input' })`).
+   - `POST /api/mcp/call` — Invokes `{ "name": "<tool>", "args": { ... } }` through the identical Zod validation and `callTool` dispatcher.
+
+### 10-Tool Reference (`src/mcp/tools.ts`)
+
+| Tool Name | `spends` (`readOnlyHint`) | Parameters | Purpose & Guardrail Semantics |
+| :--- | :--- | :--- | :--- |
+| `dvk_parse_american` | `false` (`true`) | `value` (`number \| string`) | Parses US odds (`+150`, `-110`, bare `50` -> `-50`) into decimal, fractional, implied, and break-even probabilities. |
+| `dvk_quote` | `false` (`true`) | `price`, `format` (`american\|decimal\|fractional`), `fairProb?`, `pushProb` (`0`) | Canonical price conversion, push-aware break-even probability, and optional per-unit EV. |
+| `dvk_devig` | `false` (`true`) | `prices` (`number[]`), `method` (`auto\|multiplicative\|additive\|power\|shin`) | Strips vig across 2+ outcome prices (`auto` selects Shin 1993 on 3-way/high-vig/skewed markets); warns on single-price inputs. |
+| `dvk_kelly` | `false` (`true`) | `prob`, `price`, `bankroll` (cents), `pushProb` (`0`), `provenanceTier?`, `mode` (`kelly\|flat\|fibonacci\|labouchere`), `baseUnits?`, `fibonacciStep?`, `labouchereLeg?` | Push-aware quarter-Kelly sizing capped at `3u` and `2%` bankroll in integer cents; halts to `0` on `stale_snapshot` / `parity_derived` / `model_only`. |
+| `dvk_sport_distribution` | `false` (`true`) | `sportKey`, `marketType`, `side`, `line?`, `period` (`full_game`), `projectedHomeMargin?`, `projectedTotal?`, `lambdaHome?`, `lambdaAway?` | Computes exact win/loss/push/half-win/half-loss probabilities from sport-specific scoring distributions. |
+| `dvk_estimate_preparation` | `false` (`true`) | `eventIds` (`string[]`), `held` (`0`), `creditPrice` (`1`), `free` (`false`) | Free pre-flight quote counting fresh vs. expired cache entries (`prepareCache`) and returning exact credit cost + required `confirm_cost`. |
+| `dvk_prepare` | **`true` (`false`)** | `eventIds`, `domains?`, `confirm_cost?`, `held` (`0`), `creditPrice` (`1`), `balance?`, `free` (`false`) | **Only spending tool.** Refuses (`unconfirmed` / `mismatch`) unless `confirm_cost` covers real cost; treats `confirm_cost` as a spending cap. |
+| `dvk_spec_conformance` | `false` (`true`) | *(none)* | Executes `runAllVectors()` across golden + fixture conformance suites and checks `src/lib/spec/provenance.ts` coverage. |
+| `dvk_rl_deployed_policies` | `false` (`true`) | `sport?` (`ALL\|NBA\|NFL\|MLB\|SOCCER\|NHL`) | Read-only inspection of promoted RL/GBDT checkpoints, Wilcoxon p-values, ECE, top GBDT split F-scores, and 64-char SHA-256 `provenanceHash`. Zero raw weights or mutation hooks. |
+| `dvk_rl_live_signals` | `false` (`true`) | `sport` (`NBA`), `eventId?`, `bankroll?`, `includeShadowWhenUndeployed` (`false`) | Read-only evaluation of live audited fixtures against promoted policies with hard refusal-gate supremacy and honest `UNDEPLOYED` / `SHADOW_UNVERIFIED` tagging. |
 
 ---
 
-## Target Audience
+## 4. Security, Persistence & Production Operations Runbook
 
-* **Quantitative Sports Bettors & Arbitrageurs:** Seeking cross-book discrepancies, middle opportunities, and sharp de-vigged lines.
-* **Prediction-Market & Event-Contract Traders:** Exploiting cross-platform divergences across Kalshi, Polymarket, and traditional books.
-* **Compliance-Conscious Handicappers:** Operating in complex regulatory jurisdictions requiring automated legal filtering and strict unit sizing.
+### Authentication & RL API Surface (`server/membersAuth.ts` & `server.ts`)
+- **Auth Routes:**
+  - `POST /api/members/auth/login` — Non-blocking async `crypto.scrypt` (`MAX_CONCURRENT_SCRYPT=16`) + `crypto.timingSafeEqual` against boot-memoized configured digest. Enforces per-IP (`8` attempts / `15m`) and global (`40` attempts / `15m`) rate limits (`HTTP 429`). Issues HMAC-SHA256 signed token with `12h` TTL and `HttpOnly; SameSite=Strict` cookie (`dvk_members_session`, adding `Secure` over HTTPS).
+  - `POST /api/members/auth/logout` — Revokes token `jti`, persists revocation to disk, clears cookie, and immediately emits `event: unauthorized` to tear down active SSE streams.
+  - `GET /api/members/auth/session` — Fast HMAC verification (<0.4 ms/check, zero per-request `scryptSync`).
+- **Protected Members RL Routes (`requireMembersAuth`, `Cache-Control: no-store`):**
+  - `GET /api/members/rl/state` — Loads cached or computes arena summary, provenance, sport status, and recent telemetry frames.
+  - `POST /api/members/rl/simulate` — Executes walk-forward counterfactual arena simulation for `(sport, scenario, rewardObjective, agentId)`.
+  - `POST /api/members/rl/tune` — Runs chronological GBDT hyperparameter grid sweep (`eta`, `maxDepth`, `colsampleBytree`, `gamma`).
+  - `POST /api/members/rl/evaluate-live` — Refreshes settled ledger claims and scores live `getAuditedSlate` fixtures, streaming structured `[STATE]` / `[GUARDRAIL]` / `[DECISION]` CLI frames.
+  - `POST /api/members/rl/deploy` — Enforces `evaluatePromotionGate` (`HTTP 422` if blocked unless `forceOverride: true`), stamps SHA-256 provenance, and persists checkpoint atomically.
+  - `GET /api/members/rl/stream` — Authenticated Server-Sent Events (`text/event-stream`) delivering `history`, `telemetry`, `15s` keepalives, and immediate `event: unauthorized` close on expiration/revocation.
+- **Fail-Closed Production Guard:** When `NODE_ENV=production` and either `DVK_MEMBERS_PASSWORD` or `DVK_MEMBERS_SESSION_SECRET` is missing, login returns `503` and all `/api/members/rl/*` routes fail closed (`503`). Dev mode logs a warning and uses an ephemeral random session secret + dev fallback password (`dvkbets-quant-dev`).
+
+### Environment Variables (`.env.example`)
+
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `GEMINI_API_KEY` | Recommended | `""` | Gemini trading desk orchestration & web grounding |
+| `DEEPSEEK_API_KEY` | Optional | `""` | DeepSeek calibrated edge reasoning & fallback |
+| `DVK_MEMBERS_PASSWORD` | **Prod Required** | Dev fallback | Shared password for `/members` RL Command Center |
+| `DVK_MEMBERS_SESSION_SECRET` | **Prod Required** | Ephemeral hex (dev) | HMAC-SHA256 signing key for `dvk_members_session` |
+| `DVK_TRUST_PROXY` | Optional | `0` | Set to `1` only behind a trusted reverse proxy setting `X-Forwarded-For` |
+| `DVK_RL_DATA_DIR` | Optional | `.data` | Directory for durable RL checkpoints, settled claims, and revoked JTIs |
+| `USER_DEFAULT_STATE` | Optional | `AZ` | Default US state code for regulatory compliance checks |
+| `PORT` | Optional | `3000` | Express server port (`0.0.0.0`) |
+| `ODDS_API_KEY` / `ODDS_API_IO_KEY` | Optional | `""` | Odds-API.io v3 & The Odds API v4 |
+| `SPORTSGAMEODDS_KEY` | Optional | `""` | SportsGameOdds REST API v2 |
+| `GETODDS_API_KEY` / `GETODDS_KEY` | Optional | `""` | GetOdds API v1 |
+| `PINNACLE_MIRROR_KEY` | Optional | `""` | PinnRadar / PinnOdds sharp closing benchmark |
+| `REALTIME_SPORTS_KEY` | Optional | `""` | Realtime Sports API v1 live state & official injuries |
+| `PROPLINE_KEY` | Optional | `""` | PropLine API v1 game lines & player props |
+| `DINO_MARKETS_KEY` | Optional | `""` | dino.markets / Synpath Kalshi + Polymarket matched books |
+| `WORKER_ORIGIN` / `WORKER_SITE` | Optional | Embedded worker | Mirror identity overrides for `bets_worker.js` |
+
+### Durable Disk Persistence (`DVK_RL_DATA_DIR`, gitignored `.data/`)
+All persistent state uses atomic temp-file-and-rename (`writeFileSync` + `renameSync`) inside `DVK_RL_DATA_DIR`:
+- **`rl-checkpoints.json`** — Promoted per-sport `PolicyDeploymentRecord` entries and learned `AgentPolicyState` checkpoints (actor/lay/abstain/critic weights & GBDT trees). Auto-reloaded at boot and cross-process synced on `mtime` advance or cleared if removed.
+- **`settled-claims.json`** — Settled ticket & graded worker ledger records (`LIVE SETTLED LOGS` source).
+- **`rl-revoked-tokens.json`** — Active revoked session `jti` entries pruned by expiration timestamp.
+
+### Reverse Proxy SSE Requirements
+Both `/api/stream` and `/api/members/rl/stream` emit `X-Accel-Buffering: no` and `Cache-Control: no-cache, no-transform`. When deploying behind Nginx, Cloud Run, or Caddy:
+- Disable proxy response buffering for `/api/stream` and `/api/members/rl/stream` (`proxy_buffering off;` / `X-Accel-Buffering: no`).
+- Set upstream proxy read/idle timeouts `> 30s` (e.g., `60s`–`300s`) so `15s`–`20s` heartbeats keep the stream open without premature disconnects.
+
+---
+
+## 5. Development, Build & Verification Suite
+
+### Install & Run
+
+```bash
+npm install
+cp .env.example .env   # Configure keys + DVK_MEMBERS_PASSWORD / DVK_MEMBERS_SESSION_SECRET
+
+# Development (Express + Vite middleware on port 3000)
+npm run dev
+
+# Production build & start
+npm run lint
+npm run build
+NODE_ENV=production npm start
+```
+
+### Verification Commands
+
+| Check | Command | Coverage |
+| :--- | :--- | :--- |
+| TypeScript check | `npx tsc --noEmit` *(or `npm run lint`)* | Full strict type check across client, server, and MCP modules |
+| Production bundle | `npm run build` | Vite client production build (`dist/`) |
+| RL Portal & Security | `npx tsx scripts/rlPortalCheck.ts` *(or `npm run check:rl`)* | Zero-lookahead split purge, 3-way `1x2` Lay-Home math, GBDT early stopping, checkpoint reload, Wilcoxon/KDE gates, auth fail-closed `503`/`401`, cookie/SSE revocation, IP spoof rate limit |
+| MCP Smoke & Bridge | `npx tsx scripts/mcpCheck.ts` *(or `npm run check:mcp`)* | Stdio + HTTP `callTool` parity, `dvk_prepare` spending cap & cache TTL, `dvk_rl_*` read-only privilege isolation, hard safety vs. `BACK`-only gate separation |
+| Spec Conformance | `npx tsx scripts/conformance.ts` *(or `npm run check:spec`)* | 139+ golden & fixture conformance vectors + `src/lib/spec/provenance.ts` mapping |
+| Routes & Scouting | `npx tsx scripts/routeCheck.ts` *(or `npm run check:routes`)* | `/api/dvk/sources`, `/api/dvk/quote`, `/api/dvk/sources/trust`, `/api/dvk/scouting/recommend` |
+| Market Isolation | `npx tsx scripts/marketIsolationCheck.ts` *(or `npm run check:isolation`)* | Canonical market typing, 3-way Shin de-vig, EV/probability coherence, zero cross-market bleed |
+| Pipeline Guardrails | `npx tsx scripts/guardrailsCheck.ts` | Cross-book pairing, sharp-vs-soft grading, live lag fail-closed, injury hierarchy, AZ jurisdiction defaults |
+| Audit Invariants | `npx tsx scripts/auditInvariantsCheck.ts` | Calibration shrinkage, push-aware Kelly caps, and refusal-gate invariants |
+| Analytics Harness | `npx tsx scripts/analyticsCheck.ts` *(or `npm run check:analytics`)* | Calibration report, CLV ledger, movement tracking, and backtest assessment |
 
 ---
 
@@ -66,7 +269,5 @@ Developed and maintained by **DaScient**.
 * **Support:** support@dvkbets.com
 * **Legal:** legal@dvkbets.com
 * **Partnerships:** affiliates@dvkbets.com
-  
----
 
 *2026 © DVKbets™ / DaScient. All rights reserved. Please gamble responsibly.*
