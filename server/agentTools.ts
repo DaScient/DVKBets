@@ -17,6 +17,8 @@ import {
   assertComplianceStateMatchesSelection,
   evaluatePropsAndSgp,
 } from './predictionsQuant.ts';
+import { getLivePolicySlateSignals, getReadOnlyPolicyRegistry } from './rl/livePolicySignals.ts';
+import { RL_SPORT_KEYS, type RlSportKey } from '../src/lib/rl/types.ts';
 
 const ALLOWED_DOMAINS = new Set(['all', 'nfl', 'nba', 'nhl', 'mlb', 'ncaaf', 'ncaab', 'soccer', 'ufc']);
 const ALLOWED_BOOKS = new Set<BookKey>([
@@ -40,6 +42,13 @@ function cleanShortString(raw: unknown, maxLen = 80): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim().slice(0, maxLen);
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function cleanRlSport(raw: unknown, fallback: RlSportKey | 'ALL' = 'ALL'): RlSportKey | 'ALL' {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'ALL') return 'ALL';
+  if ((RL_SPORT_KEYS as readonly string[]).includes(s)) return s as RlSportKey;
+  return fallback;
 }
 
 export const DESK_AGENT_TOOL_DECLARATIONS: FunctionDeclaration[] = [
@@ -231,6 +240,42 @@ export const DESK_AGENT_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         grade: {
           type: Type.BOOLEAN,
           description: 'When true, grade ungraded fixture events against live ESPN scoreboards.',
+        },
+      },
+    },
+  },
+  {
+    name: 'get_rl_deployed_policies',
+    description:
+      'Read-only inspection of promoted RL & GBDT policies per isolated sport (NBA, NFL, MLB, SOCCER, NHL). Returns DEPLOYED vs UNDEPLOYED status, agentId, rewardObjective, Wilcoxon p-value, ECE, top GBDT split features, and SHA-256 provenanceHash.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        sport: {
+          type: Type.STRING,
+          description: 'Optional sport filter: ALL, NBA, NFL, MLB, SOCCER, or NHL.',
+        },
+      },
+    },
+  },
+  {
+    name: 'get_rl_live_signals',
+    description:
+      'Read-only evaluation of live audited fixtures against promoted RL/GBDT policies. Enforces hard refusal-gate supremacy (clamps gated/expired fixtures to ABSTAIN / 0.00u / VETOED_BY_GUARDRAIL) and reports UNDEPLOYED honestly when no policy is promoted.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        sport: {
+          type: Type.STRING,
+          description: 'Target sport: ALL, NBA, NFL, MLB, SOCCER, or NHL.',
+        },
+        eventId: {
+          type: Type.STRING,
+          description: 'Optional eventId to inspect a single fixture.',
+        },
+        includeShadowWhenUndeployed: {
+          type: Type.BOOLEAN,
+          description: 'Defaults to false. When true, returns unverified shadow signals with provenanceHash=null if no policy is deployed.',
         },
       },
     },
@@ -625,6 +670,43 @@ export async function executeDeskAgentTool(
           : `Replay error: ${replay.error || 'unknown'}`,
       });
       return replay as unknown as Record<string, unknown>;
+    }
+
+    if (toolName === 'get_rl_deployed_policies') {
+      const defaultSport = cleanRlSport(ctx.defaultDomain, 'ALL');
+      const sport = cleanRlSport(args.sport, defaultSport);
+      const registry = getReadOnlyPolicyRegistry(sport);
+      ctx.deskCards.rlPolicies = registry.policies;
+      const latencyMs = Date.now() - started;
+      ctx.invocations.push({
+        tool: toolName,
+        args: { sport },
+        latencyMs,
+        summary: `Inspected RL policy registry (${sport}): ${registry.deployedCount}/${registry.policies.length} deployed`,
+      });
+      return registry as unknown as Record<string, unknown>;
+    }
+
+    if (toolName === 'get_rl_live_signals') {
+      const defaultSport = cleanRlSport(ctx.defaultDomain, 'ALL');
+      const sport = cleanRlSport(args.sport, defaultSport);
+      const eventId = cleanShortString(args.eventId, 96);
+      const includeShadowWhenUndeployed = args.includeShadowWhenUndeployed === true;
+      const signalsRes = await getLivePolicySlateSignals({
+        sport,
+        eventId,
+        includeShadowWhenUndeployed,
+        limit: 10,
+      });
+      ctx.deskCards.rlSignals = signalsRes.signals.slice(0, 8);
+      const latencyMs = Date.now() - started;
+      ctx.invocations.push({
+        tool: toolName,
+        args: { sport, eventId, includeShadowWhenUndeployed },
+        latencyMs,
+        summary: `Evaluated ${signalsRes.totalEvaluated} live RL policy signals (${signalsRes.deployedCount} deployed sports, ${signalsRes.vetoedCount} guardrail vetoes)`,
+      });
+      return signalsRes as unknown as Record<string, unknown>;
     }
 
     return { error: `Unknown tool: ${toolName}` };

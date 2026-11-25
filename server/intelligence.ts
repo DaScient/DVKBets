@@ -31,6 +31,11 @@ import {
   isBilling402Error,
   tripGrounding402Circuit,
 } from './groundingCircuit.ts';
+import { auditPredictionItem } from './dvkMath.ts';
+import {
+  evaluateAuditedRowWithRlPolicy,
+  getReadOnlyPolicyRegistry,
+} from './rl/livePolicySignals.ts';
 
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 const DEEPSEEK_PRIMARY_MODEL = 'deepseek-reasoner';
@@ -647,6 +652,43 @@ export async function generateSlateInsights(input: {
     }
   }
 
+  // Attach read-only deployed RL/GBDT policy consensus for active slate items when deployed
+  const slateRlRegistry = getReadOnlyPolicyRegistry('ALL');
+  const slateRlSignals =
+    slateRlRegistry.deployedCount > 0
+      ? sortedItems
+          .slice(0, 12)
+          .map((item) => evaluateAuditedRowWithRlPolicy({ item, audit: auditPredictionItem(item) }))
+          .filter((sig): sig is NonNullable<typeof sig> => Boolean(sig && sig.deploymentStatus === 'DEPLOYED'))
+          .map((s) => ({
+            eventId: s.eventId,
+            sport: s.sport,
+            agentId: s.agentId,
+            action: s.action,
+            stakeTier: s.stakeTier,
+            recommendedUnits: s.recommendedUnits,
+            deskAgreement: s.deskAgreement,
+            verdictStatus: s.verdictStatus,
+            guardrailVeto: s.guardrailVeto,
+            wilcoxonPValue: s.wilcoxonPValue,
+            provenanceHashPrefix: s.provenanceHash ? s.provenanceHash.slice(0, 12) : null,
+          }))
+      : [];
+  const slateRlBlock =
+    slateRlRegistry.deployedCount > 0
+      ? `\nDEPLOYED RL/GBDT POLICY CONSENSUS (read-only; never override refusal gates or claim undeployed sports):\n${JSON.stringify({
+          deployedPolicies: slateRlRegistry.policies
+            .filter((p) => p.status === 'DEPLOYED')
+            .map((p) => ({
+              sport: p.sport,
+              agentId: p.agentId,
+              wilcoxonPValue: p.wilcoxonPValue,
+              provenanceHashPrefix: p.provenanceHash?.slice(0, 12) ?? null,
+            })),
+          signals: slateRlSignals,
+        })}`
+      : '';
+
   const nowIso = new Date().toISOString();
   const geminiStatus: ProviderRunStatus = {
     used: false,
@@ -679,7 +721,7 @@ LIVE PREDICTION FEED (top ${compactSlate.length} items):
 ${JSON.stringify(compactSlate)}
 
 LIVE SSE MOVERS STREAM (${compactMovers.length} items):
-${JSON.stringify(compactMovers)}
+${JSON.stringify(compactMovers)}${slateRlBlock}
 
 Use Google Search to check breaking news, late injuries, lineup changes, or market-moving catalysts for the highest-conviction events and active movers above.
 Return ONLY valid JSON matching this exact shape (no markdown commentary outside JSON):
@@ -785,7 +827,7 @@ LIVE PREDICTION FEED (${compactSlate.length} events):
 ${JSON.stringify(compactSlate)}
 
 LIVE SSE MOVERS STREAM (${compactMovers.length} movers):
-${JSON.stringify(compactMovers)}
+${JSON.stringify(compactMovers)}${slateRlBlock}
 
 ${
   geminiLiveNotesJson
@@ -999,6 +1041,26 @@ export async function generateEventInsight(input: {
       sharpBenchmark: scopedBenchmark,
       booksCount: matchedCrossBook?.books.length ?? 0,
       officialInjuries: teamInjuries.slice(0, 6).map((i) => `${i.playerName} (${i.status}: ${i.injury})`),
+    };
+  }
+
+  const eventRlSig = evaluateAuditedRowWithRlPolicy({
+    item: input.item,
+    audit: auditPredictionItem(input.item),
+  });
+  if (eventRlSig && eventRlSig.deploymentStatus === 'DEPLOYED') {
+    (compact as Record<string, unknown>).rlPolicySignal = {
+      agentId: eventRlSig.agentId,
+      rewardObjective: eventRlSig.rewardObjective,
+      action: eventRlSig.action,
+      stakeTier: eventRlSig.stakeTier,
+      recommendedUnits: eventRlSig.recommendedUnits,
+      deskAgreement: eventRlSig.deskAgreement,
+      verdictStatus: eventRlSig.verdictStatus,
+      guardrailVeto: eventRlSig.guardrailVeto,
+      wilcoxonPValue: eventRlSig.wilcoxonPValue,
+      provenanceHashPrefix: eventRlSig.provenanceHash?.slice(0, 12) ?? null,
+      rationale: eventRlSig.rationale,
     };
   }
 
@@ -1298,6 +1360,15 @@ export async function answerLiveDeskQuestion(input: {
         })
       : [];
 
+  const askRlRegistry = getReadOnlyPolicyRegistry('ALL');
+  const askEventRlSignal =
+    input.scope === 'event' && input.event
+      ? evaluateAuditedRowWithRlPolicy({
+          item: input.event,
+          audit: auditPredictionItem(input.event),
+        })
+      : null;
+
   const contextPayload =
     input.scope === 'event' && input.event
       ? {
@@ -1307,6 +1378,21 @@ export async function answerLiveDeskQuestion(input: {
           event: compactEventForPrompt(input.event, moverMap.get(input.event.id), activeMarketType),
           multiProviderValueBets: scopedEventValueBets.slice(0, 4),
           officialInjuries: scopedEventInjuries.slice(0, 6),
+          ...(askEventRlSignal && askEventRlSignal.deploymentStatus === 'DEPLOYED'
+            ? {
+                rlPolicySignal: {
+                  agentId: askEventRlSignal.agentId,
+                  action: askEventRlSignal.action,
+                  stakeTier: askEventRlSignal.stakeTier,
+                  deskAgreement: askEventRlSignal.deskAgreement,
+                  verdictStatus: askEventRlSignal.verdictStatus,
+                  guardrailVeto: askEventRlSignal.guardrailVeto,
+                  wilcoxonPValue: askEventRlSignal.wilcoxonPValue,
+                  provenanceHashPrefix: askEventRlSignal.provenanceHash?.slice(0, 12) ?? null,
+                  rationale: askEventRlSignal.rationale,
+                },
+              }
+            : {}),
         }
       : {
           scope: 'live_slate',
@@ -1314,6 +1400,18 @@ export async function answerLiveDeskQuestion(input: {
           movers: (input.movers || []).slice(0, 12),
           multiProviderValueBets: (askBoard?.valueBets || []).slice(0, 6),
           officialInjuries: (askProps?.officialInjuries || []).slice(0, 8),
+          ...(askRlRegistry.deployedCount > 0
+            ? {
+                deployedRlPolicies: askRlRegistry.policies
+                  .filter((p) => p.status === 'DEPLOYED')
+                  .map((p) => ({
+                    sport: p.sport,
+                    agentId: p.agentId,
+                    wilcoxonPValue: p.wilcoxonPValue,
+                    provenanceHashPrefix: p.provenanceHash?.slice(0, 12) ?? null,
+                  })),
+              }
+            : {}),
         };
 
   const askIsolationGuard =

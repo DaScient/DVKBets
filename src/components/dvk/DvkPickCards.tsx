@@ -1,5 +1,7 @@
-import { ArrowUpRight, AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowUpRight, AlertTriangle, Check, Copy } from 'lucide-react';
 import { validateOddsEvConsistency } from '../../lib/marketIsolation';
+import type { RlPolicySignalSummary } from '../../lib/rl/types';
 import type { DvkParlaySummary, DvkPickCard } from '../../types/dvk';
 
 function statusText(status: DvkPickCard['status']): { label: string; className: string } {
@@ -40,6 +42,81 @@ function fmtPct(v: number | null | undefined): string {
 function fmtSigned(v: number | null | undefined, suffix: string): string {
   if (v == null || !Number.isFinite(v)) return '—';
   return `${v > 0 ? '+' : ''}${v.toFixed(1)}${suffix}`;
+}
+
+interface RlProvenanceStripProps {
+  signal: RlPolicySignalSummary;
+}
+
+function RlProvenanceStrip({ signal }: RlProvenanceStripProps) {
+  const [copied, setCopied] = useState(false);
+
+  if (signal.deploymentStatus === 'UNDEPLOYED') return null;
+
+  const isVeto = signal.verdictStatus === 'VETOED_BY_GUARDRAIL' || signal.deskAgreement === 'GUARDRAIL_VETO';
+  const isFade = signal.deskAgreement === 'DIVERGE_LAY_FADE';
+  const isAbstain = signal.deskAgreement === 'RL_ABSTAIN_FILTER';
+
+  const toneClasses = isVeto || isFade
+    ? 'border-rose-500/25 bg-rose-50/70 dark:bg-rose-950/20 text-rose-800 dark:text-rose-300'
+    : isAbstain
+      ? 'border-amber-500/25 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300'
+      : 'border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-300';
+
+  const shortHash = signal.provenanceHash ? `#${signal.provenanceHash.slice(0, 8)}` : null;
+
+  const actionLabel = isVeto
+    ? `VETOED_BY_GUARDRAIL · 0.00u${signal.guardrailVeto.length > 0 ? ` (${signal.guardrailVeto.join(', ')})` : ''}`
+    : `${signal.action ?? 'ABSTAIN'} ${signal.stakeTier ?? 0}x`;
+
+  const handleCopy = () => {
+    if (!signal.provenanceHash || !navigator?.clipboard?.writeText) return;
+    navigator.clipboard
+      .writeText(signal.provenanceHash)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => {});
+  };
+
+  return (
+    <div
+      className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] tabular-nums ${toneClasses}`}
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="font-semibold">RL</span>
+        <span aria-hidden="true">·</span>
+        <span>{signal.agentId || 'POLICY'}</span>
+        <span aria-hidden="true">·</span>
+        <span className="font-semibold">{actionLabel}</span>
+        {signal.wilcoxonPValue != null && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>p={signal.wilcoxonPValue.toFixed(4)}</span>
+          </>
+        )}
+        {shortHash && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span title={signal.provenanceHash || undefined}>{shortHash}</span>
+          </>
+        )}
+      </div>
+
+      {signal.provenanceHash && (
+        <button
+          type="button"
+          onClick={handleCopy}
+          title={`Copy full SHA-256: ${signal.provenanceHash}`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-current/25 hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-[10px]"
+        >
+          {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+          <span>{copied ? 'Copied' : 'SHA-256'}</span>
+        </button>
+      )}
+    </div>
+  );
 }
 
 interface DvkPickCardsProps {
@@ -253,6 +330,10 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
                 </div>
               </div>
             </div>
+
+            {card.rlPolicySignal && card.rlPolicySignal.deploymentStatus !== 'UNDEPLOYED' && (
+              <RlProvenanceStrip signal={card.rlPolicySignal} />
+            )}
 
             {/* Footer details: market-scoped evidence drivers + agreement + risks */}
             {(card.agreementSummary || (card.evidenceDrivers && card.evidenceDrivers.length > 0) || card.risks.length > 0) && (

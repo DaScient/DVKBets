@@ -22,6 +22,11 @@ import {
   runDvkChat,
   tripGrounding402Circuit,
 } from './dvkEngine.ts';
+import {
+  evaluateAuditedRowWithRlPolicy,
+  getReadOnlyPolicyRegistry,
+} from './rl/livePolicySignals.ts';
+import { RL_SPORT_KEYS, type LivePolicySlateSignal, type RlSportKey } from '../src/lib/rl/types.ts';
 import { fetchWorkerHealth } from './dvkWorkerClient.ts';
 import {
   DESK_DISCLAIMER,
@@ -408,12 +413,19 @@ export function parseIntent(
         lower
       ));
 
+  const asksRlLiveQuery =
+    /\b(deployed rl|rl polic(?:y|ies)|rl signal|gbdt|xgboost|xgb-distill|fade public bias|public bias|abstain filter|provenance hash|sha-?256|wilcoxon)\b/i.test(
+      lower
+    ) ||
+    (/\brl\b/i.test(lower) && /\b(slate|audit|today|tonight|live|signal|fade|pick|bet|deployed|status)\b/i.test(lower));
+
   const hasAnyLiveMarketTrigger =
     hasMarketDataActionCue ||
     hasLiveTemporalCue ||
     isCompliance ||
     isTelemetry ||
     isPureDirectionalQuery ||
+    asksRlLiveQuery ||
     Boolean(player);
 
   // 1. Small talk, greetings, capabilities/help, thanks, casual banter
@@ -493,6 +505,7 @@ export function parseIntent(
       asksParlay ||
       asksSgp ||
       asksMiddles ||
+      asksRlLiveQuery ||
       domains.length >= 2 ||
       books.length >= 2 ||
       trimmed.length >= 160 ||
@@ -577,7 +590,8 @@ GROUNDING & MATH INVARIANTS
 - Dimensional units: ALWAYS use \`%\` or \`pp\` (percentage points) for probability gaps, implied probability deltas, and edges — NEVER \`pt\` or \`pts\` (use \`pts\` strictly for scoring margins/spreads/totals).
 - Dates & LIVE labeling: Always cite the pre-formatted \`startLocal\` date/weekday (formatted in the user's timezone) rather than mixing local weekday with a UTC calendar date. If any game is in-progress (\`isLive: true\` or \`status: "in_progress"\`), explicitly label it **LIVE** in prose.
 - Neutral-site & probability hygiene: If \`neutralSite: true\` (on the event or \`fallbackGroundedOdds\`), NEVER frame the game as a true road game (\`at Home Team\`), label a team "home", or cite "home win prob" — explicitly identify it as a neutral-site matchup and cite \`venueName\` when available. Report ONE consistent de-vigged fair probability per side/market (never print conflicting "consensus-de-vig" vs "true price" percentages). Only treat Pinnacle or SGO Fair (\`verifiedSharp: true\`) as a sharp +EV anchor.
-- Full payload visibility: Check \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`liveCalibratedEdges\`, \`playerProps\` (including \`projVsLine\` / \`blendedProjection\`), \`crossBookBoard.tightestNearArbs\`, and \`crossBookBoard.providerValueBets\` inside <market_briefing> before ever claiming data is absent.
+- Full payload visibility: Check \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`liveCalibratedEdges\`, \`rlPolicyConsensus\`, \`playerProps\` (including \`projVsLine\` / \`blendedProjection\`), \`crossBookBoard.tightestNearArbs\`, and \`crossBookBoard.providerValueBets\` inside <market_briefing> before ever claiming data is absent.
+- Deployed RL/GBDT Policies (Read-Only): If \`rlPolicyConsensus\` shows a \`DEPLOYED\` policy for the sport, note Convergence (\`AGREE_BACK\`), Public Fade (\`DIVERGE_LAY_FADE\`), Abstention Filter (\`RL_ABSTAIN_FILTER\`), or Guardrail Veto (\`GUARDRAIL_VETO\`), and cite \`agentId\`, \`wilcoxonPValue\`, and \`sha256:<first12>\`. If \`UNDEPLOYED\`, state so honestly — never fabricate RL backing or override a refusal gate.
 - Use tools only if <market_briefing> is missing the specific team, player, game, or rule asked about.
 - User compliance jurisdiction is strictly ${userState} (from the UI jurisdictional dropdown — NEVER infer user state compliance from team, university, or venue names in the prompt). Only bring up state legality if the user asked about it or if ${userState} restricts the exact bet type they're looking at.${sportNote}
 
@@ -633,6 +647,7 @@ HARD GUARDRAILS
    - Compliance (${userState}): Active jurisdiction is locked to the user's selected dropdown (${userState}) — NEVER infer user state compliance from team names, universities, or venue strings in the prompt. Only call out ${userState} rules when relevant to the requested bet type or when explicitly asked.
 5. Near-Miss Transparency: If zero qualifying arbs/edges exist, state that plainly and surface responding vs. unavailable books, active middles, tightest near-arbs, and active \`liveCalibratedEdges\`.
 6. Metric Integrity: Confidence is strength-of-signal, never win probability.
+7. Read-Only RL & GBDT Policy Consensus: Inspect \`rlPolicyConsensus\` (or invoke \`get_rl_deployed_policies\` / \`get_rl_live_signals\`). Explicitly distinguish Desk-RL Convergence (\`AGREE_BACK\`), Public-Bias Fade (\`DIVERGE_LAY_FADE\`), Uncertainty Abstention (\`RL_ABSTAIN_FILTER\`), and Refusal-Gate Veto (\`GUARDRAIL_VETO\`). Always cite \`agentId\`, \`wilcoxonPValue\`, and \`sha256:<first12>\` prefix when a policy is \`DEPLOYED\`. If a sport's status is \`UNDEPLOYED\`, report it honestly without fabricating RL backing, and NEVER suggest overriding a post-gate refusal veto.
 
 STYLE & OUTPUT FORMAT
 - Write like an elite human quant analyst — sharp, readable, structured, and free of emojis or hype.
@@ -779,6 +794,30 @@ function buildDeterministicBriefingReply(
     const open = tel.filter((t) => t.status === 'open').length;
     lines.push(
       `**Feed Health:** ${healthy} healthy · ${degraded} degraded/unconfigured · ${open} circuit-open.`
+    );
+  }
+
+  if (cards.rlPolicies && cards.rlPolicies.length > 0) {
+    const deployed = cards.rlPolicies.filter((p) => p.status === 'DEPLOYED');
+    if (deployed.length > 0) {
+      lines.push(
+        `**Deployed RL Policies:** ${deployed
+          .map(
+            (p) =>
+              `${p.sport} (${p.agentId}, p=${p.wilcoxonPValue?.toFixed(4) ?? '—'}, sha256:${p.provenanceHash?.slice(0, 12) ?? '—'})`
+          )
+          .join(' · ')}.`
+      );
+    } else {
+      lines.push('**RL Policy Registry:** All monitored sport partitions are currently UNDEPLOYED.');
+    }
+  }
+
+  if (cards.rlSignals && cards.rlSignals.length > 0) {
+    const active = cards.rlSignals.filter((s) => s.verdictStatus === 'ACTIVE_SIGNAL');
+    const vetoes = cards.rlSignals.filter((s) => s.verdictStatus === 'VETOED_BY_GUARDRAIL');
+    lines.push(
+      `**RL Live Signals:** ${cards.rlSignals.length} evaluated (${active.length} active · ${vetoes.length} guardrail-vetoed to 0.00u).`
     );
   }
 
@@ -1467,9 +1506,41 @@ export async function runTradingDeskChat(
   }
 
   // Single Source of Truth UI-to-LLM Parity: always include active Live Calibrated Edges
-  // (from getAuditedSlate) whenever market/betting domains are active so the LLM sees the
-  // exact calibrated cards displayed in the UI sidebar (including book attribution & EV).
+  // & Read-Only Deployed RL Policy Consensus whenever market/RL domains are active.
+  const asksRlSignalsInMessage =
+    /\b(rl|reinforcement|gbdt|xgboost|xgb-distill|deployed polic|provenance|wilcoxon|fade public|public bias|abstain filter)\b/i.test(
+      message
+    );
+  const rlRegistryFilter: RlSportKey | 'ALL' = (RL_SPORT_KEYS as readonly string[]).includes(
+    intent.sportDomain.toUpperCase()
+  )
+    ? (intent.sportDomain.toUpperCase() as RlSportKey)
+    : 'ALL';
+  const rlRegistrySnapshot = getReadOnlyPolicyRegistry(rlRegistryFilter);
+  if (asksRlSignalsInMessage || rlRegistrySnapshot.deployedCount > 0) {
+    briefingData.rlPolicyConsensus = {
+      deployedCount: rlRegistrySnapshot.deployedCount,
+      policies: rlRegistrySnapshot.policies.map((p) => ({
+        sport: p.sport,
+        status: p.status,
+        agentId: p.agentId,
+        rewardObjective: p.rewardObjective,
+        wilcoxonPValue: p.wilcoxonPValue,
+        calibrationEce: p.calibrationEce,
+        netProfitPct: p.netProfitPct,
+        provenanceHashPrefix: p.provenanceHash ? p.provenanceHash.slice(0, 12) : null,
+        provenanceHash: p.provenanceHash,
+        topFeatureSplits: p.topFeatureSplits.slice(0, 3),
+      })),
+      signals: [] as unknown[],
+    };
+    if (asksRlSignalsInMessage) {
+      deskCards.rlPolicies = rlRegistrySnapshot.policies;
+    }
+  }
+
   if (
+    asksRlSignalsInMessage ||
     intent.domains.some(
       (d) => d === 'odds_arb' || d === 'props_sgp' || d === 'team_segments' || d === 'live_inplay'
     )
@@ -1514,6 +1585,44 @@ export async function runTradingDeskChat(
               status: r.audit.auditedStatus,
             })),
           };
+
+          if (asksRlSignalsInMessage || rlRegistrySnapshot.deployedCount > 0) {
+            const evaluatedRlSignals: LivePolicySlateSignal[] = [];
+            for (const row of slate.rows.slice(0, 14)) {
+              const sig = evaluateAuditedRowWithRlPolicy(row, {
+                bankroll: intent.bankroll,
+              });
+              if (!sig) continue;
+              if (asksRlSignalsInMessage || sig.deploymentStatus === 'DEPLOYED') {
+                evaluatedRlSignals.push(sig);
+              }
+            }
+            if (evaluatedRlSignals.length > 0) {
+              const existingConsensus = (briefingData.rlPolicyConsensus as Record<string, unknown>) || {};
+              briefingData.rlPolicyConsensus = {
+                ...existingConsensus,
+                signals: evaluatedRlSignals.slice(0, 10).map((s) => ({
+                  eventId: s.eventId,
+                  eventName: s.eventName,
+                  sport: s.sport,
+                  deploymentStatus: s.deploymentStatus,
+                  agentId: s.agentId,
+                  action: s.action,
+                  stakeTier: s.stakeTier,
+                  recommendedUnits: s.recommendedUnits,
+                  deskAgreement: s.deskAgreement,
+                  verdictStatus: s.verdictStatus,
+                  guardrailVeto: s.guardrailVeto,
+                  wilcoxonPValue: s.wilcoxonPValue,
+                  provenanceHashPrefix: s.provenanceHash ? s.provenanceHash.slice(0, 12) : null,
+                  rationale: s.rationale,
+                })),
+              };
+              if (asksRlSignalsInMessage || evaluatedRlSignals.some((s) => s.deploymentStatus === 'DEPLOYED')) {
+                deskCards.rlSignals = evaluatedRlSignals.slice(0, 8);
+              }
+            }
+          }
         })
         .catch(() => {})
     );
@@ -1960,6 +2069,8 @@ export async function runTradingDeskChat(
               })),
               officialInjuries: deskCards.officialInjuries?.slice(0, 8),
               crossVenue: deskCards.crossVenue?.slice(0, 6),
+              rlPolicies: deskCards.rlPolicies,
+              rlSignals: deskCards.rlSignals?.slice(0, 8),
             },
             12_000
           )}\n</live_tool_audit>`

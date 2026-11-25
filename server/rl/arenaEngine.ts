@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getAuditedSlate } from '../dvkEngine.ts';
 import { brierScore, logLoss as specLogLoss, reportCalibration } from '../../src/lib/spec/calibration.ts';
 import { clampDecimal } from '../../src/lib/spec/oddsMath.ts';
 import { normalizeIngestedMarketType } from '../../src/lib/marketIsolation.ts';
+import { buildLiveClaimFromAuditedRow } from '../../src/lib/rl/liveClaimAdapter.ts';
 import {
   DEFAULT_GBDT_PARAMS,
   trainGbdtEnsemble,
@@ -46,6 +46,7 @@ import {
   type BaselineAgentId,
   type ClaimAuditRow,
   type ClaimRecord,
+  type FeatureImportanceEntry,
   type HyperparamSweepEntry,
   type JointAction,
   type PolicyDeploymentRecord,
@@ -98,6 +99,8 @@ export class RlArenaEngine {
   private readonly learnedPolicies = new Map<string, AgentPolicyState>();
   private readonly cachedSummaries = new Map<string, CachedArenaEntry>();
   private frameCounter = 0;
+  private lastCheckpointsMtimeMs = 0;
+  private lastCheckpointsPath = '';
 
   constructor() {
     this.emitter.setMaxListeners(50);
@@ -108,12 +111,36 @@ export class RlArenaEngine {
     return `${sport}::${agentId}`;
   }
 
+  syncCheckpointsIfNewerOnDisk(): void {
+    const filePath = resolveCheckpointsPath();
+    if (!fs.existsSync(filePath)) {
+      if (this.lastCheckpointsPath === filePath && this.lastCheckpointsMtimeMs !== 0) {
+        this.lastCheckpointsMtimeMs = 0;
+      }
+      return;
+    }
+    try {
+      const stat = fs.statSync(filePath);
+      if (filePath !== this.lastCheckpointsPath || stat.mtimeMs > this.lastCheckpointsMtimeMs) {
+        this.reloadCheckpointsFromDisk();
+      }
+    } catch {
+      // ignore stat race
+    }
+  }
+
   reloadCheckpointsFromDisk(): void {
     this.deployedPolicies.clear();
     this.learnedPolicies.clear();
     const filePath = resolveCheckpointsPath();
-    if (!fs.existsSync(filePath)) return;
+    this.lastCheckpointsPath = filePath;
+    if (!fs.existsSync(filePath)) {
+      this.lastCheckpointsMtimeMs = 0;
+      return;
+    }
     try {
+      const stat = fs.statSync(filePath);
+      this.lastCheckpointsMtimeMs = stat.mtimeMs;
       const raw = fs.readFileSync(filePath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedCheckpointPayload>;
       if (parsed.deployedPolicies && typeof parsed.deployedPolicies === 'object') {
@@ -161,6 +188,12 @@ export class RlArenaEngine {
       const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
       fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
       fs.renameSync(tmpPath, filePath);
+      try {
+        this.lastCheckpointsPath = filePath;
+        this.lastCheckpointsMtimeMs = fs.statSync(filePath).mtimeMs;
+      } catch {
+        // ignore stat failure after write
+      }
     } catch (err) {
       console.warn(
         '[rlArenaEngine] Failed to persist checkpoints to disk:',
@@ -171,6 +204,21 @@ export class RlArenaEngine {
 
   getLearnedPolicyCheckpoint(sport: RlSportKey, agentId: AdaptiveAgentId): AgentPolicyState | null {
     return this.learnedPolicies.get(this.learnedKey(sport, agentId)) ?? null;
+  }
+
+  getTopFeatureSplits(sport: RlSportKey, agentId: AdaptiveAgentId, limit = 5): FeatureImportanceEntry[] {
+    const learned = this.getLearnedPolicyCheckpoint(sport, agentId);
+    if (learned?.gbdtEnsemble?.fScores && learned.gbdtEnsemble.fScores.length > 0) {
+      return learned.gbdtEnsemble.fScores.slice(0, limit);
+    }
+    for (const entry of this.cachedSummaries.values()) {
+      if (entry.summary.sport !== sport) continue;
+      const agent = entry.summary.agents.find((a) => a.agentId === agentId);
+      if (agent?.fScores && agent.fScores.length > 0) {
+        return agent.fScores.slice(0, limit);
+      }
+    }
+    return [];
   }
 
   private emitFrame(input: {
@@ -958,6 +1006,7 @@ export class RlArenaEngine {
     rewardObjective: RewardObjectiveId;
   }): Promise<{ evaluatedCount: number; frames: TelemetryFrame[] }> {
     const domain = options.sport.toLowerCase();
+    const { getAuditedSlate } = await import('../dvkEngine.ts');
     const slate = await getAuditedSlate({ domain });
     const emitted: TelemetryFrame[] = [];
 
@@ -993,40 +1042,10 @@ export class RlArenaEngine {
     }
 
     for (const row of rows) {
-      const mkt = normalizeIngestedMarketType(row.audit.market, { domain });
-      const isolationKey = buildIsolationPartitionKey(options.sport, mkt);
-      const decOdds = clampDecimal(row.audit.decimalOdds ?? 1.91);
-      const devigProb = row.audit.deviggedImpliedProb ?? 0.5;
-      const oppOdds = clampDecimal(1 / Math.max(0.05, 1 - devigProb + 0.02));
       const now = Date.now();
-
-      const liveClaim: ClaimRecord = {
-        claimId: `live_${row.audit.eventId}_${mkt}`,
-        sport: options.sport,
-        marketType: mkt,
-        isolationKey,
-        eventId: row.audit.eventId,
-        eventName: row.audit.eventName,
-        scenario: 'BALANCED_ECOLOGY',
-        openTs: now,
-        settledTs: now + 3600_000,
-        backDecimalOdds: decOdds,
-        layDecimalOdds: oppOdds,
-        opposingDecimalOdds: oppOdds,
-        modelProb: row.audit.calibratedProb,
-        elapsedPct: row.item.status?.state === 'in' ? 0.45 : 0,
-        scoreMargin: 0,
-        momentumVelocity: 0,
-        lineSteamPts: 0,
-        crowdBackShare: 0.52,
-        crowdSample: 30,
-        epistemicUncertainty: Math.max(0.015, (1 - (row.audit.dataQuality || 0.8)) * 0.12),
-        calibrationReliability: row.audit.dataQuality || 0.82,
-        dvkOriginalSide: row.audit.auditedStatus === 'qualifies' ? 'BACK' : 'ABSTAIN',
-        dvkOriginalUnits: row.audit.calibratedStakeUnits,
-        closingDecimalOdds: decOdds,
-        settledOutcome: null,
-      };
+      const liveClaim = buildLiveClaimFromAuditedRow(row, options.sport, now);
+      const mkt = liveClaim.marketType;
+      const isolationKey = buildIsolationPartitionKey(options.sport, mkt);
 
       const state = extractStateAtOpen(liveClaim, 0);
       const action = selectPolicyAction({

@@ -1,3 +1,4 @@
+import type { RlPolicySignalSummary } from '../lib/rl/types';
 import type { DvkChatMessage, DvkParlaySummary, DvkPickCard } from '../types/dvk';
 
 export interface ParsedDvkModelOutput {
@@ -466,6 +467,9 @@ function coerceClientPickCards(raw: unknown[]): DvkPickCard[] {
       risks: Array.isArray(obj.risks)
         ? obj.risks.slice(0, 3).map((r) => clampStr(r, 180)).filter(Boolean)
         : [],
+      ...(obj.rlPolicySignal && typeof obj.rlPolicySignal === 'object'
+        ? { rlPolicySignal: obj.rlPolicySignal as RlPolicySignalSummary }
+        : {}),
     });
   }
   return cards;

@@ -38,6 +38,10 @@ export interface JointAction {
   stakeFraction: number;
   /** Probability output for Class-1 BACK [0,1]. */
   backProb: number;
+  /** Optional 3-action softmax probability for LAY_FADE [0,1]. */
+  layProb?: number;
+  /** Optional 3-action softmax probability for ABSTAIN [0,1]. */
+  abstainProb?: number;
   /** Critic / state-value estimate V_theta(s_t) or log-odds margin. */
   valueEstimate: number;
 }
@@ -320,3 +324,113 @@ export interface ArenaSimulationSummary {
   sweepResults: HyperparamSweepEntry[];
   deployedPolicy: PolicyDeploymentRecord | null;
 }
+
+export type DeploymentSignalStatus = 'DEPLOYED' | 'UNDEPLOYED' | 'SHADOW_UNVERIFIED';
+
+export type DeskAgreementStatus =
+  | 'AGREE_BACK'
+  | 'DIVERGE_LAY_FADE'
+  | 'RL_ABSTAIN_FILTER'
+  | 'GUARDRAIL_VETO'
+  | 'UNDEPLOYED';
+
+export interface ReadOnlyPolicyRegistryEntry {
+  sport: RlSportKey;
+  status: 'DEPLOYED' | 'UNDEPLOYED';
+  isolationKey: string;
+  agentId: AdaptiveAgentId | null;
+  rewardObjective: RewardObjectiveId | null;
+  deployedAt: string | null;
+  provenanceHash: string | null;
+  provenanceRuleRefs: string[];
+  wilcoxonPValue: number | null;
+  calibrationEce: number | null;
+  class1Precision: number | null;
+  class1Recall: number | null;
+  earlyStoppedRound: number | null;
+  netProfitPct: number | null;
+  topFeatureSplits: FeatureImportanceEntry[];
+}
+
+export interface ReadOnlyPolicyRegistryResponse {
+  ok: boolean;
+  generatedAt: string;
+  sportFilter: RlSportKey | 'ALL';
+  deployedCount: number;
+  policies: ReadOnlyPolicyRegistryEntry[];
+  note: string;
+}
+
+export interface RlPolicySignalSummary {
+  sport: RlSportKey;
+  deploymentStatus: DeploymentSignalStatus;
+  agentId: AdaptiveAgentId | null;
+  rewardObjective: RewardObjectiveId | null;
+  action: ActionSide | null;
+  stakeTier: StakeTier | null;
+  stakeFraction: number;
+  deskAgreement: DeskAgreementStatus;
+  verdictStatus: 'ACTIVE_SIGNAL' | 'ABSTAIN' | 'VETOED_BY_GUARDRAIL' | 'UNDEPLOYED';
+  guardrailVeto: string[];
+  backProb: number | null;
+  layProb: number | null;
+  abstainProb: number | null;
+  expectedEdge: number | null;
+  wilcoxonPValue: number | null;
+  provenanceHash: string | null;
+}
+
+export interface LivePolicySlateSignal {
+  eventId: string;
+  eventName: string;
+  league: string;
+  sport: RlSportKey;
+  marketType: string;
+  isolationKey: string;
+  pickLabel: string;
+  americanOdds: string | null;
+  decimalOdds: number | null;
+  deskStatus: 'qualifies' | 'lean' | 'pass' | 'model_only' | 'suppressed';
+  calibratedProb: number;
+  deviggedImpliedProb: number | null;
+  deploymentStatus: DeploymentSignalStatus;
+  agentId: AdaptiveAgentId | null;
+  rewardObjective: RewardObjectiveId | null;
+  provenanceHash: string | null;
+  provenanceRuleRefs: string[];
+  wilcoxonPValue: number | null;
+  action: ActionSide | null;
+  stakeTier: StakeTier | null;
+  stakeFraction: number;
+  recommendedUnits: number;
+  recommendedDollars: number | null;
+  backProb: number | null;
+  layProb: number | null;
+  abstainProb: number | null;
+  expectedEdge: number | null;
+  deskAgreement: DeskAgreementStatus;
+  verdictStatus: 'ACTIVE_SIGNAL' | 'ABSTAIN' | 'VETOED_BY_GUARDRAIL' | 'UNDEPLOYED';
+  guardrailVeto: string[];
+  stateHighlights: {
+    deviggedEdgePp: number;
+    epistemicUncertaintyPct: number;
+    marketVigPct: number;
+    elapsedPct: number;
+    scoreMargin: number;
+    lineSteamPts: number;
+  } | null;
+  rationale: string;
+}
+
+export interface LivePolicySignalsResponse {
+  ok: boolean;
+  generatedAt: string;
+  quoteTimestamp: string | null;
+  sport: RlSportKey | 'ALL';
+  totalEvaluated: number;
+  deployedCount: number;
+  vetoedCount: number;
+  signals: LivePolicySlateSignal[];
+  note: string;
+}
+

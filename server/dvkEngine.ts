@@ -52,6 +52,12 @@ import {
   getPremiumDataTiersStatus,
 } from './multiTierFeeds.ts';
 import {
+  evaluateAuditedRowWithRlPolicy,
+  getReadOnlyPolicyRegistry,
+  toCompactRlSignalSummary,
+} from './rl/livePolicySignals.ts';
+import type { LivePolicySlateSignal } from '../src/lib/rl/types.ts';
+import {
   getGroundingCircuitState,
   isBilling402Error,
   tripGrounding402Circuit,
@@ -558,6 +564,7 @@ NON-NEGOTIABLE PROTOCOL RULES:
    - **Single De-Vigged Probability Standard:** Report ONE consistent de-vigged fair probability per side/market from the context; NEVER print conflicting "consensus-de-vig" and "true price" percentages for the same line.
    - **Sharp Anchor Integrity:** Only cite Pinnacle or SGO Fair (\`verifiedSharp: true\`) as a sharp benchmark; retail-book consensus is informational only and never a sharp +EV denominator.
    - **Full Payload Awareness:** Inspect \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`multiProviderMarketContext.livePlayerProps\` (including \`blendedProjection\` and \`projVsLine\` / \`lineDelta\`), \`tightestNearArbs\`, \`middles\`, and \`topValueBets\` before ever claiming data is missing.
+13. **Deployed RL/GBDT Policy Consensus & Provenance (Read-Only):** Inspect \`rlPolicyConsensus\` in context. When a sport has a \`DEPLOYED\` policy, note Desk-RL Convergence (\`AGREE_BACK\`), Public-Bias Fade Divergence (\`DIVERGE_LAY_FADE\`), Uncertainty Abstention (\`RL_ABSTAIN_FILTER\`), or Hard Refusal Veto (\`GUARDRAIL_VETO\`), and cite the exact \`agentId\`, \`wilcoxonPValue\`, and \`sha256:<first12>\` prefix of \`provenanceHash\`. If a sport is \`UNDEPLOYED\`, state honestly that no RL policy is deployed for that sport — NEVER fabricate RL backing or override any refusal gate.
 
 STYLE:
 Sharp, concise, transparent, conversational quant desk voice. Use crisp markdown (headings, bullet lists, or compact comparison tables) so the user can scan numbers effortlessly.`;
@@ -722,7 +729,8 @@ async function callGeminiAgent(options: {
 
 function parsePickCards(
   raw: unknown,
-  auditById: Map<string, AuditedEventRow>
+  auditById: Map<string, AuditedEventRow>,
+  rlSignalById?: Map<string, LivePolicySlateSignal>
 ): DvkPickCard[] {
   if (!Array.isArray(raw)) return [];
   const cards: DvkPickCard[] = [];
@@ -738,6 +746,7 @@ function parsePickCards(
     if (matched && origin === 'worker') {
       // Anchor numeric fields directly to deterministic dvkMath audit so arithmetic is 100% auditable
       const a = matched.audit;
+      const rlSig = rlSignalById?.get(a.eventId);
       const statusMap: Record<CalibratedAudit['auditedStatus'], DvkPickCard['status']> = {
         qualifies: 'actionable',
         lean: 'lean',
@@ -779,6 +788,9 @@ function parsePickCards(
         risks: Array.isArray(obj.risks) && obj.risks.length > 0
           ? obj.risks.slice(0, 3).map((r) => clampString(r, 180)).filter(Boolean)
           : a.topRisks,
+        ...(rlSig && rlSig.deploymentStatus !== 'UNDEPLOYED'
+          ? { rlPolicySignal: toCompactRlSignalSummary(rlSig) }
+          : {}),
       });
     } else {
       const toNumOrNull = (v: unknown) => {
@@ -882,10 +894,12 @@ function mapWorkerDeskToDvkResponse(options: {
   geminiStatus: ProviderRunStatus;
   deepseekStatus: ProviderRunStatus;
   auditById?: Map<string, AuditedEventRow>;
+  rlSignalById?: Map<string, LivePolicySlateSignal>;
 }): DvkChatResponse {
   const { workerChat, latencyMs, nowIso, quoteTimestamp, mode, health, protocolSteps, warnings } =
     options;
   const auditById = options.auditById || new Map<string, AuditedEventRow>();
+  const rlSignalById = options.rlSignalById;
 
   const workerDeskStatus: ProviderRunStatus = {
     used: true,
@@ -968,6 +982,7 @@ function mapWorkerDeskToDvkResponse(options: {
     seenIds.add(entry.id);
 
     const matched = auditById.get(entry.id);
+    const rlSig = rlSignalById?.get(entry.id);
     if (matched) {
       const a = matched.audit;
       const statusMap: Record<CalibratedAudit['auditedStatus'], DvkPickCard['status']> = {
@@ -1006,6 +1021,9 @@ function mapWorkerDeskToDvkResponse(options: {
         evidenceDrivers: a.evidenceDrivers,
         agreementSummary: `${a.agreement.aligned} aligned / ${a.agreement.conflicts} dissenting`,
         risks: a.topRisks,
+        ...(rlSig && rlSig.deploymentStatus !== 'UNDEPLOYED'
+          ? { rlPolicySignal: toCompactRlSignalSummary(rlSig) }
+          : {}),
       });
     } else {
       const isModelOnly = entry.gates.includes('model-only') || entry.source === 'model';
@@ -1476,6 +1494,24 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
     });
   }
 
+  // Evaluate deployed RL/GBDT policy consensus strictly read-only across top audited candidates
+  const rlRegistry = getReadOnlyPolicyRegistry('ALL');
+  const rlSignalById = new Map<string, LivePolicySlateSignal>();
+  for (const r of mergedRanked.slice(0, 14)) {
+    const sig = evaluateAuditedRowWithRlPolicy(r, { bankroll: intent.inferredBankroll });
+    if (sig) rlSignalById.set(r.audit.eventId, sig);
+  }
+  const deployedRlSignals = Array.from(rlSignalById.values()).filter(
+    (s) => s.deploymentStatus === 'DEPLOYED'
+  );
+  if (rlRegistry.deployedCount > 0) {
+    protocolSteps.push({
+      step: 'RL & GBDT Policy Consensus Cross-Check',
+      detail: `${rlRegistry.deployedCount} deployed sport policy(ies) · ${deployedRlSignals.length} fixture(s) scored · ${deployedRlSignals.filter((s) => s.verdictStatus === 'VETOED_BY_GUARDRAIL').length} guardrail veto(es)`,
+      status: 'ok',
+    });
+  }
+
   // Build compact quantitative context packet for the AI agents
   const topDetailedCandidates = mergedRanked.slice(0, 5).map((r) => compactAuditedRowForLlm(r, true));
   const additionalCandidates = mergedRanked.slice(5, 16).map((r) => compactAuditedRowForLlm(r, false));
@@ -1712,6 +1748,39 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
     topDetailedCandidates,
     additionalCandidates,
     multiProviderMarketContext,
+    rlPolicyConsensus: {
+      deployedCount: rlRegistry.deployedCount,
+      deployedPolicies: rlRegistry.policies
+        .filter((p) => p.status === 'DEPLOYED')
+        .map((p) => ({
+          sport: p.sport,
+          agentId: p.agentId,
+          rewardObjective: p.rewardObjective,
+          wilcoxonPValue: p.wilcoxonPValue,
+          calibrationEce: p.calibrationEce,
+          netProfitPct: p.netProfitPct,
+          provenanceHashPrefix: p.provenanceHash ? p.provenanceHash.slice(0, 12) : null,
+          provenanceHash: p.provenanceHash,
+        })),
+      undeployedSports: rlRegistry.policies
+        .filter((p) => p.status === 'UNDEPLOYED')
+        .map((p) => p.sport),
+      signals: deployedRlSignals.slice(0, 8).map((s) => ({
+        eventId: s.eventId,
+        eventName: s.eventName,
+        sport: s.sport,
+        agentId: s.agentId,
+        action: s.action,
+        stakeTier: s.stakeTier,
+        recommendedUnits: s.recommendedUnits,
+        deskAgreement: s.deskAgreement,
+        verdictStatus: s.verdictStatus,
+        guardrailVeto: s.guardrailVeto,
+        wilcoxonPValue: s.wilcoxonPValue,
+        provenanceHashPrefix: s.provenanceHash ? s.provenanceHash.slice(0, 12) : null,
+        rationale: s.rationale,
+      })),
+    },
     deterministicCrossGameParlayCheck: deterministicParlayMath,
     gozaddyWeakSignalSecondOpinion: gozaddySecondOpinion,
     intentFlags: {
@@ -2046,6 +2115,7 @@ ${responseSchemaInstructions}`;
           geminiStatus,
           deepseekStatus,
           auditById,
+          rlSignalById,
         });
       }
     } catch {
@@ -2079,7 +2149,7 @@ ${responseSchemaInstructions}`;
     clampString(primary?.reply, 12000) ||
     'Audit completed, but no narrative summary was returned.';
 
-  const picks = parsePickCards(primary?.picks, auditById);
+  const picks = parsePickCards(primary?.picks, auditById, rlSignalById);
   const parlay = parseParlaySummary(primary?.parlay);
 
   const modelWarnings = Array.isArray(primary?.warnings)

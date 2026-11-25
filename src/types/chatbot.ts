@@ -1,3 +1,4 @@
+import type { LivePolicySlateSignal, ReadOnlyPolicyRegistryEntry } from '../lib/rl/types.ts';
 import type { DvkChatMode, DvkParlaySummary, DvkPickCard, DvkProtocolStep, WorkerHealthSummary } from './dvk.ts';
 import type { GroundingSource, ProviderRunStatus } from './insights.ts';
 import type {
@@ -89,6 +90,8 @@ export interface DeskStructuredCards {
   catalysts?: NewsCatalystAttribution[];
   telemetry?: FeedTelemetry[];
   compliance?: JurisdictionRule | null;
+  rlPolicies?: ReadOnlyPolicyRegistryEntry[];
+  rlSignals?: LivePolicySlateSignal[];
 }
 
 export interface DeskChatRequest {

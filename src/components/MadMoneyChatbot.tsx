@@ -2,8 +2,10 @@ import {
   AlertTriangle,
   ArrowUp,
   ArrowUpRight,
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   ExternalLink,
   History,
   MessageSquare,
@@ -81,6 +83,18 @@ const DESK_STARTER_PROMPTS: Array<{
     prompt:
       'Compare championship futures across sportsbooks vs Polymarket and Kalshi, highlighting divergences >= 4.0 pp, order-book liquidity, and fee/settlement differences.',
   },
+  {
+    domainLabel: 'RL Policy Audit',
+    label: "Audit tonight's slate against deployed RL policies",
+    subtitle: 'Checks promoted Wilcoxon-gated RL/GBDT agents, refusal vetoes, and SHA-256 provenance.',
+    prompt: "Audit tonight's slate against deployed RL policies",
+  },
+  {
+    domainLabel: 'RL Fade Divergence',
+    label: 'Where do RL policies fade public bias today?',
+    subtitle: 'Highlights LAY_FADE divergences, uncertainty abstentions, and post-gate clamps.',
+    prompt: 'Where do RL policies fade public bias today?',
+  },
 ];
 
 const FOCUS_DOMAINS = [
@@ -154,6 +168,30 @@ interface DeskStructuredCardsViewProps {
   cards: DeskStructuredCards;
 }
 
+function CopyHashButton({ hash }: { hash: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (!navigator?.clipboard?.writeText) return;
+        navigator.clipboard
+          .writeText(hash)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          })
+          .catch(() => {});
+      }}
+      title={`Copy full SHA-256: ${hash}`}
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-stone-200 dark:border-zinc-700 text-[10px] font-mono text-stone-600 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors"
+    >
+      {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+      <span>{copied ? 'Copied' : `#${hash.slice(0, 8)}`}</span>
+    </button>
+  );
+}
+
 function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
   const hasArbSection =
     (cards.arbs && cards.arbs.length > 0) ||
@@ -171,6 +209,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
   const hasCatalysts = Boolean(cards.catalysts && cards.catalysts.length > 0);
   const hasTelemetry = Boolean(cards.telemetry && cards.telemetry.length > 0);
   const hasCompliance = Boolean(cards.compliance);
+  const hasRlPolicies = Boolean(cards.rlPolicies && cards.rlPolicies.length > 0);
+  const hasRlSignals = Boolean(cards.rlSignals && cards.rlSignals.length > 0);
 
   if (
     !hasArbSection &&
@@ -183,7 +223,9 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
     !hasCrossVenue &&
     !hasCatalysts &&
     !hasTelemetry &&
-    !hasCompliance
+    !hasCompliance &&
+    !hasRlPolicies &&
+    !hasRlSignals
   ) {
     return null;
   }
@@ -861,6 +903,130 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Read-Only RL & GBDT Policy Registry */}
+      {hasRlPolicies && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              RL &amp; GBDT Policy Registry (Read-Only)
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+              {cards.rlPolicies!.filter((p) => p.status === 'DEPLOYED').length} / {cards.rlPolicies!.length} deployed
+            </span>
+          </div>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                <th className="py-1.5 px-3 font-medium">Sport</th>
+                <th className="py-1.5 px-2 font-medium">Status</th>
+                <th className="py-1.5 px-2 font-medium">Agent · Objective</th>
+                <th className="py-1.5 px-2 font-medium text-right">Wilcoxon p</th>
+                <th className="py-1.5 px-3 font-medium text-right">Provenance</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              {cards.rlPolicies!.map((p) => (
+                <tr key={p.sport}>
+                  <td className="py-1.5 px-3 font-mono font-semibold text-stone-900 dark:text-zinc-100">
+                    {p.sport}
+                  </td>
+                  <td
+                    className={`py-1.5 px-2 font-mono font-semibold ${
+                      p.status === 'DEPLOYED'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-stone-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {p.status}
+                  </td>
+                  <td className="py-1.5 px-2 font-mono text-[11px] text-stone-700 dark:text-zinc-300">
+                    {p.agentId ? `${p.agentId} · ${p.rewardObjective}` : '—'}
+                  </td>
+                  <td className="py-1.5 px-2 text-right font-mono tabular-nums text-stone-800 dark:text-zinc-200">
+                    {p.wilcoxonPValue != null ? p.wilcoxonPValue.toFixed(4) : '—'}
+                  </td>
+                  <td className="py-1.5 px-3 text-right">
+                    {p.provenanceHash ? <CopyHashButton hash={p.provenanceHash} /> : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Read-Only RL Post-Gate Slate Signals */}
+      {hasRlSignals && (
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-stone-900 dark:text-zinc-100">
+              RL Policy Consensus &amp; Post-Gate Audit
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+              {cards.rlSignals!.length} evaluated
+            </span>
+          </div>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                <th className="py-1.5 px-3 font-medium">Event · Market</th>
+                <th className="py-1.5 px-2 font-medium">RL Action</th>
+                <th className="py-1.5 px-2 font-medium">Consensus</th>
+                <th className="py-1.5 px-2 font-medium text-right">Units</th>
+                <th className="py-1.5 px-3 font-medium text-right">Provenance</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              {cards.rlSignals!.slice(0, 8).map((s) => {
+                const isVetoOrFade =
+                  s.verdictStatus === 'VETOED_BY_GUARDRAIL' || s.deskAgreement === 'DIVERGE_LAY_FADE';
+                const isAbstain = s.deskAgreement === 'RL_ABSTAIN_FILTER';
+                const statusColor =
+                  s.deploymentStatus === 'UNDEPLOYED'
+                    ? 'text-stone-500 dark:text-zinc-400'
+                    : isVetoOrFade
+                      ? 'text-rose-700 dark:text-rose-400'
+                      : isAbstain
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-emerald-700 dark:text-emerald-400';
+
+                return (
+                  <tr key={`${s.eventId}-${s.marketType}`}>
+                    <td className="py-1.5 px-3">
+                      <div className="font-medium text-stone-900 dark:text-zinc-100">
+                        {s.eventName}
+                      </div>
+                      <div className="text-[11px] font-mono text-stone-500 dark:text-zinc-400">
+                        {s.sport} · {s.marketType} · {s.pickLabel}
+                      </div>
+                    </td>
+                    <td className={`py-1.5 px-2 font-mono font-semibold ${statusColor}`}>
+                      {s.deploymentStatus === 'UNDEPLOYED'
+                        ? 'UNDEPLOYED'
+                        : `${s.action ?? 'ABSTAIN'} ${s.stakeTier ?? 0}x`}
+                    </td>
+                    <td className={`py-1.5 px-2 font-mono text-[11px] ${statusColor}`}>
+                      {s.deskAgreement}
+                      {s.guardrailVeto.length > 0 ? ` (${s.guardrailVeto.join(',')})` : ''}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                      {s.recommendedUnits.toFixed(2)}u
+                    </td>
+                    <td className="py-1.5 px-3 text-right font-mono">
+                      {s.provenanceHash ? (
+                        <CopyHashButton hash={s.provenanceHash} />
+                      ) : (
+                        <span className="text-stone-400">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

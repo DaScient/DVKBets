@@ -684,6 +684,118 @@ async function testMountedMembersPortal(tempDataDir: string) {
           (deployJson.deployedPolicy?.provenanceRuleRefs?.length ?? 0) > 0,
         deployJson.deployedPolicy,
       );
+
+      // Verify read-only MCP/Desk registry facade reflects deployed NBA policy immediately across disk checkpoint
+      const { getReadOnlyPolicyRegistry } = await import('../server/rl/livePolicySignals.ts');
+      const { buildLiveClaimFromAuditedRow } = await import('../src/lib/rl/liveClaimAdapter.ts');
+      const regAfterDeploy = getReadOnlyPolicyRegistry('ALL');
+      const nbaPolicy = regAfterDeploy.policies.find((p) => p.sport === 'NBA');
+      const nflPolicy = regAfterDeploy.policies.find((p) => p.sport === 'NFL');
+      check(
+        'read-only RL policy registry surfaces deployed NBA hash without leaking weights and leaves NFL UNDEPLOYED',
+        nbaPolicy?.status === 'DEPLOYED' &&
+          nbaPolicy.provenanceHash === deployJson.deployedPolicy?.provenanceHash &&
+          nflPolicy?.status === 'UNDEPLOYED' &&
+          nflPolicy?.provenanceHash === null,
+        regAfterDeploy,
+      );
+
+      const soccerLiveClaim = buildLiveClaimFromAuditedRow(
+        {
+          item: {
+            id: 'soccer_1x2_live_test',
+            domain: 'soccer',
+            domainLabel: 'Soccer',
+            sport: 'soccer',
+            league: 'EPL',
+            leagueName: 'English Premier League',
+            region: 'UK',
+            name: 'Arsenal @ Liverpool',
+            start: new Date().toISOString(),
+            status: { state: 'in', completed: false, detail: '2nd Half', period: 2, clock: '62:00' },
+            home: { name: 'Liverpool', abbr: 'LIV', score: 2 },
+            away: { name: 'Arsenal', abbr: 'ARS', score: 1 },
+            odds: { provider: 'FanDuel', homeMl: 130, drawMl: 245, awayMl: 210 },
+            context: { news: [], injuries: [] },
+            prediction: {
+              market: '1x2',
+              pick: 'LIV',
+              pickName: 'Liverpool',
+              line: null,
+              price: 2.3,
+              american: '+130',
+              prob: 0.46,
+              modelHomeProb: 0.46,
+              impliedProb: 0.41,
+              edge: 0.05,
+              ev: 0.058,
+              confidence: 70,
+              band: 'strong',
+              bandNote: 'Strong confidence band',
+              verdict: 'bet',
+              stakeUnits: 0.8,
+              signals: [],
+              reasoning: [],
+              conflicts: 0,
+              dataQuality: 0.88,
+              updated: Date.now(),
+            },
+            sources: [],
+            updated: new Date().toISOString(),
+          },
+          audit: {
+            eventId: 'soccer_1x2_live_test',
+            eventName: 'Arsenal @ Liverpool',
+            domain: 'soccer',
+            leagueName: 'EPL',
+            start: new Date().toISOString(),
+            startTs: Date.now() - 3600_000,
+            pickLabel: 'Liverpool 1X2',
+            market: '1x2',
+            americanOdds: '+130',
+            decimalOdds: 2.3,
+            marketSource: 'fanduel',
+            marketProviderLabel: 'FanDuel',
+            rawProb: 0.46,
+            deviggedImpliedProb: 0.41,
+            modelOutputSpace: '3way_1x2',
+            marketVig: 0.055,
+            shrinkageLambda: 0.55,
+            calibratedProb: 0.445,
+            rawEdge: 0.05,
+            calibratedEdge: 0.035,
+            edgeThreshold: 0.025,
+            rawEv: 0.058,
+            calibratedEv: 0.024,
+            riskAdjustedEv: 0.02,
+            confidence: 70,
+            band: 'strong',
+            dataQuality: 0.88,
+            workerVerdict: 'bet',
+            workerStakeUnits: 0.8,
+            calibratedStakeUnits: 0.5,
+            calibratedStakeDollars: 50,
+            agreement: { aligned: 2, conflicts: 0, totalNonMarket: 2, netAgreementRatio: 1, demotedToLean: false, suppressed: false },
+            auditedStatus: 'qualifies',
+            refusalGates: ['LIVE_OR_EXPIRED'],
+            refusalReasons: ['Live match'],
+            isExpiredOrLive: true,
+            topRisks: [],
+            quoteTimestamp: new Date().toISOString(),
+          },
+        },
+        'SOCCER',
+      );
+      check(
+        'buildLiveClaimFromAuditedRow preserves 3-way 1x2 drawDecimalOdds, fair Lay-Home odds, and live score margin',
+        soccerLiveClaim.marketType === '1x2' &&
+          typeof soccerLiveClaim.drawDecimalOdds === 'number' &&
+          soccerLiveClaim.drawDecimalOdds > 2 &&
+          soccerLiveClaim.layDecimalOdds !== soccerLiveClaim.opposingDecimalOdds &&
+          soccerLiveClaim.scoreMargin === 1 &&
+          soccerLiveClaim.elapsedPct > 0.5,
+        soccerLiveClaim,
+      );
     } else {
       check('at least one adaptive agent passes the Wilcoxon stat gate on NBA BALANCED_ECOLOGY', false, simJson.summary?.agents);
     }

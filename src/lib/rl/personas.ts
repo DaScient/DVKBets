@@ -421,13 +421,18 @@ export function selectPolicyAction(input: {
       activeExposureFraction,
     );
     const calibratedBackProb = Math.min(0.95, Math.max(0.05, f.model_calibrated_prob * 0.78 + backProb * 0.22));
+    const xgbAbstainProb = side === 'ABSTAIN' ? Math.max(0.45, 1 - Math.abs(calibratedBackProb - 0.5) * 2) : Math.max(0.05, uncertaintyBand * 4);
+    const activeMass = Math.max(0.05, 1 - xgbAbstainProb);
+    const outSide = stakeFraction <= 0 ? 'ABSTAIN' : side;
 
     return {
-      side: stakeFraction <= 0 ? 'ABSTAIN' : side,
-      mode: resolveMode(claim, stakeFraction <= 0 ? 'ABSTAIN' : side),
+      side: outSide,
+      mode: resolveMode(claim, outSide),
       stakeTier: stakeFraction <= 0 ? 0 : tier,
       stakeFraction,
       backProb: Number(calibratedBackProb.toFixed(4)),
+      layProb: Number((activeMass * (1 - calibratedBackProb)).toFixed(4)),
+      abstainProb: Number(xgbAbstainProb.toFixed(4)),
       valueEstimate: Number(pred.margin.toFixed(4)),
     };
   }
@@ -522,6 +527,8 @@ export function selectPolicyAction(input: {
     stakeTier: stakeFraction <= 0 ? 0 : tier,
     stakeFraction,
     backProb: Number(calibratedBackProb.toFixed(4)),
+    layProb: Number(pLay.toFixed(4)),
+    abstainProb: Number(pAbstain.toFixed(4)),
     valueEstimate: Number(valueEst.toFixed(4)),
   };
 }

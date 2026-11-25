@@ -270,6 +270,54 @@ export const TOOLS: ToolDefinition[] = [
       });
     },
   },
+  {
+    name: 'dvk_rl_deployed_policies',
+    title: 'Deployed RL & GBDT policy registry (read-only)',
+    description:
+      'Read-only inspection of promoted RL and GBDT policies per isolated sport (NBA, NFL, MLB, SOCCER, NHL). Returns deployment status (DEPLOYED vs UNDEPLOYED), winning agentId, rewardObjective, Wilcoxon p-value, ECE, top GBDT split features, and 64-char SHA-256 provenanceHash. Never exposes raw weight vectors or mutates policy state.',
+    spends: false,
+    schema: {
+      sport: z
+        .enum(['ALL', 'NBA', 'NFL', 'MLB', 'SOCCER', 'NHL'])
+        .optional()
+        .describe('Optional sport partition filter (defaults to ALL).'),
+    },
+    run: async (args) => {
+      const { getReadOnlyPolicyRegistry } = await import('../../server/rl/livePolicySignals.ts');
+      const sport = (args.sport as 'ALL' | 'NBA' | 'NFL' | 'MLB' | 'SOCCER' | 'NHL' | undefined) ?? 'ALL';
+      return ok(getReadOnlyPolicyRegistry(sport));
+    },
+  },
+  {
+    name: 'dvk_rl_live_signals',
+    title: 'Live RL & GBDT post-gate slate signals (read-only)',
+    description:
+      'Evaluate live audited slate fixtures strictly read-only against promoted RL/GBDT policies for supported sports. Enforces hard refusal-gate supremacy (any gated or live-expired fixture clamps to ABSTAIN / 0.00u / VETOED_BY_GUARDRAIL) and reports UNDEPLOYED honestly when no policy is promoted.',
+    spends: false,
+    schema: {
+      sport: z
+        .enum(['ALL', 'NBA', 'NFL', 'MLB', 'SOCCER', 'NHL'])
+        .default('NBA')
+        .describe('Target sport partition (NBA, NFL, MLB, SOCCER, NHL, or ALL).'),
+      eventId: z.string().optional().describe('Optional eventId to isolate a single fixture.'),
+      bankroll: z.number().positive().optional().describe('Optional bankroll in USD for fractional Kelly dollar cap.'),
+      includeShadowWhenUndeployed: z
+        .boolean()
+        .default(false)
+        .describe('When true and no policy is promoted, evaluate a read-only SHADOW_UNVERIFIED baseline with provenanceHash=null.'),
+    },
+    run: async (args) => {
+      const { getLivePolicySlateSignals } = await import('../../server/rl/livePolicySignals.ts');
+      const sport = (args.sport as 'ALL' | 'NBA' | 'NFL' | 'MLB' | 'SOCCER' | 'NHL' | undefined) ?? 'NBA';
+      const result = await getLivePolicySlateSignals({
+        sport,
+        eventId: args.eventId as string | undefined,
+        bankroll: args.bankroll as number | undefined,
+        includeShadowWhenUndeployed: Boolean(args.includeShadowWhenUndeployed),
+      });
+      return ok(result);
+    },
+  },
 ];
 
 /**

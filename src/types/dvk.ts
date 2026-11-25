@@ -1,3 +1,4 @@
+import type { RlPolicySignalSummary } from '../lib/rl/types.ts';
 import type { GroundingSource, InsightEngineMode, ProviderRunStatus } from './insights.ts';
 import type { PredictionItem } from './prediction.ts';
 
@@ -206,6 +207,7 @@ export interface DvkPickCard {
   evidenceDrivers?: string[];
   agreementSummary?: string;
   risks: string[];
+  rlPolicySignal?: RlPolicySignalSummary | null;
 }
 
 export interface DvkParlaySummary {
