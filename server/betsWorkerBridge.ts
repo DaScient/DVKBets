@@ -1,7 +1,9 @@
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
-import betsWorker from '../bets_worker.js';
+import betsWorker, { __internals as workerInternals } from '../bets_worker.js';
 import { enforceMarketIsolationOnItem } from '../src/lib/marketIsolation.ts';
 import type { PredictionItem } from '../src/types/prediction.ts';
+import type { WorkerHealthSummary } from '../src/types/dvk.ts';
+import { applyPostGateAuditToItem, auditPredictionItem } from './dvkMath.ts';
 
 /**
  * In-process bridge executing the uploaded `bets_worker.js` Cloudflare Worker module
@@ -216,6 +218,8 @@ export function createExpressWorkerHandler(options?: {
   overridePath?: string;
   resolveEventByIndex?: boolean;
   indexQueryParam?: 'id' | 'event';
+  applyPostGateAudit?: boolean;
+  getHealth?: () => Promise<WorkerHealthSummary | null>;
 }) {
   return async (req: ExpressRequest, res: ExpressResponse): Promise<void> => {
     try {
@@ -223,6 +227,22 @@ export function createExpressWorkerHandler(options?: {
       let targetUrl = options?.overridePath
         ? `${options.overridePath}${req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''}`
         : req.originalUrl;
+
+      // When post-gate auditing is enabled and ?verdict= is passed, strip verdict from the raw worker
+      // query so we filter strictly AFTER calibration & refusal gates run (never leaking raw BETs).
+      const requestedVerdict =
+        options?.applyPostGateAudit && typeof req.query.verdict === 'string'
+          ? req.query.verdict.trim().toLowerCase()
+          : '';
+      if (requestedVerdict && targetUrl.includes('verdict=')) {
+        try {
+          const parsedUrl = new URL(targetUrl, origin);
+          parsedUrl.searchParams.delete('verdict');
+          targetUrl = `${parsedUrl.pathname}${parsedUrl.search}`;
+        } catch {
+          // Keep original targetUrl on malformed URL
+        }
+      }
 
       // Attach indexed domain/league hint for /api/event/:id, /api/explain?id=, and /api/sgp?event=
       const lookupId =
@@ -272,10 +292,24 @@ export function createExpressWorkerHandler(options?: {
       });
 
       // Fallback to indexed cached item if /api/event/:id returned 404 from a rotated feed window
+      // Re-run post-gate audit at current Date.now() so stale cached entries enforce the 60s start-time cutoff.
       if (options?.resolveEventByIndex && workerRes.status === 404 && req.params.id) {
         const indexed = getIndexedEventEntry(req.params.id);
         if (indexed?.item) {
-          res.status(200).json({ ok: true, item: indexed.item, cached: true });
+          const isolated = enforceMarketIsolationOnItem(indexed.item);
+          const health = options?.applyPostGateAudit && options.getHealth
+            ? await options.getHealth().catch(() => null)
+            : null;
+          const finalItem = options?.applyPostGateAudit
+            ? applyPostGateAuditToItem(
+                isolated,
+                auditPredictionItem(isolated, {
+                  quoteTimestamp: new Date().toISOString(),
+                  health,
+                })
+              )
+            : isolated;
+          res.status(200).json({ ok: true, item: finalItem, cached: true });
           return;
         }
       }
@@ -334,26 +368,44 @@ export function createExpressWorkerHandler(options?: {
         return;
       }
 
-      // Buffer standard responses, enforce market-scoped isolation, & index prediction JSON
+      // Buffer standard responses, enforce market-scoped isolation, apply post-gate calibration/refusal audit, & index JSON
       const buf = Buffer.from(await workerRes.arrayBuffer());
       if (workerRes.ok && contentType.includes('application/json')) {
         try {
           const parsed = JSON.parse(buf.toString('utf8')) as {
+            generatedAt?: string;
+            count?: number;
             items?: PredictionItem[];
             item?: PredictionItem;
           };
+          const quoteTimestamp = parsed.generatedAt || new Date().toISOString();
+          const health = options?.applyPostGateAudit && options.getHealth
+            ? await options.getHealth().catch(() => null)
+            : null;
+
+          const processItem = (it: PredictionItem): PredictionItem => {
+            if (!it || typeof it !== 'object' || !it.prediction) return it;
+            const isolated = enforceMarketIsolationOnItem(it);
+            if (!options?.applyPostGateAudit) return isolated;
+            const audit = auditPredictionItem(isolated, { quoteTimestamp, health });
+            return applyPostGateAuditToItem(isolated, audit);
+          };
+
           let mutated = false;
           if (Array.isArray(parsed.items)) {
-            parsed.items = parsed.items.map((it) =>
-              it && typeof it === 'object' && it.prediction ? enforceMarketIsolationOnItem(it) : it
-            );
+            let nextItems = parsed.items.map(processItem);
+            if (requestedVerdict) {
+              nextItems = nextItems.filter((it) => it.prediction?.verdict === requestedVerdict);
+            }
+            parsed.items = nextItems;
+            if (typeof parsed.count === 'number') {
+              parsed.count = nextItems.length;
+            }
             indexPredictionItems(parsed.items);
             mutated = true;
           }
           if (parsed.item && typeof parsed.item.id === 'string') {
-            if (parsed.item.prediction) {
-              parsed.item = enforceMarketIsolationOnItem(parsed.item);
-            }
+            parsed.item = processItem(parsed.item);
             indexPredictionItems([parsed.item]);
             mutated = true;
           }
@@ -385,6 +437,81 @@ let warmupStarted = false;
  * Non-blocking warm-up of primary domains after server boot so upstream telemetry
  * (/api/health) and initial requests reflect live ESPN/FanDuel status promptly.
  */
+export interface WorkerGradedReplayEvent {
+  league: string;
+  homeName: string;
+  awayName: string;
+  homeRecord: string | null;
+  awayRecord: string | null;
+  venueHomeProb: number | null;
+  startTs: number;
+  homeMl: number | null;
+  awayMl: number | null;
+  spread: number | null;
+  total: number | null;
+  homeScore: number;
+  awayScore: number;
+}
+
+/**
+ * Extracts deterministically graded historical replay fixtures embedded inside `bets_worker.js`.
+ */
+export function getWorkerGradedReplayEvents(): WorkerGradedReplayEvent[] {
+  const fixtures = workerInternals?.REPLAY_FIXTURES as
+    | Record<
+        string,
+        {
+          events?: Array<{
+            league?: string;
+            home?: { name?: string; record?: string };
+            away?: { name?: string; record?: string };
+            venue?: { venue?: string; home?: number; away?: number } | null;
+            startTs?: number;
+            homeMl?: number | null;
+            awayMl?: number | null;
+            spread?: number | null;
+            total?: number | null;
+            actual?: { homeScore?: number; awayScore?: number } | null;
+          }>;
+        }
+      >
+    | undefined;
+  if (!fixtures || typeof fixtures !== 'object') return [];
+  const out: WorkerGradedReplayEvent[] = [];
+  for (const fx of Object.values(fixtures)) {
+    const events = Array.isArray(fx?.events) ? fx.events : [];
+    for (const ev of events) {
+      if (
+        !ev ||
+        !ev.actual ||
+        typeof ev.actual.homeScore !== 'number' ||
+        typeof ev.actual.awayScore !== 'number'
+      ) {
+        continue;
+      }
+      out.push({
+        league: String(ev.league || '').toLowerCase(),
+        homeName: String(ev.home?.name || 'Home'),
+        awayName: String(ev.away?.name || 'Away'),
+        homeRecord: typeof ev.home?.record === 'string' ? ev.home.record : null,
+        awayRecord: typeof ev.away?.record === 'string' ? ev.away.record : null,
+        venueHomeProb:
+          ev.venue && typeof ev.venue.home === 'number' && Number.isFinite(ev.venue.home)
+            ? ev.venue.home
+            : null,
+        startTs: typeof ev.startTs === 'number' && Number.isFinite(ev.startTs) ? ev.startTs : Date.now() - 86_400_000,
+        homeMl: typeof ev.homeMl === 'number' && Number.isFinite(ev.homeMl) ? ev.homeMl : null,
+        awayMl: typeof ev.awayMl === 'number' && Number.isFinite(ev.awayMl) ? ev.awayMl : null,
+        spread: typeof ev.spread === 'number' && Number.isFinite(ev.spread) ? ev.spread : null,
+        total: typeof ev.total === 'number' && Number.isFinite(ev.total) ? ev.total : null,
+        homeScore: ev.actual.homeScore,
+        awayScore: ev.actual.awayScore,
+      });
+    }
+  }
+  return out;
+}
+
 export function warmBetsWorkerCache(): void {
   if (warmupStarted) return;
   warmupStarted = true;

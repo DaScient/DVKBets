@@ -1,5 +1,6 @@
-import { ArrowUpRight, MessageSquare, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, MessageSquare, RefreshCw, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { isPregameCutoffExpired } from '../../lib/marketIsolation';
 import { fetchAuditedSlate } from '../../services/dvkApi';
 import type { AuditedEventRow, AuditedSlateResponse, CalibratedAudit } from '../../types/dvk';
 
@@ -31,8 +32,23 @@ function fmtSignedPct(v: number | null | undefined): string {
   return `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
 }
 
-function statusMeta(status: CalibratedAudit['auditedStatus']): { label: string; className: string } {
-  switch (status) {
+function statusMeta(
+  audit: CalibratedAudit,
+  isExpiredNow = false
+): { label: string; className: string } {
+  if (isExpiredNow || audit.isExpiredOrLive || audit.refusalGates.includes('LIVE_OR_EXPIRED')) {
+    return { label: 'Live / Expired', className: 'text-stone-500 dark:text-zinc-400 font-semibold' };
+  }
+  if (audit.refusalGates.includes('SIGN_MISMATCH')) {
+    return { label: 'Sign Mismatch', className: 'text-rose-700 dark:text-rose-400 font-semibold' };
+  }
+  if (audit.refusalGates.includes('DEVIG_INVARIANT_VIOLATION')) {
+    return { label: 'Feed Rejected', className: 'text-rose-700 dark:text-rose-400 font-semibold' };
+  }
+  if (audit.refusalGates.includes('MODEL_SPACE_MISMATCH')) {
+    return { label: 'Space Mismatch', className: 'text-rose-700 dark:text-rose-400 font-semibold' };
+  }
+  switch (audit.auditedStatus) {
     case 'qualifies':
       return { label: 'Qualifies', className: 'text-emerald-700 dark:text-emerald-400 font-semibold' };
     case 'lean':
@@ -63,6 +79,28 @@ export function AuditedSlateView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<AuditedSlateResponse | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const isRowExpired = useCallback(
+    (row: AuditedEventRow): boolean =>
+      Boolean(
+        row.audit.isExpiredOrLive ||
+          row.audit.refusalGates.includes('LIVE_OR_EXPIRED') ||
+          isPregameCutoffExpired({
+            startTs: row.item.startTs,
+            start: row.item.start,
+            statusState: row.item.status?.state,
+            domain: row.item.domain,
+            nowMs,
+          })
+      ),
+    [nowMs]
+  );
 
   const loadSlate = useCallback(async () => {
     setLoading(true);
@@ -85,17 +123,31 @@ export function AuditedSlateView({
     void loadSlate();
   }, [loadSlate]);
 
+  const liveQualifyingCount = useMemo(() => {
+    const rows = data?.rows || [];
+    return rows.filter(
+      (row) =>
+        row.audit.auditedStatus === 'qualifies' &&
+        row.audit.refusalGates.length === 0 &&
+        !isRowExpired(row)
+    ).length;
+  }, [data, isRowExpired]);
+
   const filteredRows = useMemo(() => {
     const rows = data?.rows || [];
     const q = search.trim().toLowerCase();
     return rows.filter((row) => {
-      if (statusFilter === 'qualifies' && row.audit.auditedStatus !== 'qualifies') return false;
-      if (statusFilter === 'lean' && row.audit.auditedStatus !== 'lean') return false;
+      const expired = isRowExpired(row);
+      const effectiveStatus = expired ? 'pass' : row.audit.auditedStatus;
+      if (statusFilter === 'qualifies' && (effectiveStatus !== 'qualifies' || row.audit.refusalGates.length > 0)) {
+        return false;
+      }
+      if (statusFilter === 'lean' && effectiveStatus !== 'lean') return false;
       if (
         statusFilter === 'pass' &&
-        row.audit.auditedStatus !== 'pass' &&
-        row.audit.auditedStatus !== 'model_only' &&
-        row.audit.auditedStatus !== 'suppressed'
+        effectiveStatus !== 'pass' &&
+        effectiveStatus !== 'model_only' &&
+        effectiveStatus !== 'suppressed'
       ) {
         return false;
       }
@@ -105,7 +157,7 @@ export function AuditedSlateView({
       }
       return true;
     });
-  }, [data, statusFilter, search]);
+  }, [data, statusFilter, search, isRowExpired]);
 
   return (
     <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
@@ -117,7 +169,7 @@ export function AuditedSlateView({
           </h1>
           <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400 mt-1">
             Live odds screened through Shin/Power de-vigging, push-adjusted break-even &amp; EV,
-            market shrinkage, non-market signal agreement, and fractional Kelly caps.
+            market shrinkage, non-market signal agreement, 60s start-time cutoff, and fractional Kelly caps.
           </p>
         </div>
 
@@ -125,7 +177,7 @@ export function AuditedSlateView({
           {data && (
             <>
               <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                {data.qualifyingCount} qualifying
+                {liveQualifyingCount} qualifying
               </span>
               <span aria-hidden="true">·</span>
               <span>{data.totalFetched} evaluated</span>
@@ -150,6 +202,36 @@ export function AuditedSlateView({
           </button>
         </div>
       </div>
+
+      {/* Upstream Context, Grounding 402 & Market Circuit Alerts */}
+      {(data?.health?.contextCircuitOpen ||
+        data?.health?.groundingDegraded ||
+        data?.health?.fanduelCircuitOpen ||
+        data?.health?.espnCircuitOpen ||
+        Boolean(data?.health?.marketCircuitWarning)) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>Upstream Feed Circuit Active — Degraded-Mode Protection Engaged</span>
+          </div>
+          {data?.health?.groundingDegraded && (
+            <p>
+              {data.health.groundingAlert ||
+                'Live web grounding degraded (HTTP 402 billing/credit depletion). Operating on free ESPN/RSS context feeds until credits are restored.'}
+            </p>
+          )}
+          {data?.health?.contextCircuitOpen && (
+            <p>
+              {data.health.contextCircuitWarning ||
+                `Context feeds degraded (${(data.health.degradedContextFeeds || []).join(', ') || 'tsdb/intel/gozaddy'}). Events without corroborated roster/injury context are blocked from qualifying.`}
+            </p>
+          )}
+          {data?.health?.marketCircuitWarning && <p>{data.health.marketCircuitWarning}</p>}
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -221,7 +303,13 @@ export function AuditedSlateView({
       {/* Top Qualifying Edges Spotlight */}
       {!loading && !error && statusFilter !== 'pass' && (() => {
         const topActionable = filteredRows
-          .filter((r) => r.audit.auditedStatus === 'qualifies' && (r.audit.calibratedEv ?? 0) > 0)
+          .filter(
+            (r) =>
+              !isRowExpired(r) &&
+              r.audit.auditedStatus === 'qualifies' &&
+              r.audit.refusalGates.length === 0 &&
+              (r.audit.calibratedEv ?? 0) > 0
+          )
           .slice(0, 3);
         if (topActionable.length === 0) return null;
         return (
@@ -356,7 +444,16 @@ export function AuditedSlateView({
             <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
               {filteredRows.slice(0, 80).map((row) => {
                 const a = row.audit;
-                const st = statusMeta(a.auditedStatus);
+                const expiredNow = isRowExpired(row);
+                const st = statusMeta(a, expiredNow);
+                const devigRejected =
+                  a.refusalGates.includes('DEVIG_INVARIANT_VIOLATION') ||
+                  a.refusalGates.includes('MODEL_SPACE_MISMATCH') ||
+                  a.refusalGates.includes('SIGN_MISMATCH');
+                const lowDq = a.dataQuality < 0.8;
+                const dqTooltip = a.dataQualityDiagnostics?.missingFeatures?.length
+                  ? `Missing for ≥80% DQ: ${a.dataQualityDiagnostics.missingFeatures.join(', ')}`
+                  : 'Meets ≥80% actionable data quality floor';
                 return (
                   <tr
                     key={a.eventId}
@@ -379,35 +476,63 @@ export function AuditedSlateView({
                       </div>
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-800 dark:text-zinc-200">
-                      {fmtPct(a.rawProb)} → {fmtPct(a.calibratedProb)}
+                      <div>
+                        {fmtPct(a.rawProb)} → {fmtPct(a.calibratedProb)}
+                      </div>
+                      {a.temperatureCalibratedProb != null && (
+                        <div className="text-[10px] text-stone-400 dark:text-zinc-500">
+                          T-cal {fmtPct(a.temperatureCalibratedProb)}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-700 dark:text-zinc-300">
-                      <div>{fmtPct(a.deviggedImpliedProb)}</div>
+                      {devigRejected ? (
+                        <div className="text-rose-700 dark:text-rose-400 font-semibold">Rejected</div>
+                      ) : (
+                        <div>{fmtPct(a.deviggedImpliedProb)}</div>
+                      )}
                       {a.breakEvenProb != null && (
                         <div className="text-[10px] text-stone-400 dark:text-zinc-500">
                           BE {fmtPct(a.breakEvenProb)}
+                          {a.devigMethod ? ` · ${a.devigMethod}` : ''}
                         </div>
                       )}
                     </td>
                     <td
                       className={`py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
-                        (a.calibratedEv ?? 0) > 0
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-rose-700 dark:text-rose-400'
+                        devigRejected || a.calibratedEv == null
+                          ? 'text-stone-400 dark:text-zinc-500'
+                          : a.calibratedEv > 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-rose-700 dark:text-rose-400'
                       }`}
                     >
-                      {fmtSignedPct(a.calibratedEv)}
+                      {devigRejected ? '—' : fmtSignedPct(a.calibratedEv)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-700 dark:text-zinc-300">
-                      {a.confidence} ({a.band}) · {Math.round(a.dataQuality * 100)}%
+                    <td
+                      className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-700 dark:text-zinc-300"
+                      title={dqTooltip}
+                    >
+                      <span>
+                        {a.confidence} ({a.band}) ·{' '}
+                      </span>
+                      <span className={lowDq ? 'text-amber-700 dark:text-amber-400 font-semibold' : ''}>
+                        {Math.round(a.dataQuality * 100)}%
+                      </span>
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-900 dark:text-zinc-100">
-                      {a.calibratedStakeUnits.toFixed(2)}u
-                      {a.calibratedStakeDollars != null ? ` ($${a.calibratedStakeDollars.toFixed(0)})` : ''}
+                      {expiredNow ? '0.00u' : `${a.calibratedStakeUnits.toFixed(2)}u`}
+                      {!expiredNow && a.calibratedStakeDollars != null
+                        ? ` ($${a.calibratedStakeDollars.toFixed(0)})`
+                        : ''}
                     </td>
                     <td className="py-3 px-3 max-w-[230px]">
                       <div className={st.className}>{st.label}</div>
-                      {a.auditedStatus === 'qualifies' && a.evidenceDrivers?.[0] ? (
+                      {expiredNow ? (
+                        <div className="text-[11px] text-stone-500 dark:text-zinc-400 truncate mt-0.5">
+                          Pre-game cutoff passed (now ≥ start − 60s)
+                        </div>
+                      ) : a.auditedStatus === 'qualifies' && a.evidenceDrivers?.[0] ? (
                         <div
                           className="text-[11px] text-stone-600 dark:text-zinc-400 truncate mt-0.5"
                           title={a.evidenceDrivers.join(' · ')}

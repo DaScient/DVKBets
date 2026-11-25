@@ -26,6 +26,11 @@ import {
   fetchPlayerPropsBoard,
   getPremiumDataTiersStatus,
 } from './multiTierFeeds.ts';
+import {
+  getGroundingCircuitState,
+  isBilling402Error,
+  tripGrounding402Circuit,
+} from './groundingCircuit.ts';
 
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 const DEEPSEEK_PRIMARY_MODEL = 'deepseek-reasoner';
@@ -49,7 +54,7 @@ function createGeminiClient(): GoogleGenAI | null {
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'DVKbets/1.0',
+        'User-Agent': 'aistudio-build',
       },
     },
   });
@@ -69,6 +74,7 @@ export function getEngineStatus(): EngineStatusResponse {
       fallbackModel: DEEPSEEK_FALLBACK_MODEL,
       role: 'Quantitative Edge Audit, Multi-Book Verification & Predictive Strategy',
     },
+    grounding: getGroundingCircuitState(),
     dataTiers: getPremiumDataTiersStatus(),
   };
 }
@@ -183,6 +189,9 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
 
 function formatErrorMessage(err: unknown, providerLabel: string): string {
   const raw = err instanceof Error ? err.message : String(err);
+  if (isBilling402Error(err)) {
+    return `${providerLabel} live grounding billing/credit depleted (HTTP 402). Operating in explicit degraded mode without paid web search.`;
+  }
   if (raw.includes('API_KEY_INVALID') || raw.includes('401') || raw.includes('403')) {
     return `${providerLabel} authentication failed. Verify the secret in Settings > Secrets.`;
   }
@@ -305,6 +314,8 @@ interface GeminiCallResult {
   text: string;
   sources: GroundingSource[];
   latencyMs: number;
+  degradedMode?: boolean;
+  groundingWarning?: string | null;
 }
 
 async function callGeminiGrounded(options: {
@@ -319,8 +330,12 @@ async function callGeminiGrounded(options: {
   }
 
   const started = Date.now();
-  const response = await withRetry(async () => {
-    return ai.models.generateContent({
+  const wantsSearch = options.useSearch !== false;
+  const circuitBefore = getGroundingCircuitState();
+  const allowSearch = wantsSearch && !circuitBefore.open;
+
+  const invoke = async (enableSearch: boolean) =>
+    ai.models.generateContent({
       model: GEMINI_MODEL,
       contents: options.prompt,
       config: {
@@ -328,10 +343,29 @@ async function callGeminiGrounded(options: {
         thinkingConfig: {
           thinkingLevel: options.thinkingLevel ?? ThinkingLevel.LOW,
         },
-        ...(options.useSearch !== false ? { tools: [{ googleSearch: {} }] } : {}),
+        ...(enableSearch ? { tools: [{ googleSearch: {} }] } : {}),
       },
     });
-  }, 1);
+
+  let response: Awaited<ReturnType<typeof invoke>>;
+  let degradedMode = wantsSearch && !allowSearch;
+  let groundingWarning: string | null = degradedMode ? circuitBefore.alert : null;
+
+  try {
+    response = await withRetry(() => invoke(allowSearch), 1);
+  } catch (err) {
+    if (allowSearch && isBilling402Error(err)) {
+      const reason = err instanceof Error ? err.message.slice(0, 180) : 'HTTP 402 billing/credit depletion';
+      tripGrounding402Circuit(reason);
+      const state = getGroundingCircuitState();
+      degradedMode = true;
+      groundingWarning = state.alert;
+      // Retry explicitly in degraded mode (without paid Google Search grounding tool)
+      response = await invoke(false);
+    } else {
+      throw err;
+    }
+  }
 
   const text = (response.text ?? '').trim();
   if (!text) {
@@ -340,8 +374,10 @@ async function callGeminiGrounded(options: {
 
   return {
     text,
-    sources: extractGroundingSources(response),
+    sources: degradedMode ? [] : extractGroundingSources(response),
     latencyMs: Date.now() - started,
+    degradedMode,
+    groundingWarning,
   };
 }
 

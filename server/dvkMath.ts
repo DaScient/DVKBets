@@ -1,18 +1,33 @@
 import type {
   CalibratedAudit,
+  DataQualityDiagnostics,
   MarketSourceType,
   RefusalGateCode,
   SignalAgreementAudit,
   WorkerHealthSummary,
 } from '../src/types/dvk.ts';
 import type { PredictionItem } from '../src/types/prediction.ts';
-import { devigAuto, shinDevig } from '../src/lib/spec/devig.ts';
+import {
+  DEFAULT_CALIBRATION_TEMPERATURE,
+  MIN_DATA_QUALITY_ACTIONABLE,
+  assertDevigSanity,
+  blendLogOdds,
+  devigValidated,
+  shinDevig,
+  temperatureScaleProb,
+  temperatureScaleThreeWay,
+} from '../src/lib/spec/devig.ts';
 import {
   breakEvenProb as specBreakEvenProb,
   evPerUnit as specEvPerUnit,
   kellyFraction as specKellyFraction,
   probToAmericanOdds,
 } from '../src/lib/spec/oddsMath.ts';
+import {
+  isPregameCutoffExpired,
+  normalizeIngestedMarketType,
+} from '../src/lib/marketIsolation.ts';
+import { checkMoneylineSpreadSignSanity, teamsMatchStrict } from './teamMatching.ts';
 
 export { probToAmericanOdds };
 
@@ -46,7 +61,8 @@ export const SPEC_CONSTANTS = {
   LAMBDA_MODEL_ONLY: 0.4,
   EDGE_THRESHOLD_FANDUEL: 0.025,
   EDGE_THRESHOLD_ESPN: 0.035,
-  MIN_DATA_QUALITY_ACTIONABLE: 0.35,
+  MIN_DATA_QUALITY_ACTIONABLE: MIN_DATA_QUALITY_ACTIONABLE, // 0.80 actionable DQ gate
+  MODEL_CALIBRATION_TEMPERATURE: DEFAULT_CALIBRATION_TEMPERATURE, // 1.02 calibrated standalone OOS temperature scaling (Item 5)
   MIN_NET_AGREEMENT_ACTIONABLE: 0.5,
   SINGLE_KELLY_FRACTION: 0.25,
   PARLAY_KELLY_FRACTION: 0.15,
@@ -153,20 +169,31 @@ export function detectMarketSource(item: PredictionItem): {
 }
 
 /**
- * Computes exact n-way (Shin for 3-way / high-vig / skewed markets, multiplicative for balanced 2-way)
- * de-vigged implied probability for the selected market.
+ * Computes exact n-way (Shin for 3-way / soccer / high-vig / skewed markets, Power/multiplicative
+ * for 2-way) de-vigged implied probability for the selected market, enforcing the hard sanity
+ * check that `devig_prob < breakeven_prob` on every positive-vig book.
  */
 export function resolveSelectedMarketDevig(item: PredictionItem): {
   impliedProb: number | null;
   vig: number | null;
   decimalOdds: number | null;
   americanOdds: string | null;
+  method: 'shin' | 'power' | 'multiplicative' | 'additive' | 'direct' | null;
+  devigViolation: string | null;
+  threeWayMarketProbs?: { home: number; draw: number; away: number } | null;
 } {
   const p = item.prediction;
   const odds = item.odds;
+  const normalizedMarket = normalizeIngestedMarketType(item.selected_pick?.market_type || p.market, {
+    pick: item.selected_pick?.selection_side || p.pick,
+    selection: item.selected_pick?.selection || p.pickName,
+    domain: item.domain,
+    line: item.selected_pick?.line_value ?? p.line,
+    hasTotalOdds: odds?.total != null,
+  });
 
   // Prediction markets (Polymarket): impliedProb is direct market price, decimal = 1 / impliedProb
-  if (p.market === 'market' || item.domain === 'markets') {
+  if (normalizedMarket === 'market' || item.domain === 'markets') {
     const implied = p.impliedProb != null && p.impliedProb > 0 && p.impliedProb < 1 ? p.impliedProb : null;
     const decFromPrice = americanToDecimal(p.price);
     const dec = decFromPrice ?? (implied ? 1 / implied : null);
@@ -175,85 +202,199 @@ export function resolveSelectedMarketDevig(item: PredictionItem): {
       vig: 0.02, // Polymarket typical spread/fee proxy
       decimalOdds: dec,
       americanOdds: p.american ?? decimalToAmerican(dec),
+      method: 'direct',
+      devigViolation: null,
     };
   }
 
   // Total / Team total market (Over / Under)
-  if ((p.market === 'total' || p.market === 'team_total') && odds && odds.overPrice != null && odds.underPrice != null) {
-    const devig = multiplicativeDevigTwoWay(odds.overPrice, odds.underPrice);
-    const isOver = p.pick === 'over';
+  if ((normalizedMarket === 'total' || normalizedMarket === 'team_total') && odds && odds.overPrice != null && odds.underPrice != null) {
+    const dOver = americanToDecimal(odds.overPrice);
+    const dUnder = americanToDecimal(odds.underPrice);
+    const isOver = p.pick === 'over' || /\bover\b/i.test(p.pickName || '');
     const sidePrice = p.price ?? (isOver ? odds.overPrice : odds.underPrice);
     const dec = americanToDecimal(sidePrice);
-    if (devig) {
+    if (dOver && dUnder) {
+      const check = devigValidated([dOver, dUnder], { marketType: normalizedMarket, sport: item.domain });
+      if (!check.ok) {
+        return {
+          impliedProb: null,
+          vig: null,
+          decimalOdds: dec,
+          americanOdds: p.american ?? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`),
+          method: null,
+          devigViolation: check.reason,
+        };
+      }
       return {
-        impliedProb: isOver ? devig.probA : devig.probB,
-        vig: devig.vig,
+        impliedProb: isOver ? check.result.probs[0] : check.result.probs[1],
+        vig: check.result.vig,
         decimalOdds: dec,
         americanOdds: p.american ?? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`),
+        method: check.result.method,
+        devigViolation: null,
       };
     }
   }
 
   // Spread / Asian handicap / Puck line / Run line market (Home / Away)
   if (
-    (p.market === 'spread' || p.market === 'asian_handicap' || p.market === 'puck_line' || p.market === 'run_line') &&
+    (normalizedMarket === 'spread' || normalizedMarket === 'asian_handicap' || normalizedMarket === 'puck_line' || normalizedMarket === 'run_line') &&
     odds &&
     odds.spreadHomePrice != null &&
     odds.spreadAwayPrice != null
   ) {
     const dHome = americanToDecimal(odds.spreadHomePrice);
     const dAway = americanToDecimal(odds.spreadAwayPrice);
-    const devig = dHome && dAway ? devigAuto([dHome, dAway]) : null;
     const isHome = p.pick === 'home';
     const sidePrice = p.price ?? (isHome ? odds.spreadHomePrice : odds.spreadAwayPrice);
     const dec = americanToDecimal(sidePrice);
-    if (devig) {
+    if (dHome && dAway) {
+      const check = devigValidated([dHome, dAway], { marketType: p.market, sport: item.domain });
+      if (!check.ok) {
+        return {
+          impliedProb: null,
+          vig: null,
+          decimalOdds: dec,
+          americanOdds: p.american ?? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`),
+          method: null,
+          devigViolation: check.reason,
+        };
+      }
       return {
-        impliedProb: isHome ? devig.probs[0] : devig.probs[1],
-        vig: devig.overround,
+        impliedProb: isHome ? check.result.probs[0] : check.result.probs[1],
+        vig: check.result.vig,
         decimalOdds: dec,
         americanOdds: p.american ?? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`),
+        method: check.result.method,
+        devigViolation: null,
       };
     }
   }
 
-  // 3-way 1x2 market (Shin de-vig prevents longshot draw/underdog distortion)
-  if (p.market === '1x2' && odds && odds.homeMl != null && odds.drawMl != null && odds.awayMl != null) {
+  // 3-way 1x2 market (MANDATORY for soccer h2h/1x2 or whenever drawMl is present)
+  const isThreeWaySoccer =
+    p.market === '1x2' ||
+    (p.market === 'moneyline' && (item.domain === 'soccer' || odds?.drawMl != null));
+
+  if (isThreeWaySoccer) {
+    const sidePrice =
+      p.price ??
+      (p.pick === 'home' ? odds?.homeMl : p.pick === 'draw' ? odds?.drawMl : odds?.awayMl) ??
+      null;
+    const dec = americanToDecimal(sidePrice);
+    const americanStr =
+      p.american ?? (sidePrice != null ? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`) : null);
+
+    if (!odds || odds.homeMl == null || odds.drawMl == null || odds.awayMl == null) {
+      return {
+        impliedProb: null,
+        vig: null,
+        decimalOdds: dec,
+        americanOdds: americanStr,
+        method: null,
+        devigViolation:
+          '3-way market feed missing Draw price (home/draw/away required); refusing 2-way normalization that inflates devig_prob above break-even.',
+      };
+    }
+
     const dHome = americanToDecimal(odds.homeMl);
     const dDraw = americanToDecimal(odds.drawMl);
     const dAway = americanToDecimal(odds.awayMl);
-    const shin = dHome && dDraw && dAway ? shinDevig([dHome, dDraw, dAway]) : null;
-    const sidePrice = p.price ?? (p.pick === 'home' ? odds.homeMl : p.pick === 'draw' ? odds.drawMl : odds.awayMl);
-    const dec = americanToDecimal(sidePrice);
-    if (shin) {
+    if (!dHome || !dDraw || !dAway) {
       return {
-        impliedProb: p.pick === 'home' ? shin.probs[0] : p.pick === 'draw' ? shin.probs[1] : shin.probs[2],
-        vig: shin.overround,
+        impliedProb: null,
+        vig: null,
         decimalOdds: dec,
-        americanOdds: p.american ?? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`),
+        americanOdds: americanStr,
+        method: null,
+        devigViolation: 'Invalid decimal odds on one or more 3-way (Home/Draw/Away) outcomes.',
       };
     }
+
+    const shin = shinDevig([dHome, dDraw, dAway]);
+    if (!shin) {
+      return {
+        impliedProb: null,
+        vig: null,
+        decimalOdds: dec,
+        americanOdds: americanStr,
+        method: null,
+        devigViolation: 'Shin 3-way de-vig failed to converge.',
+      };
+    }
+
+    const sanity = assertDevigSanity([dHome, dDraw, dAway], shin.probs, shin.overround);
+    if (!sanity.ok) {
+      return {
+        impliedProb: null,
+        vig: shin.vig,
+        decimalOdds: dec,
+        americanOdds: americanStr,
+        method: 'shin',
+        devigViolation: sanity.reason || '3-way Shin de-vig failed devig < break-even sanity assertion.',
+      };
+    }
+
+    const selectedImplied =
+      p.pick === 'home' ? shin.probs[0] : p.pick === 'draw' ? shin.probs[1] : shin.probs[2];
+    if (dec != null && selectedImplied >= 1 / dec - 1e-6) {
+      return {
+        impliedProb: null,
+        vig: shin.vig,
+        decimalOdds: dec,
+        americanOdds: americanStr,
+        method: 'shin',
+        devigViolation: `Selected side devig_prob (${(selectedImplied * 100).toFixed(2)}%) >= break-even (${((1 / dec) * 100).toFixed(2)}%) — feed rejected.`,
+      };
+    }
+
+    return {
+      impliedProb: selectedImplied,
+      vig: shin.vig,
+      decimalOdds: dec,
+      americanOdds: americanStr,
+      method: 'shin',
+      devigViolation: null,
+      threeWayMarketProbs: {
+        home: Number(shin.probs[0].toFixed(4)),
+        draw: Number(shin.probs[1].toFixed(4)),
+        away: Number(shin.probs[2].toFixed(4)),
+      },
+    };
   }
 
-  // Moneyline / Draw No Bet market (auto-selects Shin on skewed/high-vig markets like MMA)
+  // 2-way Moneyline / Draw No Bet market (auto-selects Shin on skewed/high-vig markets like MMA)
   if ((p.market === 'moneyline' || p.market === 'draw_no_bet') && odds && odds.homeMl != null && odds.awayMl != null) {
     const dHome = americanToDecimal(odds.homeMl);
     const dAway = americanToDecimal(odds.awayMl);
-    const devig = dHome && dAway ? devigAuto([dHome, dAway]) : null;
     const isHome = p.pick === 'home';
     const sidePrice = p.price ?? (isHome ? odds.homeMl : odds.awayMl);
     const dec = americanToDecimal(sidePrice);
-    if (devig) {
+    if (dHome && dAway) {
+      const check = devigValidated([dHome, dAway], { marketType: p.market, sport: item.domain });
+      if (!check.ok) {
+        return {
+          impliedProb: null,
+          vig: null,
+          decimalOdds: dec,
+          americanOdds: p.american ?? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`),
+          method: null,
+          devigViolation: check.reason,
+        };
+      }
       return {
-        impliedProb: isHome ? devig.probs[0] : devig.probs[1],
-        vig: devig.overround,
+        impliedProb: isHome ? check.result.probs[0] : check.result.probs[1],
+        vig: check.result.vig,
         decimalOdds: dec,
         americanOdds: p.american ?? (sidePrice > 0 ? `+${sidePrice}` : `${sidePrice}`),
+        method: check.result.method,
+        devigViolation: null,
       };
     }
   }
 
-  // Fallback to worker fields
+  // Fallback to worker fields (still enforces devig < break-even when executable odds exist)
   const dec = americanToDecimal(p.price);
   const rawImp = p.price != null ? americanToRawImplied(p.price) : null;
   let implied: number | null = null;
@@ -266,11 +407,25 @@ export function resolveSelectedMarketDevig(item: PredictionItem): {
     implied = p.impliedProb;
   }
 
+  let devigViolation: string | null = null;
+  if (implied != null && dec != null && dec > 1 && implied >= 1 / dec - 1e-6) {
+    devigViolation = `Fallback devig_prob (${(implied * 100).toFixed(2)}%) >= break-even (${((1 / dec) * 100).toFixed(2)}%) — feed rejected.`;
+    implied = null;
+  }
+
+  const rawMethod = odds?.implied?.method;
+  const normalizedMethod: 'shin' | 'power' | 'multiplicative' | 'additive' | 'direct' =
+    rawMethod === 'shin' || rawMethod === 'power' || rawMethod === 'additive' || rawMethod === 'direct'
+      ? rawMethod
+      : 'multiplicative';
+
   return {
     impliedProb: implied,
     vig: odds?.implied?.vig ?? null,
     decimalOdds: dec,
     americanOdds: p.american ?? (p.price != null ? (p.price > 0 ? `+${p.price}` : `${p.price}`) : null),
+    method: normalizedMethod,
+    devigViolation,
   };
 }
 
@@ -281,7 +436,14 @@ export function formatPickDisplay(item: PredictionItem): string {
     if (p.market === 'draw_no_bet') return `${p.pickName} (DNB)`;
     return `${p.pickName}${p.market === 'moneyline' ? ' ML' : ''}`;
   }
-  if (p.market === 'total' || p.market === 'team_total') {
+  const resolvedMkt = normalizeIngestedMarketType(item.selected_pick?.market_type || p.market, {
+    pick: item.selected_pick?.selection_side || p.pick,
+    selection: item.selected_pick?.selection || p.pickName,
+    domain: item.domain,
+    line: item.selected_pick?.line_value ?? p.line,
+    hasTotalOdds: item.odds?.total != null,
+  });
+  if (resolvedMkt === 'total' || resolvedMkt === 'team_total') {
     const prefix = p.pick === 'over' ? 'Over' : p.pick === 'under' ? 'Under' : p.pickName;
     return `${prefix} ${p.line}`;
   }
@@ -291,7 +453,14 @@ export function formatPickDisplay(item: PredictionItem): string {
 
 export function auditSignalAgreement(item: PredictionItem): SignalAgreementAudit {
   const p = item.prediction;
-  const isTotal = p.market === 'total' || p.market === 'team_total';
+  const resolvedMkt = normalizeIngestedMarketType(item.selected_pick?.market_type || p.market, {
+    pick: item.selected_pick?.selection_side || p.pick,
+    selection: item.selected_pick?.selection || p.pickName,
+    domain: item.domain,
+    line: item.selected_pick?.line_value ?? p.line,
+    hasTotalOdds: item.odds?.total != null,
+  });
+  const isTotal = resolvedMkt === 'total' || resolvedMkt === 'team_total';
 
   // Mirror bets_worker.js calibrate(): totals only count total-scoped voters;
   // side markets (ML/spread) exclude total-scoped voters.
@@ -348,32 +517,112 @@ export function auditSignalAgreement(item: PredictionItem): SignalAgreementAudit
 export function auditPredictionItem(
   item: PredictionItem,
   options: {
-    quoteTimestamp: string;
+    quoteTimestamp?: string;
     health?: WorkerHealthSummary | null;
     bankroll?: number | null;
-  }
+    nowMs?: number;
+  } = {}
 ): CalibratedAudit {
   const p = item.prediction;
-  const activeMarketEntry = item.markets?.[p.market as keyof typeof item.markets];
-  const pushProb =
-    activeMarketEntry?.push_prob != null && Number.isFinite(activeMarketEntry.push_prob) && activeMarketEntry.push_prob > 0
+  const normalizedMarket = normalizeIngestedMarketType(item.selected_pick?.market_type || p.market, {
+    pick: item.selected_pick?.selection_side || p.pick,
+    selection: item.selected_pick?.selection || p.pickName,
+    domain: item.domain,
+    line: item.selected_pick?.line_value ?? p.line,
+    hasTotalOdds: item.odds?.total != null,
+  });
+  const activeMarketEntry =
+    item.markets?.[normalizedMarket as keyof typeof item.markets] ??
+    item.markets?.[p.market as keyof typeof item.markets] ??
+    (normalizedMarket === 'moneyline' && item.domain === 'soccer' ? item.markets?.['1x2'] : undefined);
+  const activeLine =
+    activeMarketEntry?.posted_line ?? item.selected_pick?.line_value ?? p.line ?? null;
+  const isHalfPointHook = activeLine != null && isHalfPointLine(activeLine);
+  const isLineMarket =
+    normalizedMarket === 'spread' || normalizedMarket === 'total' || normalizedMarket === 'team_total';
+  const canPush = isHalfPointHook
+    ? false
+    : isLineMarket && activeLine != null && Math.abs(activeLine - Math.round(activeLine)) < 1e-6;
+  // Deterministic .5 hook invariant: half-point spreads & totals can NEVER push (pushProb = 0).
+  const pushProb = isHalfPointHook
+    ? 0
+    : activeMarketEntry?.push_prob != null &&
+        Number.isFinite(activeMarketEntry.push_prob) &&
+        activeMarketEntry.push_prob > 0
       ? Math.min(0.45, activeMarketEntry.push_prob)
       : 0;
   const provenanceTier = activeMarketEntry?.provenance_tier;
 
   const { source: marketSource, providerLabel } = detectMarketSource(item);
-  const { impliedProb, vig, decimalOdds, americanOdds } = resolveSelectedMarketDevig(item);
+  const {
+    impliedProb,
+    vig,
+    decimalOdds,
+    americanOdds,
+    method: devigMethod,
+    devigViolation,
+  } = resolveSelectedMarketDevig(item);
+
+  const isThreeWayTarget =
+    p.market === '1x2' ||
+    (p.market === 'moneyline' && (item.domain === 'soccer' || item.odds?.drawMl != null));
+
+  // Verify model output space matches the market arity (3-way Win/Draw/Loss vs 2-way)
+  const rawThreeWay = activeMarketEntry?.three_way_probs ?? null;
+  let threeWayValid = false;
+  let calibratedThreeWay: { home: number; draw: number; away: number } | null = null;
+  if (
+    rawThreeWay &&
+    Number.isFinite(rawThreeWay.home) &&
+    Number.isFinite(rawThreeWay.draw) &&
+    Number.isFinite(rawThreeWay.away) &&
+    rawThreeWay.home > 0 &&
+    rawThreeWay.draw > 0 &&
+    rawThreeWay.away > 0 &&
+    Math.abs(rawThreeWay.home + rawThreeWay.draw + rawThreeWay.away - 1) <= 0.005
+  ) {
+    threeWayValid = true;
+    const [ch, cd, ca] = temperatureScaleThreeWay(
+      [rawThreeWay.home, rawThreeWay.draw, rawThreeWay.away],
+      SPEC_CONSTANTS.MODEL_CALIBRATION_TEMPERATURE
+    );
+    calibratedThreeWay = { home: ch, draw: cd, away: ca };
+  }
+
+  const modelOutputSpace: CalibratedAudit['modelOutputSpace'] = isThreeWayTarget
+    ? threeWayValid
+      ? '3way_1x2'
+      : '2way'
+    : '2way';
+  const modelSpaceMismatch = isThreeWayTarget && !threeWayValid;
 
   const rawProb = Math.min(0.99 - pushProb, Math.max(0.01, p.prob));
 
-  // §5.1 Market-specific shrinkage factor λ (mirrors bets_worker.js CAL.LAMBDA_BY_MARKET)
-  const shrinkageLambda = resolveShrinkageLambda(p.market, marketSource);
+  // Step 1: Standalone out-of-sample calibration (temperature scaling, independent of book odds)
+  const temperatureCalibratedProb =
+    isThreeWayTarget && calibratedThreeWay
+      ? p.pick === 'home'
+        ? calibratedThreeWay.home
+        : p.pick === 'draw'
+        ? calibratedThreeWay.draw
+        : calibratedThreeWay.away
+      : temperatureScaleProb(rawProb, SPEC_CONSTANTS.MODEL_CALIBRATION_TEMPERATURE);
 
-  // §5.1 prob_calibrated = impliedProb + λ * (prob - impliedProb)
-  const anchor = impliedProb ?? 0.5;
-  const calibratedProb = Number(
-    Math.min(0.99 - pushProb, Math.max(0.01, anchor + shrinkageLambda * (rawProb - anchor))).toFixed(4)
-  );
+  // Step 2: Market-blending via log-odds pooling ONLY AFTER both model and de-vigged market
+  // are confirmed in the same probability space and satisfy devig < break-even.
+  const effectiveMarketKey = isThreeWayTarget ? '1x2' : normalizedMarket;
+  const shrinkageLambda = resolveShrinkageLambda(effectiveMarketKey, marketSource);
+
+  const canBlendWithMarket =
+    impliedProb != null && devigViolation == null && !modelSpaceMismatch;
+  const calibratedProb = canBlendWithMarket
+    ? Number(
+        Math.min(
+          0.99 - pushProb,
+          Math.max(0.01, blendLogOdds(temperatureCalibratedProb, impliedProb, shrinkageLambda))
+        ).toFixed(4)
+      )
+    : Number(Math.min(0.99 - pushProb, Math.max(0.01, temperatureCalibratedProb)).toFixed(4));
 
   // §4 Edge & threshold
   const rawEdge = impliedProb != null ? Number((rawProb - impliedProb).toFixed(4)) : null;
@@ -383,7 +632,8 @@ export function auditPredictionItem(
       ? SPEC_CONSTANTS.EDGE_THRESHOLD_FANDUEL
       : SPEC_CONSTANTS.EDGE_THRESHOLD_ESPN;
 
-  // §6.1 Push-aware break-even probability & calibrated EV = p_cal * (d - 1) - (1 - p_cal - p_push)
+  // §6.1 Push-aware break-even probability & calibrated EV directly from executable decimal odds d
+  // EV = p_cal * (d - 1) - (1 - p_cal - p_push) = (p_cal * d) - 1 when p_push = 0
   const breakEven =
     decimalOdds != null && decimalOdds > 1
       ? Number(specBreakEvenProb(decimalOdds, pushProb).toFixed(4))
@@ -395,13 +645,49 @@ export function auditPredictionItem(
       : p.ev;
 
   const calibratedEv =
-    decimalOdds != null && marketSource !== null
+    decimalOdds != null && marketSource !== null && devigViolation == null && !modelSpaceMismatch
       ? Number(specEvPerUnit(calibratedProb, decimalOdds, pushProb).toFixed(4))
       : null;
 
   const dataQuality = Number(Math.min(1, Math.max(0, p.dataQuality ?? 0)).toFixed(2));
   const riskAdjustedEv =
     calibratedEv != null ? Number((calibratedEv * dataQuality).toFixed(4)) : null;
+
+  // Data-quality diagnostic breakdown (helps explain <80% DQ root causes)
+  const hasSharpRef = Boolean(
+    item.odds?.prior &&
+      (/pinnacle|fanduel|draftkings|sharp/i.test(item.odds.prior.provider || '') ||
+        item.odds.prior.implied?.home != null)
+  );
+  const hasCompleteThreeWay =
+    !isThreeWayTarget ||
+    (item.odds?.homeMl != null && item.odds?.drawMl != null && item.odds?.awayMl != null);
+  const hasTotalsOrSpread = Boolean(item.odds?.total != null || item.odds?.spread != null);
+  const hasTeamFormAndProfile = (p.signals || []).some(
+    (s) => s.key === 'form' || s.key === 'profile' || s.key === 'rating'
+  );
+  const hasLineupOrContext = Boolean(
+    (item.context?.injuries && item.context.injuries.length > 0) ||
+      (item.context?.news && item.context.news.length > 0) ||
+      item.context?.weather != null
+  );
+  const missingFeatures: string[] = [];
+  if (!hasSharpRef) missingFeatures.push('sharp reference book (Pinnacle/2nd book)');
+  if (!hasCompleteThreeWay) missingFeatures.push('3-way Draw odds');
+  if (!hasTotalsOrSpread) missingFeatures.push('totals/spread xG anchor');
+  if (!hasTeamFormAndProfile) missingFeatures.push('team form/efficiency stats');
+  if (!hasLineupOrContext) missingFeatures.push('lineup/injury/news context');
+
+  const dataQualityDiagnostics: DataQualityDiagnostics = {
+    score: dataQuality,
+    passesActionableGate: dataQuality >= SPEC_CONSTANTS.MIN_DATA_QUALITY_ACTIONABLE,
+    hasSharpReferenceBook: hasSharpRef,
+    hasCompleteThreeWayOdds: hasCompleteThreeWay,
+    hasTotalsOrSpreadAnchor: hasTotalsOrSpread,
+    hasTeamFormAndProfile,
+    hasLineupOrContext,
+    missingFeatures,
+  };
 
   // §5.3 Signal agreement & conflicts
   const agreement = auditSignalAgreement(item);
@@ -410,9 +696,105 @@ export function auditPredictionItem(
   const refusalGates: RefusalGateCode[] = [];
   const refusalReasons: string[] = [];
 
+  // Pre-calibration Moneyline-to-Spread Sign Sanity Check (quarantine SIGN_MISMATCH)
+  // Check both odds.spread AND any posted spread line on prediction.line / markets.spread so an
+  // inverted neutral-site spread line can never slip through when odds.spread is absent or divergent.
+  const isSpreadLikeMarket =
+    p.market === 'spread' ||
+    p.market === 'asian_handicap' ||
+    p.market === 'puck_line' ||
+    p.market === 'run_line';
+  const orientedPredictionHomeSpread =
+    isSpreadLikeMarket && typeof p.line === 'number' && Number.isFinite(p.line)
+      ? p.pick === 'home'
+        ? p.line
+        : p.pick === 'away'
+          ? -p.line
+          : null
+      : null;
+  const scopedSpreadEntry = item.markets?.spread;
+  const orientedScopedHomeSpread =
+    scopedSpreadEntry && typeof scopedSpreadEntry.posted_line === 'number' && Number.isFinite(scopedSpreadEntry.posted_line)
+      ? scopedSpreadEntry.pick === 'home'
+        ? scopedSpreadEntry.posted_line
+        : scopedSpreadEntry.pick === 'away'
+          ? -scopedSpreadEntry.posted_line
+          : null
+      : null;
+
+  const spreadSignCheck = checkMoneylineSpreadSignSanity({
+    homeMl: item.odds?.homeMl,
+    awayMl: item.odds?.awayMl,
+    homeSpread: item.odds?.spread ?? orientedPredictionHomeSpread ?? orientedScopedHomeSpread,
+    homeTeam: item.home?.name,
+    awayTeam: item.away?.name,
+  });
+  const secondarySpreadSignCheck =
+    spreadSignCheck.ok && orientedPredictionHomeSpread != null && item.odds?.spread != null
+      ? checkMoneylineSpreadSignSanity({
+          homeMl: item.odds?.homeMl,
+          awayMl: item.odds?.awayMl,
+          homeSpread: orientedPredictionHomeSpread,
+          homeTeam: item.home?.name,
+          awayTeam: item.away?.name,
+        })
+      : { ok: true, reason: null };
+
+  const signMismatchDetail =
+    item.odds?.signMismatch ||
+    (!spreadSignCheck.ok ? spreadSignCheck.reason : null) ||
+    (!secondarySpreadSignCheck.ok ? secondarySpreadSignCheck.reason : null);
+  if (signMismatchDetail) {
+    refusalGates.push('SIGN_MISMATCH');
+    refusalReasons.push(signMismatchDetail);
+  }
+
+  // Hard Start-Time / In-Play Cutoff Gate (now >= commence_time - 60s)
+  const isExpiredOrLive = isPregameCutoffExpired({
+    startTs: item.startTs,
+    start: item.start,
+    statusState: item.status?.state,
+    domain: item.domain,
+    nowMs: options.nowMs,
+  });
+  if (isExpiredOrLive) {
+    refusalGates.push('LIVE_OR_EXPIRED');
+    refusalReasons.push(
+      'Event is live or within the 60-second pre-game cutoff window — pre-game line is expired and not actionable.'
+    );
+  }
+
+  if (devigViolation != null) {
+    refusalGates.push('DEVIG_INVARIANT_VIOLATION');
+    refusalReasons.push(devigViolation);
+  }
+
+  if (modelSpaceMismatch) {
+    refusalGates.push('MODEL_SPACE_MISMATCH');
+    refusalReasons.push(
+      'Model emitted 2-way probabilities (excluding Draw) against a 3-way 1x2 market — blocked until 3-way Win/Draw/Loss distribution (sum = 1.0) or Draw No Bet market is used.'
+    );
+  }
+
+  // Reconcile EV vs Audit Gate consistency: positive EV cannot coexist with negative calibrated edge
+  // on the same book when pushProb == 0 (implies devig_prob >= break-even).
+  if (
+    devigViolation == null &&
+    pushProb === 0 &&
+    calibratedEv != null &&
+    calibratedEv > 0 &&
+    calibratedEdge != null &&
+    calibratedEdge <= 0
+  ) {
+    refusalGates.push('DEVIG_INVARIANT_VIOLATION');
+    refusalReasons.push(
+      `Audit contradiction detected: positive Calib. EV (+${(calibratedEv * 100).toFixed(1)}%) with non-positive calibrated edge (${(calibratedEdge * 100).toFixed(1)} pp) implies devig_prob >= break-even — market feed rejected.`
+    );
+  }
+
   if (
     marketSource === null ||
-    impliedProb == null ||
+    (impliedProb == null && devigViolation == null) ||
     provenanceTier === 'parity_derived' ||
     provenanceTier === 'stale_snapshot' ||
     provenanceTier === 'model_only'
@@ -433,14 +815,29 @@ export function auditPredictionItem(
     refusalReasons.push('ESPN upstream circuit is open/tripped; odds may be stale.');
   }
 
-  if (dataQuality < SPEC_CONSTANTS.MIN_DATA_QUALITY_ACTIONABLE) {
-    refusalGates.push('LOW_DATA_QUALITY');
+  // Context feed circuit breaker guard: prevent grading blind when context feeds (tsdb/intel/gozaddy) are open AND no roster/news context exists
+  if (options.health?.contextCircuitOpen && !hasLineupOrContext && item.domain !== 'markets' && item.domain !== 'world') {
+    refusalGates.push('CONTEXT_FEED_DEGRADED');
     refusalReasons.push(
-      `Data quality ${(dataQuality * 100).toFixed(0)}% is below the 35% actionable floor (largely a prior).`
+      `Context feed circuit open (${(options.health.degradedContextFeeds || ['context']).join(', ')}) with zero injury/news context — blocked from grading blind.`
     );
   }
 
-  if ((p.market === 'total' || p.market === 'team_total') && agreement.totalNonMarket === 0) {
+  if (dataQuality < SPEC_CONSTANTS.MIN_DATA_QUALITY_ACTIONABLE) {
+    refusalGates.push('LOW_DATA_QUALITY');
+    refusalReasons.push(
+      `Data quality ${(dataQuality * 100).toFixed(0)}% is below the ${Math.round(
+        SPEC_CONSTANTS.MIN_DATA_QUALITY_ACTIONABLE * 100
+      )}% actionable floor${
+        missingFeatures.length ? ` (missing: ${missingFeatures.slice(0, 2).join(', ')})` : ''
+      }.`
+    );
+  }
+
+  if (
+    (normalizedMarket === 'total' || normalizedMarket === 'team_total' || p.market === 'total' || p.market === 'team_total') &&
+    agreement.totalNonMarket === 0
+  ) {
     refusalGates.push('NO_TOTAL_SIGNALS');
     refusalReasons.push(
       'No total-scoped signals available (side-ensemble signals are excluded from totals grading).'
@@ -467,14 +864,14 @@ export function auditPredictionItem(
     refusalReasons.push(
       `Calibrated EV (${(calibratedEv * 100).toFixed(1)}%) does not clear push-adjusted break-even (${
         breakEven != null ? `${(breakEven * 100).toFixed(1)}%` : 'n/a'
-      }) after ${((1 - shrinkageLambda) * 100).toFixed(0)}% market shrinkage.`
+      }) after temperature calibration + log-odds market pooling.`
     );
   }
 
   if (calibratedEdge != null && calibratedEdge < edgeThreshold) {
     refusalGates.push('BELOW_EDGE_THRESHOLD');
     refusalReasons.push(
-      `Calibrated edge (+${(calibratedEdge * 100).toFixed(1)} pp) is below the ${(
+      `Calibrated edge (${calibratedEdge >= 0 ? '+' : ''}${(calibratedEdge * 100).toFixed(1)} pp) is below the ${(
         edgeThreshold * 100
       ).toFixed(1)} pp single-book de-vig threshold (${providerLabel}).`
     );
@@ -493,10 +890,10 @@ export function auditPredictionItem(
     );
   }
 
-  // §6.2 Push-aware Quarter-Kelly sizing with hard caps (halted on live/final state or hard blocker)
+  // §6.2 Push-aware Quarter-Kelly (0.25x) sizing with hard caps (halted on live/final state or any refusal gate)
   let calibratedStakeUnits = 0;
   let calibratedStakeDollars: number | null = null;
-  const isPregame = !item.status?.state || item.status.state === 'pre';
+  const isPregame = !isExpiredOrLive && (!item.status?.state || item.status.state === 'pre');
   const hasHardBlocker = refusalGates.length > 0 || !isPregame;
 
   if (!hasHardBlocker && calibratedEv != null && calibratedEv > 0 && decimalOdds != null && decimalOdds > 1) {
@@ -522,16 +919,24 @@ export function auditPredictionItem(
 
   // Final status classification
   let auditedStatus: CalibratedAudit['auditedStatus'] = 'pass';
-  if (marketSource === null) {
-    auditedStatus = 'model_only';
-  } else if (agreement.suppressed) {
+  if (
+    refusalGates.includes('SIGN_MISMATCH') ||
+    agreement.suppressed ||
+    refusalGates.includes('DEVIG_INVARIANT_VIOLATION') ||
+    refusalGates.includes('MODEL_SPACE_MISMATCH')
+  ) {
     auditedStatus = 'suppressed';
+  } else if (refusalGates.includes('LIVE_OR_EXPIRED')) {
+    auditedStatus = 'pass';
+  } else if (marketSource === null) {
+    auditedStatus = 'model_only';
   } else if (!hasHardBlocker && !agreement.demotedToLean && p.confidence >= 45) {
     auditedStatus = 'qualifies';
   } else if (
     !refusalGates.includes('NEGATIVE_CALIBRATED_EV') &&
     !refusalGates.includes('LOW_DATA_QUALITY') &&
     !refusalGates.includes('CIRCUIT_OPEN') &&
+    !refusalGates.includes('CONTEXT_FEED_DEGRADED') &&
     !refusalGates.includes('NO_TOTAL_SIGNALS') &&
     !refusalGates.includes('PALP_OR_MODEL_OUTLIER') &&
     calibratedEv != null &&
@@ -612,7 +1017,7 @@ export function auditPredictionItem(
   }
 
   // Collect strictly market-scoped evidence drivers supporting the forecast (zero cross-market bleed)
-  const isTotalMarket = p.market === 'total' || p.market === 'team_total';
+  const isTotalMarket = normalizedMarket === 'total' || normalizedMarket === 'team_total';
   const alignedSignals = (p.signals || []).filter((s) => {
     if (s.key === 'market' || s.prob == null) return false;
     const scopeMatches = isTotalMarket
@@ -647,6 +1052,13 @@ export function auditPredictionItem(
     );
   }
 
+  if (options.health?.contextCircuitOpen) {
+    topRisks.unshift(
+      options.health.contextCircuitWarning ||
+        `Context feed circuit open (${(options.health.degradedContextFeeds || []).join(', ')}) — late injury/roster news may be missing.`
+    );
+  }
+
   return {
     eventId: item.id,
     eventName: item.name,
@@ -655,13 +1067,17 @@ export function auditPredictionItem(
     start: item.start,
     startTs: item.startTs ?? (Date.parse(item.start) || null),
     pickLabel: formatPickDisplay(item),
-    market: p.market,
+    market: normalizedMarket === 'total' ? 'total' : effectiveMarketKey,
     americanOdds,
     decimalOdds: decimalOdds != null ? Number(decimalOdds.toFixed(3)) : null,
     marketSource,
     marketProviderLabel: providerLabel,
     rawProb: Number(rawProb.toFixed(4)),
+    temperatureCalibratedProb: Number(temperatureCalibratedProb.toFixed(4)),
     deviggedImpliedProb: impliedProb != null ? Number(impliedProb.toFixed(4)) : null,
+    devigMethod,
+    modelOutputSpace,
+    threeWayProbs: calibratedThreeWay ?? rawThreeWay,
     marketVig: vig != null ? Number(vig.toFixed(4)) : null,
     shrinkageLambda,
     calibratedProb,
@@ -674,6 +1090,7 @@ export function auditPredictionItem(
     confidence: p.confidence,
     band: p.band,
     dataQuality,
+    dataQualityDiagnostics,
     workerVerdict: p.verdict,
     workerStakeUnits: p.stakeUnits,
     calibratedStakeUnits,
@@ -682,11 +1099,165 @@ export function auditPredictionItem(
     auditedStatus,
     refusalGates,
     refusalReasons,
+    canPush,
     pushProb: Number(pushProb.toFixed(4)),
     breakEvenProb: breakEven,
     evidenceDrivers: evidenceDrivers.slice(0, 3),
+    isExpiredOrLive,
+    signMismatchDetail,
     topRisks: topRisks.slice(0, 3),
-    quoteTimestamp: options.quoteTimestamp,
+    quoteTimestamp: options.quoteTimestamp || new Date().toISOString(),
+  };
+}
+
+/**
+ * Projects a CalibratedAudit back onto a PredictionItem so the Live Signal Feed,
+ * /api/predictions, /api/event/:id, and SSE Live Movers stream emit the EXACT same
+ * post-calibration probabilities, EV, stake sizing, and refusal-gated verdicts as
+ * the audited quant table. Never emits a `bet` verdict when any refusal gate fires.
+ */
+export function applyPostGateAuditToItem(
+  item: PredictionItem,
+  audit: CalibratedAudit
+): PredictionItem {
+  const gatedVerdict: 'bet' | 'lean' | 'pass' =
+    audit.auditedStatus === 'qualifies' && audit.refusalGates.length === 0
+      ? 'bet'
+      : audit.auditedStatus === 'lean'
+        ? 'lean'
+        : 'pass';
+
+  const nextStatus =
+    audit.isExpiredOrLive && (!item.status?.state || item.status.state === 'pre')
+      ? {
+          ...item.status,
+          state: 'in',
+          detail: 'LIVE / EXPIRED (cutoff reached)',
+        }
+      : item.status;
+
+  const nextBand =
+    gatedVerdict === 'pass' && (item.prediction.band === 'high' || item.prediction.band === 'strong')
+      ? 'review'
+      : item.prediction.band;
+
+  const activeMarketKey = (item.selected_pick?.market_type || audit.market || item.prediction.market) as keyof NonNullable<
+    PredictionItem['markets']
+  >;
+  const gameWideBlock =
+    audit.isExpiredOrLive ||
+    audit.refusalGates.includes('SIGN_MISMATCH') ||
+    audit.refusalGates.includes('LOW_DATA_QUALITY') ||
+    audit.refusalGates.includes('LIVE_OR_EXPIRED');
+  const nextMarkets = item.markets ? { ...item.markets } : undefined;
+  if (nextMarkets) {
+    if (gameWideBlock) {
+      for (const k of Object.keys(nextMarkets) as Array<keyof typeof nextMarkets>) {
+        const entry = nextMarkets[k];
+        if (entry && entry.verdict === 'bet') {
+          nextMarkets[k] = { ...entry, verdict: 'pass', stake_units: 0, band: nextBand };
+        }
+      }
+    }
+    if (nextMarkets[activeMarketKey]) {
+      const existing = nextMarkets[activeMarketKey]!;
+      nextMarkets[activeMarketKey] = {
+        ...existing,
+        model_prob: audit.calibratedProb,
+        market_devigged_prob: audit.deviggedImpliedProb,
+        edge_pct: audit.calibratedEdge != null ? Number((audit.calibratedEdge * 100).toFixed(1)) : null,
+        ev_pct: audit.calibratedEv != null ? Number((audit.calibratedEv * 100).toFixed(1)) : null,
+        stake_units: audit.calibratedStakeUnits,
+        verdict: gatedVerdict,
+        band: nextBand,
+        data_quality: audit.dataQuality,
+      };
+    }
+  }
+
+  return {
+    ...item,
+    status: nextStatus,
+    markets: nextMarkets,
+    prediction: {
+      ...item.prediction,
+      market: audit.market,
+      prob: audit.calibratedProb,
+      impliedProb: audit.deviggedImpliedProb,
+      edge: audit.calibratedEdge,
+      ev: audit.calibratedEv,
+      stakeUnits: audit.calibratedStakeUnits,
+      verdict: gatedVerdict,
+      band: nextBand,
+      dataQuality: audit.dataQuality,
+    },
+    audit: {
+      auditedStatus: audit.auditedStatus,
+      calibratedProb: audit.calibratedProb,
+      rawProb: audit.rawProb,
+      calibratedEdge: audit.calibratedEdge,
+      calibratedEv: audit.calibratedEv,
+      calibratedStakeUnits: audit.calibratedStakeUnits,
+      refusalGates: audit.refusalGates,
+      refusalReasons: audit.refusalReasons,
+      isExpiredOrLive: audit.isExpiredOrLive,
+      signMismatchDetail: audit.signMismatchDetail,
+      dataQuality: audit.dataQuality,
+      quoteTimestamp: audit.quoteTimestamp,
+    },
+  };
+}
+
+/**
+ * Single source of truth for projecting a post-calibration, post-refusal-gate audit row
+ * onto the SSE Live Movers wire format. Never emits `verdict: 'bet'` when any refusal
+ * gate (`PALP_OR_MODEL_OUTLIER`, `SIGNAL_CONFLICT`, `LOW_DATA_QUALITY`, `SIGN_MISMATCH`,
+ * `LIVE_OR_EXPIRED`, etc.) fires.
+ */
+export function projectStreamMoverFromAudit(
+  item: PredictionItem,
+  audit: CalibratedAudit
+): {
+  id: string;
+  name: string;
+  league: string;
+  confidence: number;
+  pick: string;
+  prob: number;
+  ev: number | null;
+  edge: number | null;
+  market: string;
+  american: string | null;
+  startTs: number | null;
+  verdict: 'bet' | 'lean' | 'pass';
+  auditedStatus: CalibratedAudit['auditedStatus'];
+  refusalGates: CalibratedAudit['refusalGates'];
+  isExpiredOrLive: boolean;
+} {
+  const blocked = audit.refusalGates.length > 0 || Boolean(audit.isExpiredOrLive);
+  const verdict: 'bet' | 'lean' | 'pass' =
+    !blocked && audit.auditedStatus === 'qualifies'
+      ? 'bet'
+      : !audit.isExpiredOrLive && audit.auditedStatus === 'lean'
+        ? 'lean'
+        : 'pass';
+
+  return {
+    id: item.id,
+    name: item.name,
+    league: item.leagueName || item.league,
+    confidence: item.prediction.confidence,
+    pick: audit.pickLabel || item.prediction.pickName,
+    prob: Number(audit.calibratedProb.toFixed(3)),
+    ev: audit.calibratedEv,
+    edge: audit.calibratedEdge,
+    market: audit.market,
+    american: audit.americanOdds,
+    startTs: audit.startTs ?? item.startTs ?? null,
+    verdict,
+    auditedStatus: audit.auditedStatus,
+    refusalGates: audit.refusalGates,
+    isExpiredOrLive: Boolean(audit.isExpiredOrLive),
   };
 }
 
@@ -775,6 +1346,192 @@ export function evaluateCrossGameParlay(
     recommendedUnits,
     recommendedDollars,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic Hook, Push-Adjusted Break-Even & Sign-Inversion Validator
+// Mirrors BetsWorker™ evaluateSpreadHookAndPushWorker so DeepSeek NEVER
+// hallucinates push mechanics on .5 lines or misses favorite/underdog flips.
+// ---------------------------------------------------------------------------
+
+export function isHalfPointLine(line: number | null | undefined): boolean {
+  if (line == null || !Number.isFinite(line)) return false;
+  const frac = Math.abs(Math.abs(line) % 1);
+  return Math.abs(frac - 0.5) < 1e-6;
+}
+
+export interface HookPushValidation {
+  teamName: string | null;
+  line: number;
+  americanOdds: number;
+  decimalOdds: number | null;
+  isHalfPoint: boolean;
+  canPush: boolean;
+  pushProb: number;
+  pushProbability: number;
+  breakEvenProb: number | null;
+  breakEvenPct: number | null;
+  invertedSign: boolean;
+  signMismatch: boolean;
+  signMismatchCode: 'SIGN_MISMATCH' | null;
+  signMismatchReason: string | null;
+  consensusTeamSpread: number | null;
+  consensusFavorite: string | null;
+  hookNote: string;
+}
+
+export function evaluateHookAndPushMath(input: {
+  line: number;
+  americanOdds?: number | null;
+  teamName?: string | null;
+  consensusHomeTeam?: string | null;
+  consensusAwayTeam?: string | null;
+  consensusHomeSpread?: number | null;
+  consensusHomeMl?: number | null;
+  consensusAwayMl?: number | null;
+  integerPushProb?: number | null;
+}): HookPushValidation {
+  const line = Number(input.line);
+  const americanOdds =
+    input.americanOdds != null && Number.isFinite(input.americanOdds) && input.americanOdds !== 0
+      ? Number(input.americanOdds)
+      : -110;
+  const decimalOdds = americanToDecimal(americanOdds);
+  const isHalfPoint = isHalfPointLine(line);
+  const isInteger = Number.isFinite(line) && Math.abs(line - Math.round(line)) < 1e-6;
+
+  // Hardcoded deterministic rule: .5 spreads/totals NEVER push -> canPush=false, pushProb=0, breakEven = 1 / dec
+  const canPush = isHalfPoint ? false : isInteger;
+  const pushProb = isHalfPoint
+    ? 0
+    : canPush && input.integerPushProb != null && Number.isFinite(input.integerPushProb)
+      ? Math.max(0, Math.min(0.45, Number(input.integerPushProb)))
+      : 0;
+  const breakEvenProb =
+    decimalOdds != null && decimalOdds > 1
+      ? Number((isHalfPoint ? 1 / decimalOdds : (1 - pushProb) / decimalOdds).toFixed(6))
+      : null;
+
+  let invertedSign = false;
+  let signMismatchCode: 'SIGN_MISMATCH' | null = null;
+  let signMismatchReason: string | null = null;
+  let consensusTeamSpread: number | null = null;
+  let consensusFavorite: string | null = null;
+
+  const homeTeam = input.consensusHomeTeam || null;
+  const awayTeam = input.consensusAwayTeam || null;
+  const homeSpread =
+    input.consensusHomeSpread != null && Number.isFinite(input.consensusHomeSpread)
+      ? Number(input.consensusHomeSpread)
+      : null;
+  const homeMl =
+    input.consensusHomeMl != null && Number.isFinite(input.consensusHomeMl)
+      ? Number(input.consensusHomeMl)
+      : null;
+  const awayMl =
+    input.consensusAwayMl != null && Number.isFinite(input.consensusAwayMl)
+      ? Number(input.consensusAwayMl)
+      : null;
+
+  if (homeSpread != null && homeSpread !== 0) {
+    consensusFavorite = homeSpread < 0 ? homeTeam : awayTeam;
+  } else if (homeMl != null && awayMl != null && homeMl !== awayMl) {
+    consensusFavorite = homeMl < awayMl ? homeTeam : awayTeam;
+  }
+
+  const targetTeam = input.teamName || null;
+  if (targetTeam && Number.isFinite(line) && line !== 0) {
+    const isHome = Boolean(homeTeam && teamsMatchStrict(targetTeam, homeTeam));
+    const isAway = Boolean(awayTeam && teamsMatchStrict(targetTeam, awayTeam));
+    if (isHome !== isAway) {
+      consensusTeamSpread = homeSpread != null ? (isHome ? homeSpread : -homeSpread) : null;
+      const teamMl = isHome ? homeMl : awayMl;
+      const oppMl = isHome ? awayMl : homeMl;
+      const teamIsConsensusFav =
+        (consensusTeamSpread != null && consensusTeamSpread < 0) ||
+        (teamMl != null && oppMl != null && teamMl < 0 && oppMl > 0) ||
+        (teamMl != null && oppMl != null && teamMl < oppMl - 15);
+      const teamIsConsensusDog =
+        (consensusTeamSpread != null && consensusTeamSpread > 0) ||
+        (teamMl != null && oppMl != null && teamMl > 0 && oppMl < 0) ||
+        (teamMl != null && oppMl != null && teamMl > oppMl + 15);
+
+      const fmtMl = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+      if (teamIsConsensusFav && line > 0) {
+        invertedSign = true;
+        signMismatchCode = 'SIGN_MISMATCH';
+        signMismatchReason = `Inverted spread sign: ${targetTeam} is quoted as +${line} (underdog), but consensus prices ${targetTeam} as favorite${
+          consensusTeamSpread != null ? ` (${consensusTeamSpread})` : ''
+        }${teamMl != null ? ` (ML ${fmtMl(teamMl)})` : ''}. Verify ticket/sign before betting.`;
+      } else if (teamIsConsensusDog && line < 0) {
+        invertedSign = true;
+        signMismatchCode = 'SIGN_MISMATCH';
+        signMismatchReason = `Inverted spread sign: ${targetTeam} is quoted as ${line} (favorite), but consensus prices ${targetTeam} as underdog${
+          consensusTeamSpread != null ? ` (+${consensusTeamSpread})` : ''
+        }${teamMl != null ? ` (ML ${fmtMl(teamMl)})` : ''}. Verify ticket/sign before betting.`;
+      }
+    }
+  }
+
+  const signedLine = line > 0 ? `+${line}` : `${line}`;
+  const oddsStr = americanOdds > 0 ? `+${americanOdds}` : `${americanOdds}`;
+  return {
+    teamName: targetTeam,
+    line,
+    americanOdds,
+    decimalOdds: decimalOdds != null ? Number(decimalOdds.toFixed(6)) : null,
+    isHalfPoint,
+    canPush,
+    pushProb,
+    pushProbability: pushProb,
+    breakEvenProb,
+    breakEvenPct: breakEvenProb != null ? Number((breakEvenProb * 100).toFixed(2)) : null,
+    invertedSign,
+    signMismatch: invertedSign,
+    signMismatchCode,
+    signMismatchReason,
+    consensusTeamSpread,
+    consensusFavorite,
+    hookNote: isHalfPoint
+      ? `Half-point (${signedLine}) hook: canPush=false, pushProbability=0 (push is impossible on any .5 line); exact break-even=${
+          breakEvenProb != null ? `${(breakEvenProb * 100).toFixed(2)}%` : 'n/a'
+        } directly from ${oddsStr} without a margin distribution.`
+      : canPush
+        ? `Integer line (${signedLine}): canPush=true on exact ${Math.abs(line)}-point margin.`
+        : `Line ${signedLine} evaluated at ${oddsStr}.`,
+  };
+}
+
+export interface ParsedQuotedBet {
+  teamQuery: string;
+  line: number;
+  americanOdds: number | null;
+}
+
+/**
+ * Extracts a user-quoted spread bet from natural prompts such as:
+ * "Should I bet Texas Tech +2.5 (-110) or pass?" or "Audit Chiefs -3.5 at -108".
+ */
+export function parseUserQuotedSpreadFromPrompt(message: string): ParsedQuotedBet | null {
+  if (!message) return null;
+  const rx =
+    /\b(?:bet|take|back|play|fade|audit|on|grade)?\s*([A-Z][A-Za-z0-9.&'\-]*(?:\s+[A-Z][A-Za-z0-9.&'\-]*){0,3})\s+([+-]\d+(?:\.5|\.0)?)\s*(?:\(\s*([+-]\d{3,4})\s*\)|(?:at|@)\s*([+-]\d{3,4}))?/g;
+  let best: ParsedQuotedBet | null = null;
+  let match: RegExpExecArray | null;
+  while ((match = rx.exec(message)) !== null) {
+    const rawTeam = match[1].trim().replace(/^(?:Should\s+I\s+bet|Bet|Take|Play|Back|Audit|On)\s+/i, '').trim();
+    const line = Number(match[2]);
+    if (!rawTeam || rawTeam.length < 2 || !Number.isFinite(line) || Math.abs(line) > 75) continue;
+    if (/^(over|under|total|pass|or|and|the|if)$/i.test(rawTeam)) continue;
+    const rawOdds = match[3] || match[4];
+    const parsedOdds = rawOdds ? Number(rawOdds) : null;
+    best = {
+      teamQuery: rawTeam,
+      line,
+      americanOdds: parsedOdds != null && Number.isFinite(parsedOdds) ? parsedOdds : null,
+    };
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------

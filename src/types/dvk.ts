@@ -11,8 +11,24 @@ export type RefusalGateCode =
   | 'NEGATIVE_CALIBRATED_EV'
   | 'BELOW_EDGE_THRESHOLD'
   | 'PALP_OR_MODEL_OUTLIER'
+  | 'DEVIG_INVARIANT_VIOLATION'
+  | 'MODEL_SPACE_MISMATCH'
+  | 'SIGN_MISMATCH'
+  | 'LIVE_OR_EXPIRED'
+  | 'CONTEXT_FEED_DEGRADED'
   | 'CIRCUIT_OPEN'
   | 'MISSING_PRICE';
+
+export interface DataQualityDiagnostics {
+  score: number;
+  passesActionableGate: boolean;
+  hasSharpReferenceBook: boolean;
+  hasCompleteThreeWayOdds: boolean;
+  hasTotalsOrSpreadAnchor: boolean;
+  hasTeamFormAndProfile: boolean;
+  hasLineupOrContext: boolean;
+  missingFeatures: string[];
+}
 
 export interface SignalAgreementAudit {
   aligned: number;
@@ -38,13 +54,21 @@ export interface CalibratedAudit {
   marketProviderLabel: string;
   /** Raw model probability from bets_worker.js */
   rawProb: number;
-  /** Exact two-way multiplicative de-vigged implied prob for the selected market */
+  /** Standalone temperature-calibrated model probability (independent of market blending) */
+  temperatureCalibratedProb?: number | null;
+  /** Exact n-way (Shin for 3-way/skewed, Power/multiplicative for 2-way) de-vigged implied prob */
   deviggedImpliedProb: number | null;
-  /** Book overround / vig on the selected two-way market */
+  /** De-vigging protocol applied ('shin' | 'power' | 'multiplicative' | 'additive' | 'direct') */
+  devigMethod?: 'shin' | 'power' | 'multiplicative' | 'additive' | 'direct' | null;
+  /** Verified outcome space of the model ('3way_1x2' | '2way' | 'dnb_push' | 'line_distribution' | 'market') */
+  modelOutputSpace?: '3way_1x2' | '2way' | 'dnb_push' | 'line_distribution' | 'market';
+  /** Full 3-way model probability vector (sums to 1.0) for 1x2 / soccer markets */
+  threeWayProbs?: { home: number; draw: number; away: number } | null;
+  /** Book overround / vig on the selected market (0.045 = 4.5% vig) */
   marketVig: number | null;
-  /** Market-specific shrinkage weight λ (ML 0.55/0.45/0.30, Spread 0.45/0.35/0.25, Total 0.30/0.25/0.20, Polymarket 0.75) */
+  /** Market-specific blending weight λ (log-odds pooling toward verified market after standalone calibration) */
   shrinkageLambda: number;
-  /** prob_calibrated = impliedProb + λ * (prob - impliedProb) */
+  /** Final calibrated & market-blended probability */
   calibratedProb: number;
   /** rawProb - deviggedImpliedProb */
   rawEdge: number | null;
@@ -54,7 +78,7 @@ export interface CalibratedAudit {
   edgeThreshold: number;
   /** Worker unshrunk EV */
   rawEv: number | null;
-  /** EV computed on calibratedProb (§6.1) */
+  /** EV computed directly from executable decimal odds on calibratedProb (§6.1) */
   calibratedEv: number | null;
   /** EV_calibrated * dataQuality (§9.1 ranking metric) */
   riskAdjustedEv: number | null;
@@ -62,6 +86,7 @@ export interface CalibratedAudit {
   confidence: number;
   band: string;
   dataQuality: number;
+  dataQualityDiagnostics?: DataQualityDiagnostics | null;
   workerVerdict: string;
   workerStakeUnits: number;
   /** Quarter-Kelly stake computed on calibratedProb, capped at min(worker, kelly, 3) */
@@ -73,12 +98,18 @@ export interface CalibratedAudit {
   auditedStatus: 'qualifies' | 'lean' | 'pass' | 'model_only' | 'suppressed';
   refusalGates: RefusalGateCode[];
   refusalReasons: string[];
-  /** Push probability for integer spreads/totals or Draw-No-Bet */
+  /** True only for integer spreads/totals; always false for half-point (.5) lines */
+  canPush?: boolean;
+  /** Push probability for integer spreads/totals or Draw-No-Bet (always 0 on .5 hooks) */
   pushProb?: number;
   /** Push-adjusted break-even win probability = (1 - P_push) / decimalOdds */
   breakEvenProb?: number | null;
   /** Market-scoped deterministic evidence signals supporting the prediction */
   evidenceDrivers?: string[];
+  /** True when event is live or inside the 60s pre-game start cutoff */
+  isExpiredOrLive?: boolean;
+  /** Non-null when consensus moneyline and ingested spread contradict sign */
+  signMismatchDetail?: string | null;
   topRisks: string[];
   quoteTimestamp: string;
 }
@@ -142,6 +173,11 @@ export interface WorkerHealthSummary {
   fanduelCircuitOpen: boolean;
   espnCircuitOpen: boolean;
   marketCircuitWarning: string | null;
+  contextCircuitOpen?: boolean;
+  degradedContextFeeds?: string[];
+  contextCircuitWarning?: string | null;
+  groundingDegraded?: boolean;
+  groundingAlert?: string | null;
   sources: WorkerSourceHealth[];
   fallbacks?: Record<string, string[]>;
 }

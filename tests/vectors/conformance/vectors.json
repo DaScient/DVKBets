@@ -561,12 +561,12 @@
   "group": "edge.verdict",
   "rule": "edge.threshold",
   "kind": "house",
-  "description": "4 pt edge on FanDuel clears the 2.5 pt floor",
+  "description": "4 pt edge on FanDuel (-110 / 1.91) clears the 2.5 pt floor with positive EV",
   "input": {
    "rawProb": 0.54,
    "calibratedProb": 0.54,
    "marketProb": 0.5,
-   "price": 1.85,
+   "price": 1.91,
    "source": "fanduel",
    "dataQuality": 0.9,
    "netAgreement": 0.8
@@ -8651,5 +8651,91 @@
    }
   },
   "expected": "half_won"
+ },
+ {
+  "id": "dvk.devig.soccer_3way_shin_benfica",
+  "group": "devig.sanity",
+  "rule": "devig.sanity_invariant",
+  "kind": "house",
+  "description": "3-way soccer 1x2 Shin de-vig (-205 / +330 / +550) sums to 1.0 and keeps every outcome strictly below break-even (1/d)",
+  "input": {
+   "prices": [
+    1.4878,
+    4.3,
+    6.5
+   ],
+   "marketType": "1x2",
+   "sport": "soccer"
+  },
+  "expected": {
+   "ok": true,
+   "method": "shin",
+   "allBelowBreakEven": true,
+   "sum": 1.0
+  }
+ },
+ {
+  "id": "dvk.devig.soccer_incomplete_2way_rejected",
+  "group": "devig.sanity",
+  "rule": "devig.sanity_invariant",
+  "kind": "house",
+  "description": "2-leg soccer 1x2 feed missing the Draw leg (overround 0.826 < 0.99) is rejected before it can inflate devig_prob above break-even",
+  "input": {
+   "prices": [
+    1.4878,
+    6.5
+   ],
+   "marketType": "1x2",
+   "sport": "soccer"
+  },
+  "expected": {
+   "ok": false,
+   "method": null,
+   "allBelowBreakEven": false,
+   "sum": null
+  }
+ },
+ {
+  "id": "dvk.edge.devig_above_breakeven_rejected",
+  "group": "edge.verdict",
+  "rule": "devig.sanity_invariant",
+  "kind": "house",
+  "description": "Audit gate refuses any market where de-vigged marketProb >= break-even (1/d) with DEVIG_INVARIANT_VIOLATION",
+  "input": {
+   "rawProb": 0.673,
+   "calibratedProb": 0.74,
+   "marketProb": 0.785,
+   "price": 1.4878,
+   "source": "espn",
+   "dataQuality": 0.9,
+   "netAgreement": 2
+  },
+  "expected": {
+   "rawEdge": -0.112,
+   "calibratedEdge": -0.045,
+   "threshold": 0.035,
+   "passes": false,
+   "gates": [
+    "DEVIG_INVARIANT_VIOLATION"
+   ]
+  }
+ },
+ {
+  "id": "dvk.kelly.halt_low_dq_66pct",
+  "group": "kelly.provenance_halt",
+  "rule": "kelly.correlated_cap",
+  "kind": "house",
+  "description": "Kelly sizing halts to 0u when dataQuality is 0.66 (below the 0.80 actionable threshold)",
+  "input": {
+   "prob": 0.62,
+   "price": 1.91,
+   "bankroll": 100000,
+   "provenanceTier": "live_book",
+   "dataQuality": 0.66
+  },
+  "expected": {
+   "units": 0,
+   "cappedBy": "provenance_halt"
+  }
  }
 ]

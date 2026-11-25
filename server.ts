@@ -7,6 +7,12 @@ import {
   warmBetsWorkerCache,
 } from './server/betsWorkerBridge.ts';
 import { getAuditedSlate } from './server/dvkEngine.ts';
+import {
+  applyPostGateAuditToItem,
+  auditPredictionItem,
+  projectStreamMoverFromAudit,
+} from './server/dvkMath.ts';
+import { enforceMarketIsolationOnItem } from './src/lib/marketIsolation.ts';
 import { runTradingDeskChat } from './server/chatbotAgent.ts';
 import {
   ChatJobCapacityError,
@@ -35,12 +41,32 @@ import {
   fetchPlayerPropsBoard,
   fetchProviderValueBets,
 } from './server/multiTierFeeds.ts';
-import { evaluatePropsAndSgp } from './server/predictionsQuant.ts';
+import { evaluatePropsAndSgp, resolveEffectiveUserState } from './server/predictionsQuant.ts';
 import { runAllVectors } from './server/spec/runConformance.ts';
 import { listProvenance } from './src/lib/spec/provenance.ts';
 import { callTool as CALL_TOOL, listToolSchema } from './src/mcp/tools.ts';
 import { predictorBand, quoteLadder, scrapeBoard, scoutingRecommendation, sourceRegistry, trustFromSummary } from './server/scoutingApi.ts';
 import { backtestAssessment, calibrationReport, clvLedger, movementTrack } from './server/analyticsApi.ts';
+import {
+  handleMembersLogin,
+  handleMembersLogout,
+  handleMembersSession,
+  onTokenRevoked,
+  requireMembersAuth,
+  validateMembersStartupEnv,
+  verifyMembersToken,
+  type AuthenticatedMembersRequest,
+} from './server/membersAuth.ts';
+import { rlArenaEngine } from './server/rl/arenaEngine.ts';
+import { refreshLiveSettledClaims } from './server/rl/claimsSource.ts';
+import {
+  RL_SPORT_KEYS,
+  type AdaptiveAgentId,
+  type RewardObjectiveId,
+  type RlSportKey,
+  type ScenarioRegime,
+  type TelemetryFrame,
+} from './src/lib/rl/types.ts';
 import { z } from 'zod';
 
 /** Tool metadata with real JSON Schemas, so a client can validate before it calls. */
@@ -82,15 +108,25 @@ function parseBankroll(raw: unknown): number | null {
 }
 
 async function startServer() {
+  validateMembersStartupEnv();
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '512kb' }));
 
   // ==========================================================================
-  // EMBEDDED `bets_worker.js` ROUTES (Full native integration)
+  // EMBEDDED `bets_worker.js` ROUTES (Full native integration + post-gate audit)
   // ==========================================================================
+  const safeHealthGetter = () => fetchWorkerHealth().catch(() => null);
   const workerHandler = createExpressWorkerHandler();
-  const workerEventHandler = createExpressWorkerHandler({ resolveEventByIndex: true });
+  const postGateFeedHandler = createExpressWorkerHandler({
+    applyPostGateAudit: true,
+    getHealth: safeHealthGetter,
+  });
+  const workerEventHandler = createExpressWorkerHandler({
+    resolveEventByIndex: true,
+    applyPostGateAudit: true,
+    getHealth: safeHealthGetter,
+  });
   const workerExplainHandler = createExpressWorkerHandler({
     resolveEventByIndex: true,
     indexQueryParam: 'id',
@@ -100,20 +136,89 @@ async function startServer() {
     indexQueryParam: 'event',
   });
 
-  // Core JSON APIs from bets_worker.js
-  app.get(['/json', '/api/predictions', '/api/feed'], workerHandler);
-  app.get('/api/events', workerHandler);
+  // Core JSON APIs wired strictly through post-calibration, post-refusal-gate audit
+  app.get(['/json', '/api/predictions', '/api/feed'], postGateFeedHandler);
+  app.get('/api/events', postGateFeedHandler);
   app.get('/api/event/:id', workerEventHandler);
   app.all('/api/explain', workerExplainHandler);
   app.all('/api/chat', workerHandler);
-  app.get('/api/search', workerHandler);
+  app.get('/api/search', postGateFeedHandler);
   app.all('/api/replay', workerHandler);
   app.get('/api/sgp', workerSgpHandler);
   app.get('/api/sources', workerHandler);
   app.get('/api/domains', workerHandler);
   app.get(['/api/health', '/health'], workerHandler);
   app.get('/api/status', workerHandler);
-  app.get(['/api/stream', '/stream'], workerHandler);
+
+  // Post-calibration, post-refusal-gate SSE Live Movers stream (/api/stream, /stream):
+  // Never emits a BET verdict for plays failing outlier, conflict, data-quality, sign-mismatch, or 60s expiry gates.
+  app.get(['/api/stream', '/stream'], (req, res) => {
+    res.setHeader('content-type', 'text/event-stream; charset=utf-8');
+    res.setHeader('cache-control', 'no-cache, no-transform');
+    res.setHeader('connection', 'keep-alive');
+    res.setHeader('x-accel-buffering', 'no');
+    res.setHeader('x-bets-worker-runtime', 'post-gate-audited');
+    res.flushHeaders();
+
+    let closed = false;
+    let beat = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const sendEvent = (event: string, data: unknown) => {
+      if (closed || res.writableEnded) return;
+      try {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      } catch {
+        closed = true;
+      }
+    };
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    req.on('close', cleanup);
+    req.on('aborted', cleanup);
+
+    sendEvent('hello', { engine: "Don's Vegas Killer Post-Gate Stream", version: '2.0', ts: Date.now() });
+
+    const tick = async () => {
+      if (closed) return;
+      try {
+        const slate = await getAuditedSlate({ domain: 'all' });
+        const nowMs = Date.now();
+        // Filter out expired / live-past-cutoff pre-game picks and project strictly audited metrics
+        const movers: StreamMover[] = slate.rows
+          .filter((row) => !row.audit.isExpiredOrLive)
+          .slice(0, 10)
+          .map((row) => projectStreamMoverFromAudit(row.item, row.audit));
+
+        sendEvent('movers', {
+          ts: nowMs,
+          stale: false,
+          items: movers,
+        });
+        beat += 1;
+        if (beat % 3 === 0) {
+          sendEvent('ping', { ts: Date.now() });
+        }
+      } catch (err) {
+        sendEvent('error', {
+          message: err instanceof Error ? err.message : 'Post-gate stream tick failed.',
+        });
+      }
+    };
+
+    void tick();
+    timer = setInterval(() => {
+      void tick();
+    }, 20_000);
+  });
 
   // RSS, OPML, Provenance, Standalone Chat & Utility endpoints from bets_worker.js
   app.get(['/rss', '/feed', '/feed.xml', '/bets.xml', '/feeds.xml'], workerHandler);
@@ -300,19 +405,26 @@ async function startServer() {
     }
   });
 
-  // Don's Vegas Killer — Full Single-Event Fetch (/api/event/:id)
+  // Don's Vegas Killer — Full Single-Event Fetch (/api/dvk/event/:id), strictly post-gate audited
   app.get('/api/dvk/event/:id', async (req, res) => {
     try {
       const domainHint = typeof req.query.domain === 'string' ? req.query.domain.slice(0, 32) : undefined;
-      const item = await fetchWorkerEventById(req.params.id, domainHint);
-      if (!item) {
+      const rawItem = await fetchWorkerEventById(req.params.id, domainHint);
+      if (!rawItem) {
         res.status(404).json({ ok: false, error: 'Event not found in live worker feed.' });
         return;
       }
+      const isolated = enforceMarketIsolationOnItem(rawItem);
+      const health = await safeHealthGetter();
+      const audit = auditPredictionItem(isolated, {
+        quoteTimestamp: new Date().toISOString(),
+        health,
+      });
+      const item = applyPostGateAuditToItem(isolated, audit);
       // `?side=` puts the fallback rung beside the quote itself, so a caller that
       // asked for a price never has to guess whether the number was live.
       const ladder = typeof req.query.side === 'string' ? quoteLadder(item, { side: req.query.side, book: typeof req.query.book === 'string' ? req.query.book : undefined }) : null;
-      res.json({ ok: true, item, ...(ladder ? { ladder: ladder.body } : {}) });
+      res.json({ ok: true, item, audit, ...(ladder ? { ladder: ladder.body } : {}) });
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -368,7 +480,7 @@ async function startServer() {
         ? Math.round(body.clientTzOffsetMin)
         : undefined;
 
-    const userState =
+    const explicitUserState =
       typeof body.userState === 'string' && /^[a-zA-Z]{2}$/.test(body.userState.trim())
         ? body.userState.trim().toUpperCase()
         : undefined;
@@ -384,12 +496,29 @@ async function startServer() {
         mode,
         domainFocus,
         bankroll,
-        userState,
+        userState: explicitUserState,
         clientTimeZone,
         clientLocalDate,
         clientTzOffsetMin,
       },
     };
+  }
+
+  function extractGeoRegionHeader(req: express.Request): string | null {
+    const candidates = [
+      req.headers['cf-region-code'],
+      req.headers['cf-ipregion'],
+      req.headers['x-vercel-ip-country-region'],
+      req.headers['x-appengine-region'],
+      req.headers['x-geo-region'],
+    ];
+    for (const c of candidates) {
+      const val = Array.isArray(c) ? c[0] : c;
+      if (typeof val === 'string' && val.trim().length > 0) {
+        return val.trim();
+      }
+    }
+    return null;
   }
 
   // Don's Vegas Killer — Conversational Dual-Agent & Native Worker Desk Chat Endpoint (Synchronous)
@@ -400,7 +529,16 @@ async function startServer() {
         res.status(parsed.status).json({ ok: false, error: parsed.error });
         return;
       }
-      const result = await runTradingDeskChat(parsed.payload);
+      const resolvedState = resolveEffectiveUserState({
+        explicitState: parsed.payload.userState,
+        geoRegion: extractGeoRegionHeader(req),
+        clientTimeZone: parsed.payload.clientTimeZone,
+        envDefault: process.env.USER_DEFAULT_STATE || null,
+      });
+      const result = await runTradingDeskChat({
+        ...parsed.payload,
+        userState: resolvedState,
+      });
       res.status(result.ok ? 200 : 502).json(result);
     } catch (err) {
       res.status(500).json({
@@ -418,7 +556,16 @@ async function startServer() {
         res.status(parsed.status).json({ ok: false, error: parsed.error });
         return;
       }
-      const job = createChatJob(parsed.payload, parsed.clientRequestId);
+      const resolvedState = resolveEffectiveUserState({
+        explicitState: parsed.payload.userState,
+        geoRegion: extractGeoRegionHeader(req),
+        clientTimeZone: parsed.payload.clientTimeZone,
+        envDefault: process.env.USER_DEFAULT_STATE || null,
+      });
+      const job = createChatJob(
+        { ...parsed.payload, userState: resolvedState },
+        parsed.clientRequestId
+      );
       res.setHeader('Cache-Control', 'no-store');
       res.status(202).json({ ok: true, job });
     } catch (err) {
@@ -663,7 +810,9 @@ async function startServer() {
       const domain = typeof req.query.domain === 'string' ? req.query.domain.trim().slice(0, 24) : 'nfl';
       const player = typeof req.query.player === 'string' ? req.query.player.trim().slice(0, 80) : null;
       const team = typeof req.query.team === 'string' ? req.query.team.trim().slice(0, 80) : null;
-      const data = await fetchPlayerPropsBoard({ domain, player, team });
+      const market = typeof req.query.market === 'string' ? req.query.market.trim().slice(0, 60) : null;
+      const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : null;
+      const data = await fetchPlayerPropsBoard({ domain, player, team, market, query });
       res.json(data);
     } catch (err) {
       res.status(502).json({
@@ -677,15 +826,19 @@ async function startServer() {
     try {
       const body = isRecord(req.body) ? req.body : {};
       const rawLegs = Array.isArray(body.legs) ? body.legs.slice(0, 10) : [];
-      const validInj = new Set<PlayerInjuryStatus>(['ACTIVE', 'QUESTIONABLE', 'DOUBTFUL', 'OUT']);
+      const validInj = new Set<PlayerInjuryStatus>(['ACTIVE', 'PROBABLE', 'QUESTIONABLE', 'DOUBTFUL', 'OUT']);
       const legs: SgpLegInput[] = rawLegs
         .filter((l): l is Record<string, unknown> => isRecord(l))
         .map((l) => {
-          const oddsNum = Number(l.odds);
+          const oddsNum = l.odds != null && l.odds !== '' ? Number(l.odds) : NaN;
           const injRaw = typeof l.injuryStatus === 'string' ? l.injuryStatus.toUpperCase() as PlayerInjuryStatus : 'ACTIVE';
           return {
             label: typeof l.label === 'string' ? l.label.trim().slice(0, 120) : 'Leg',
-            odds: Number.isFinite(oddsNum) && Math.abs(oddsNum) >= 100 && Math.abs(oddsNum) <= 50000 ? Math.round(oddsNum) : -110,
+            // Never coerce unpriced legs to -110; keep null so tax is honestly suppressed
+            odds:
+              Number.isFinite(oddsNum) && Math.abs(oddsNum) >= 100 && Math.abs(oddsNum) <= 50000
+                ? Math.round(oddsNum)
+                : null,
             marketType: typeof l.marketType === 'string' ? l.marketType.trim().slice(0, 40) : undefined,
             side: l.side === 'under' ? 'under' : 'over',
             team: typeof l.team === 'string' ? l.team.trim().slice(0, 50) : undefined,
@@ -760,7 +913,14 @@ async function startServer() {
         typeof req.query.state === 'string' && /^[a-zA-Z]{2}$/.test(req.query.state.trim())
           ? req.query.state.trim().toUpperCase()
           : undefined;
-      const report = await buildTelemetryComplianceReport(state);
+      const tz =
+        typeof req.query.tz === 'string' && req.query.tz.trim().length > 0
+          ? req.query.tz.trim().slice(0, 64)
+          : undefined;
+      const report = await buildTelemetryComplianceReport(state, {
+        geoRegion: extractGeoRegionHeader(req),
+        clientTimeZone: tz,
+      });
       res.json(report);
     } catch (err) {
       res.status(502).json({
@@ -782,10 +942,18 @@ async function startServer() {
       const mode = parseDvkMode(body.mode);
       const domainFocus = typeof body.domainFocus === 'string' ? body.domainFocus.trim().slice(0, 32) : 'all';
       const bankroll = parseBankroll(body.bankroll);
-      const userState =
+      const clientTimeZone =
+        typeof body.clientTimeZone === 'string' ? body.clientTimeZone.trim().slice(0, 64) : undefined;
+      const explicitState =
         typeof body.userState === 'string' && /^[a-zA-Z]{2}$/.test(body.userState.trim())
           ? body.userState.trim().toUpperCase()
           : undefined;
+      const userState = resolveEffectiveUserState({
+        explicitState,
+        geoRegion: extractGeoRegionHeader(req),
+        clientTimeZone,
+        envDefault: process.env.USER_DEFAULT_STATE || null,
+      });
       const rawHistory = Array.isArray(body.history) ? body.history.slice(-12) : [];
       const history = rawHistory
         .filter((h): h is Record<string, unknown> => isRecord(h))
@@ -802,6 +970,7 @@ async function startServer() {
         domainFocus,
         bankroll,
         userState,
+        clientTimeZone,
       });
       res.status(result.ok ? 200 : 502).json(result);
     } catch (err) {
@@ -919,6 +1088,290 @@ async function startServer() {
     }
   });
 
+  // ==========================================================================
+  // PASSWORD-PROTECTED MEMBERS-ONLY RL & GBDT COMMAND CENTER ROUTES
+  // ==========================================================================
+  const VALID_SPORTS = new Set<RlSportKey>(RL_SPORT_KEYS);
+  const VALID_SCENARIOS = new Set<ScenarioRegime>(['BALANCED_ECOLOGY', 'ADVERSARIAL_STEAM_BIAS']);
+  const VALID_REWARDS = new Set<RewardObjectiveId>([
+    'LOG_WEALTH_KELLY',
+    'CLV_CALIBRATED_ACCURACY',
+    'INVENTORY_RISK_SHARPE',
+    'SELECTIVE_PRECISION_EDGE',
+    'TOP_QUINTILE_DISTILLATION_LOSS',
+  ]);
+  const VALID_ADAPTIVE_AGENTS = new Set<AdaptiveAgentId>([
+    'APEX-KELLY',
+    'SENTINEL-CLV',
+    'BAYES-LIVE',
+    'CITADEL-MM',
+    'XGB-DISTILL',
+  ]);
+
+  const parseRlSport = (raw: unknown): RlSportKey => {
+    const up = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+    return VALID_SPORTS.has(up as RlSportKey) ? (up as RlSportKey) : 'NBA';
+  };
+  const parseScenario = (raw: unknown): ScenarioRegime => {
+    return typeof raw === 'string' && VALID_SCENARIOS.has(raw as ScenarioRegime)
+      ? (raw as ScenarioRegime)
+      : 'BALANCED_ECOLOGY';
+  };
+  const parseReward = (raw: unknown): RewardObjectiveId => {
+    return typeof raw === 'string' && VALID_REWARDS.has(raw as RewardObjectiveId)
+      ? (raw as RewardObjectiveId)
+      : 'LOG_WEALTH_KELLY';
+  };
+  const parseAdaptiveAgent = (raw: unknown): AdaptiveAgentId => {
+    return typeof raw === 'string' && VALID_ADAPTIVE_AGENTS.has(raw as AdaptiveAgentId)
+      ? (raw as AdaptiveAgentId)
+      : 'XGB-DISTILL';
+  };
+
+  app.post('/api/members/auth/login', (req, res, next) => {
+    void handleMembersLogin(req, res).catch(next);
+  });
+  app.post('/api/members/auth/logout', handleMembersLogout);
+  app.get('/api/members/auth/session', handleMembersSession);
+
+  app.get('/api/members/rl/state', requireMembersAuth, (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const sport = parseRlSport(req.query.sport);
+      const scenario = parseScenario(req.query.scenario);
+      const rewardObjective = parseReward(req.query.reward);
+      const selectedAgentId = parseAdaptiveAgent(req.query.agent);
+      const summary = rlArenaEngine.getOrRunSummary({
+        sport,
+        scenario,
+        rewardObjective,
+        selectedAgentId,
+      });
+      res.json({
+        ok: true,
+        summary,
+        provenance: summary.provenance,
+        sportsStatus: rlArenaEngine.getAllSportsStatus(),
+        recentLogs: rlArenaEngine.getRecentFrames(80),
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to load RL state.',
+      });
+    }
+  });
+
+  app.post('/api/members/rl/simulate', requireMembersAuth, (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = isRecord(req.body) ? req.body : {};
+      const sport = parseRlSport(body.sport);
+      const scenario = parseScenario(body.scenario);
+      const rewardObjective = parseReward(body.rewardObjective);
+      const selectedAgentId = parseAdaptiveAgent(body.agentId);
+      const summary = rlArenaEngine.runArenaSimulation({
+        sport,
+        scenario,
+        rewardObjective,
+        selectedAgentId,
+        runSweep: Boolean(body.runSweep),
+        emitTelemetry: true,
+      });
+      res.json({
+        ok: true,
+        summary,
+        provenance: summary.provenance,
+        sportsStatus: rlArenaEngine.getAllSportsStatus(),
+        recentLogs: rlArenaEngine.getRecentFrames(80),
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'RL simulation failed.',
+      });
+    }
+  });
+
+  app.post('/api/members/rl/tune', requireMembersAuth, (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = isRecord(req.body) ? req.body : {};
+      const sport = parseRlSport(body.sport);
+      const scenario = parseScenario(body.scenario);
+      const rewardObjective = parseReward(body.rewardObjective);
+      const selectedAgentId = parseAdaptiveAgent(body.agentId);
+      const summary = rlArenaEngine.runArenaSimulation({
+        sport,
+        scenario,
+        rewardObjective,
+        selectedAgentId,
+        runSweep: true,
+        emitTelemetry: true,
+      });
+      res.json({
+        ok: true,
+        summary,
+        provenance: summary.provenance,
+        recentLogs: rlArenaEngine.getRecentFrames(80),
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Hyperparameter tuning sweep failed.',
+      });
+    }
+  });
+
+  app.post('/api/members/rl/evaluate-live', requireMembersAuth, async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = isRecord(req.body) ? req.body : {};
+      const sport = parseRlSport(body.sport);
+      const agentId = parseAdaptiveAgent(body.agentId);
+      const rewardObjective = parseReward(body.rewardObjective);
+      await refreshLiveSettledClaims().catch(() => 0);
+      const result = await rlArenaEngine.evaluateLiveMarket({
+        sport,
+        agentId,
+        rewardObjective,
+      });
+      res.json({
+        ok: true,
+        ...result,
+        recentLogs: rlArenaEngine.getRecentFrames(80),
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Live market evaluation failed.',
+      });
+    }
+  });
+
+  app.post('/api/members/rl/deploy', requireMembersAuth, (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = isRecord(req.body) ? req.body : {};
+      const sport = parseRlSport(body.sport);
+      const scenario = parseScenario(body.scenario);
+      const rewardObjective = parseReward(body.rewardObjective);
+      const agentId = parseAdaptiveAgent(body.agentId);
+      const result = rlArenaEngine.deployPolicy({
+        sport,
+        scenario,
+        rewardObjective,
+        agentId,
+        forceOverride: Boolean(body.forceOverride),
+      });
+      if (!result.ok) {
+        res.status(422).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json({
+        ok: true,
+        deployedPolicy: result.record,
+        sportsStatus: rlArenaEngine.getAllSportsStatus(),
+        recentLogs: rlArenaEngine.getRecentFrames(80),
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to deploy RL policy.',
+      });
+    }
+  });
+
+  app.get('/api/members/rl/stream', requireMembersAuth, (req: AuthenticatedMembersRequest, res) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const streamToken = req.membersToken ?? null;
+    const streamJti = req.membersSession?.jti ?? '';
+    let closed = false;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let unsubscribe: (() => void) | null = null;
+    let unsubRevoke: (() => void) | null = null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
+      if (unsubscribe) {
+        unsubscribe();
+        unsubscribe = null;
+      }
+      if (unsubRevoke) {
+        unsubRevoke();
+        unsubRevoke = null;
+      }
+      if (!res.writableEnded) res.end();
+    };
+
+    const closeUnauthorized = (reason: string) => {
+      if (closed || res.writableEnded) {
+        cleanup();
+        return;
+      }
+      try {
+        res.write(`event: unauthorized\ndata: ${JSON.stringify({ reason })}\n\n`);
+      } catch {
+        // Ignore socket write errors during teardown
+      }
+      cleanup();
+    };
+
+    const isTokenStillValid = () => Boolean(streamToken && verifyMembersToken(streamToken));
+
+    const sendFrame = (event: string, data: unknown) => {
+      if (closed || res.writableEnded) return;
+      if (!isTokenStillValid()) {
+        closeUnauthorized('session_expired_or_revoked');
+        return;
+      }
+      try {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      } catch {
+        cleanup();
+      }
+    };
+
+    sendFrame('history', { frames: rlArenaEngine.getRecentFrames(60) });
+    if (closed) return;
+
+    unsubscribe = rlArenaEngine.subscribe((frame: TelemetryFrame) => {
+      sendFrame('telemetry', frame);
+    });
+
+    if (streamJti) {
+      unsubRevoke = onTokenRevoked(streamJti, () => {
+        closeUnauthorized('session_revoked');
+      });
+    }
+
+    heartbeat = setInterval(() => {
+      if (closed || res.writableEnded) return;
+      if (!isTokenStillValid()) {
+        closeUnauthorized('session_expired_or_revoked');
+        return;
+      }
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        cleanup();
+      }
+    }, 15_000);
+
+    req.on('close', cleanup);
+    req.on('aborted', cleanup);
+  });
+
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
@@ -937,6 +1390,7 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Signal Wire server (with embedded bets_worker.js) listening on http://0.0.0.0:${PORT}`);
     warmBetsWorkerCache();
+    void refreshLiveSettledClaims().catch(() => {});
   });
 }
 

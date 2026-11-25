@@ -15,6 +15,7 @@ import type {
 import { BOOK_LABELS } from '../src/types/sports.ts';
 import { probToAmericanOdds } from '../src/lib/spec/oddsMath.ts';
 import {
+  checkMoneylineSpreadSignSanity,
   isMainFullGameMoneylineMarket,
   isMainFullGameSpreadMarket,
   isMainFullGameTotalMarket,
@@ -22,6 +23,34 @@ import {
   normalizeTeamName,
   scoreTeamLabelMatch,
 } from './teamMatching.ts';
+
+/**
+ * Pre-calibration Moneyline-to-Spread Sign Sanity Gate applied to every ingested BookQuote
+ * before it enters cross-book boards or sharp benchmarks. Quarantines contradictory spreads.
+ */
+export function sanitizeIngestedBookQuote(
+  quote: BookQuote,
+  homeTeam: string,
+  awayTeam: string
+): BookQuote {
+  if (!quote.spread || !quote.moneyline) return quote;
+  const check = checkMoneylineSpreadSignSanity({
+    homeMl: quote.moneyline.homePrice,
+    awayMl: quote.moneyline.awayPrice,
+    homeSpread: quote.spread.homePoint,
+    awaySpread: quote.spread.awayPoint,
+    homeTeam,
+    awayTeam,
+  });
+  if (!check.ok) {
+    return {
+      ...quote,
+      spread: null,
+      altSpreads: undefined,
+    };
+  }
+  return quote;
+}
 
 // =============================================================================
 // SECURITY & TELEMETRY CALLBACK BRIDGE
@@ -196,15 +225,16 @@ export function normalizeBookKey(raw: string): BookKey | null {
   return null;
 }
 
-function mapInjuryStatusToProp(raw: string): PlayerInjuryStatus {
+export function mapInjuryStatusToProp(raw: string): PlayerInjuryStatus {
   const u = String(raw || '').toUpperCase().trim();
-  if (u.includes('OUT') || u.includes('IR') || u.includes('INJURED') || u.includes('SUSP')) return 'OUT';
+  if (u.includes('OUT') || u === 'IR' || u.includes('INJURED RESERVE') || u.includes('SUSP')) return 'OUT';
   if (u.includes('DOUBT')) return 'DOUBTFUL';
-  if (u.includes('QUEST') || u.includes('DAY') || u.includes('GTD')) return 'QUESTIONABLE';
+  if (u.includes('QUEST') || u.includes('DAY') || u === 'DTD' || u.includes('GTD')) return 'QUESTIONABLE';
+  if (u.includes('PROB')) return 'PROBABLE';
   return 'ACTIVE';
 }
 
-function normalizeAvailabilityStatus(
+export function normalizeAvailabilityStatus(
   raw: string
 ): OfficialPlayerAvailability['status'] {
   const u = String(raw || '').toUpperCase().trim();
@@ -214,11 +244,22 @@ function normalizeAvailabilityStatus(
   if (u.includes('DAY') || u === 'DTD' || u === 'GTD') return 'DAY_TO_DAY';
   if (u.includes('QUEST')) return 'QUESTIONABLE';
   if (u.includes('PROB')) return 'PROBABLE';
+  if (u.includes('AVAIL') || u.includes('HEALTHY') || u.includes('ACTIVE') || u.includes('CLEARED')) {
+    return 'AVAILABLE';
+  }
   return 'AVAILABLE';
 }
 
-function normalizePropMarketType(raw: string): string {
-  const s = String(raw || '').toLowerCase();
+export function normalizePropMarketType(raw: string): string {
+  const s = String(raw || '').toLowerCase().trim();
+  // Combo markets MUST be checked BEFORE single-stat substrings
+  const hasPts = s.includes('point') || /\bpts\b/.test(s);
+  const hasReb = s.includes('rebound') || /\breb\b/.test(s);
+  const hasAst = s.includes('assist') || /\bast\b/.test(s);
+  if (/\bpra\b/.test(s) || (hasPts && hasReb && hasAst)) return 'pra';
+  if ((hasPts && hasReb) || /\bpts[_+\s-]*reb\b/.test(s)) return 'points_rebounds';
+  if ((hasPts && hasAst) || /\bpts[_+\s-]*ast\b/.test(s)) return 'points_assists';
+  if ((hasReb && hasAst) || /\breb[_+\s-]*ast\b/.test(s)) return 'rebounds_assists';
   if (s.includes('pass') && s.includes('yd')) return 'passing_yards';
   if (s.includes('rush') && s.includes('yd')) return 'rushing_yards';
   if (s.includes('rec') && s.includes('yd')) return 'receiving_yards';
@@ -486,20 +527,35 @@ export async function fetchSportsGameOddsBundle(
                 : {};
 
             // 1) Full-game Moneyline / Spread / Total
+            // STRICT MARKET ISOLATION: Full-game totals MUST have statEntityId === 'all' so SGO
+            // team totals (statEntityId === 'home'/'away', e.g., Over 114.5) NEVER contaminate full-game totals (Under 221).
             if (periodId === 'game' && (statEntityId === 'home' || statEntityId === 'away' || statEntityId === 'all')) {
+              const isFullGameTotal = betTypeId === 'ou' && statId === 'points' && statEntityId === 'all';
+              const isFullGameSide = statEntityId === 'home' || statEntityId === 'away';
+
               // Record SGO Fair Consensus as sharp anchor quote
               if (fairOdds != null) {
                 const fairQ = getBook('sgo_fair', 'SGO Fair Consensus');
-                if (betTypeId === 'ml') {
-                  fairQ.moneyline = fairQ.moneyline || { homePrice: null, awayPrice: null };
+                fairQ.timestampVerified = true;
+                if (betTypeId === 'ml' && isFullGameSide) {
+                  fairQ.moneyline = fairQ.moneyline || {
+                    homePrice: null,
+                    awayPrice: null,
+                    marketType: 'full_game',
+                    period: 'full_game',
+                    participant: 'all',
+                  };
                   if (sideId === 'home' || statEntityId === 'home') fairQ.moneyline.homePrice = fairOdds;
                   if (sideId === 'away' || statEntityId === 'away') fairQ.moneyline.awayPrice = fairOdds;
-                } else if (betTypeId === 'sp' && fairSpread != null) {
+                } else if (betTypeId === 'sp' && isFullGameSide && fairSpread != null) {
                   fairQ.spread = fairQ.spread || {
                     homePoint: null,
                     awayPoint: null,
                     homePrice: null,
                     awayPrice: null,
+                    marketType: 'full_game',
+                    period: 'full_game',
+                    participant: 'all',
                   };
                   if (sideId === 'home' || statEntityId === 'home') {
                     fairQ.spread.homePoint = fairSpread;
@@ -508,8 +564,15 @@ export async function fetchSportsGameOddsBundle(
                     fairQ.spread.awayPoint = fairSpread;
                     fairQ.spread.awayPrice = fairOdds;
                   }
-                } else if (betTypeId === 'ou' && statId === 'points' && fairTotal != null) {
-                  fairQ.total = fairQ.total || { point: fairTotal, overPrice: null, underPrice: null };
+                } else if (isFullGameTotal && fairTotal != null) {
+                  fairQ.total = fairQ.total || {
+                    point: fairTotal,
+                    overPrice: null,
+                    underPrice: null,
+                    marketType: 'full_game',
+                    period: 'full_game',
+                    participant: 'all',
+                  };
                   if (sideId === 'over') {
                     fairQ.total.point = fairTotal;
                     fairQ.total.overPrice = fairOdds;
@@ -528,14 +591,25 @@ export async function fetchSportsGameOddsBundle(
                 const price = parseOddsNumber(bm.odds);
                 if (price == null) continue;
                 const bq = getBook(bk);
-                const lastUpd = bm.lastUpdatedAt ? Date.parse(String(bm.lastUpdatedAt)) : now;
-                if (Number.isFinite(lastUpd)) bq.updatedAt = Math.max(bq.updatedAt, lastUpd);
+                const parsedUpd = bm.lastUpdatedAt ? Date.parse(String(bm.lastUpdatedAt)) : Number.NaN;
+                if (Number.isFinite(parsedUpd) && parsedUpd > 0) {
+                  bq.updatedAt = Math.max(bq.updatedAt || 0, parsedUpd);
+                  bq.timestampVerified = true;
+                } else if (bq.timestampVerified == null) {
+                  bq.timestampVerified = false;
+                }
 
-                if (betTypeId === 'ml') {
-                  bq.moneyline = bq.moneyline || { homePrice: null, awayPrice: null };
+                if (betTypeId === 'ml' && isFullGameSide) {
+                  bq.moneyline = bq.moneyline || {
+                    homePrice: null,
+                    awayPrice: null,
+                    marketType: 'full_game',
+                    period: 'full_game',
+                    participant: 'all',
+                  };
                   if (sideId === 'home' || statEntityId === 'home') bq.moneyline.homePrice = price;
                   if (sideId === 'away' || statEntityId === 'away') bq.moneyline.awayPrice = price;
-                } else if (betTypeId === 'sp') {
+                } else if (betTypeId === 'sp' && isFullGameSide) {
                   const sp = parseLineNumber(bm.spread ?? oddObj.bookSpread);
                   if (sp != null) {
                     bq.spread = bq.spread || {
@@ -543,6 +617,9 @@ export async function fetchSportsGameOddsBundle(
                       awayPoint: null,
                       homePrice: null,
                       awayPrice: null,
+                      marketType: 'full_game',
+                      period: 'full_game',
+                      participant: 'all',
                     };
                     if (sideId === 'home' || statEntityId === 'home') {
                       bq.spread.homePoint = sp;
@@ -564,10 +641,17 @@ export async function fetchSportsGameOddsBundle(
                       }
                     }
                   }
-                } else if (betTypeId === 'ou' && statId === 'points') {
+                } else if (isFullGameTotal) {
                   const tot = parseLineNumber(bm.overUnder ?? oddObj.bookOverUnder);
                   if (tot != null) {
-                    bq.total = bq.total || { point: tot, overPrice: null, underPrice: null };
+                    bq.total = bq.total || {
+                      point: tot,
+                      overPrice: null,
+                      underPrice: null,
+                      marketType: 'full_game',
+                      period: 'full_game',
+                      participant: 'all',
+                    };
                     if (sideId === 'over') {
                       bq.total.point = tot;
                       bq.total.overPrice = price;
@@ -755,7 +839,9 @@ export async function fetchSportsGameOddsBundle(
               domain: leagueDomain,
               league: leagueId,
               start,
-              quotes: Array.from(bookMap.values()),
+              quotes: Array.from(bookMap.values()).map((q) =>
+                sanitizeIngestedBookQuote(q, homeTeam, awayTeam)
+              ),
             });
           }
 
@@ -1067,6 +1153,8 @@ export async function fetchOddsApiIoBundle(
           const decA = americanToDecimalLocal(priceA);
           const decB = americanToDecimalLocal(priceB);
           if (priceA == null || priceB == null || !decA || !decB) continue;
+          // Reject extreme alt-line / blowout / palp quotes worse than -500 or +500
+          if (Math.abs(priceA) > 500 || Math.abs(priceB) > 500) continue;
 
           const impliedSum = 1 / decA + 1 / decB;
           if (impliedSum >= 0.996) continue;
@@ -1278,8 +1366,9 @@ export async function fetchOddsApiIoBundle(
                 }
               }
 
-              if (q.moneyline || q.spread || q.total) {
-                quotes.push(q);
+              const sanitizedQ = sanitizeIngestedBookQuote(q, homeTeam, awayTeam);
+              if (sanitizedQ.moneyline || sanitizedQ.spread || sanitizedQ.total) {
+                quotes.push(sanitizedQ);
               }
             }
 
@@ -1327,7 +1416,7 @@ const ODDS_V4_PROP_MARKETS: Record<string, { sportKey: string; markets: string }
   },
   nba: {
     sportKey: 'basketball_nba',
-    markets: 'player_points,player_rebounds,player_assists,player_threes',
+    markets: 'player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists',
   },
   nhl: {
     sportKey: 'icehockey_nhl',
@@ -1772,11 +1861,9 @@ export async function fetchGetOddsBundle(
           const sideLow = sideRaw.toLowerCase();
           const line = parseLineNumber(r.line);
 
-          // Resolve side using descending-length priority + qualifier-safe matching so
-          // "Georgia" never steals "Georgia Tech" and "Arizona" never steals "Arizona State".
+          // Resolve side strictly by canonical team name FIRST (descending-length + qualifier-safe),
+          // only falling back to literal 'home'/'away' when the provider omits team names.
           const resolveSide = (): 'home' | 'away' | null => {
-            if (sideLow === 'home') return 'home';
-            if (sideLow === 'away') return 'away';
             const candidates: Array<{ tag: 'home' | 'away'; name: string; len: number }> = [
               { tag: 'home' as const, name: home, len: normalizeTeamName(home).length },
               { tag: 'away' as const, name: away, len: normalizeTeamName(away).length },
@@ -1790,7 +1877,10 @@ export async function fetchGetOddsBundle(
                 bestTag = c.tag;
               }
             }
-            return bestTag;
+            if (bestTag) return bestTag;
+            if (sideLow === 'home') return 'home';
+            if (sideLow === 'away') return 'away';
+            return null;
           };
 
           if (isMainFullGameMoneylineMarket(mkt)) {
@@ -1826,9 +1916,9 @@ export async function fetchGetOddsBundle(
         }
 
         for (const grp of evGroups.values()) {
-          const quotes = Array.from(grp.books.values()).filter(
-            (q) => q.moneyline || q.spread || q.total
-          );
+          const quotes = Array.from(grp.books.values())
+            .map((q) => sanitizeIngestedBookQuote(q, grp.homeTeam, grp.awayTeam))
+            .filter((q) => q.moneyline || q.spread || q.total);
           if (quotes.length > 0) {
             out.events.push({
               eventId: grp.eventId,
@@ -2148,16 +2238,15 @@ export async function fetchRealtimeInjuriesAndAvailability(
                 ''
             ).trim();
             if (!playerName) continue;
-            const status = normalizeAvailabilityStatus(
-              String(item.status || item.availability || item.designation || 'QUESTIONABLE')
-            );
-            if (status === 'AVAILABLE') continue;
+            const rawStatus = String(item.status || item.availability || item.designation || '').trim();
+            if (!rawStatus) continue;
+            const status = normalizeAvailabilityStatus(rawStatus);
 
             const team = String(
               item.teamName || item.team?.displayName || item.team?.name || item.team || ''
             ).trim();
             const injury = String(
-              item.injury || item.details?.type || item.type || 'Undisclosed'
+              item.injury || item.details?.type || item.type || (status === 'AVAILABLE' ? 'Cleared / Healthy' : 'Undisclosed')
             ).trim();
             const detail = String(
               item.comment ||
@@ -2194,11 +2283,64 @@ export async function fetchRealtimeInjuriesAndAvailability(
     })
   );
 
-  // Deduplicate by normalized playerName + league
+  // Also consult official ESPN league injury sheets (NBA / NFL / NHL / MLB) as authoritative
+  // source of truth so upgraded/cleared (Probable/Healthy) players immediately override stale tags.
+  const espnInjuryEndpoints: Record<string, { url: string; league: string }> = {
+    nba: { url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries', league: 'NBA' },
+    nfl: { url: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries', league: 'NFL' },
+    nhl: { url: 'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/injuries', league: 'NHL' },
+    mlb: { url: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/injuries', league: 'MLB' },
+  };
+  await Promise.all(
+    targets.map(async (t) => {
+      const cfg = espnInjuryEndpoints[t.domain];
+      if (!cfg) return;
+      try {
+        const res = await fetch(cfg.url, {
+          headers: { Accept: 'application/json', 'User-Agent': 'DaScient-QuantDesk/3.0' },
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!res.ok) return;
+        anySucceeded = true;
+        const json = (await res.json()) as { injuries?: Array<Record<string, any>> };
+        for (const teamBlock of Array.isArray(json?.injuries) ? json.injuries : []) {
+          const teamName = String(teamBlock.displayName || teamBlock.team?.displayName || '').trim();
+          for (const entry of Array.isArray(teamBlock.injuries) ? teamBlock.injuries : []) {
+            const playerName = String(entry.athlete?.displayName || entry.athlete?.fullName || '').trim();
+            if (!playerName) continue;
+            const status = normalizeAvailabilityStatus(
+              String(entry.status || entry.type?.description || '')
+            );
+            const updTs = entry.date ? Date.parse(String(entry.date)) : now;
+            list.push({
+              playerId: String(entry.athlete?.id || playerName.toLowerCase()),
+              playerName,
+              team: teamName || cfg.league,
+              league: cfg.league,
+              domain: t.domain,
+              position: String(entry.athlete?.position?.abbreviation || 'PLY'),
+              status,
+              injury: String(entry.details?.type || entry.shortComment || 'League Report').trim(),
+              detail: String(entry.longComment || entry.shortComment || `${status}`).trim().slice(0, 180),
+              updatedAt: Number.isFinite(updTs) ? updTs : now,
+              sourceProvider: `Official ${cfg.league} Injury Report (ESPN/League)`,
+            });
+          }
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    })
+  );
+
+  // Deduplicate by normalized playerName + league, preferring the newest official timestamp
   const deduped = new Map<string, OfficialPlayerAvailability>();
   for (const row of list) {
     const k = `${row.league}:${row.playerName.toLowerCase()}`;
-    if (!deduped.has(k)) deduped.set(k, row);
+    const prev = deduped.get(k);
+    if (!prev || row.updatedAt >= prev.updatedAt) {
+      deduped.set(k, row);
+    }
   }
   const finalRows = Array.from(deduped.values());
 
@@ -2207,10 +2349,55 @@ export async function fetchRealtimeInjuriesAndAvailability(
     telMeta,
     anySucceeded,
     Date.now() - started,
-    anySucceeded ? `${finalRows.length} official injury/availability alerts` : lastErrorNote || 'Unavailable'
+    anySucceeded ? `${finalRows.length} official injury/availability records` : lastErrorNote || 'Unavailable'
   );
 
   return setCached(cacheKey, finalRows, 120_000);
+}
+
+/**
+ * Authoritative injury status resolver:
+ * 1. Official league / CMS / Realtime Sports reports ALWAYS override lagging prop-feed or RSS tags.
+ * 2. If official report upgrades a player to AVAILABLE/HEALTHY or PROBABLE, stale QUESTIONABLE/DTD tags expire immediately.
+ * 3. Stale non-official tags older than maxStaleAgeMs (default 12h) expire back to ACTIVE.
+ */
+export function resolveAuthoritativeInjuryStatus(params: {
+  playerName: string;
+  officialInjuries: OfficialPlayerAvailability[];
+  fallbackStatus?: string | null;
+  fallbackDetail?: string | null;
+  fallbackUpdatedAt?: number | null;
+  nowMs?: number;
+  maxFallbackAgeMs?: number;
+}): {
+  status: PlayerInjuryStatus;
+  detail: string | null;
+  authoritative: boolean;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const maxAge = params.maxFallbackAgeMs ?? 12 * 3600_000;
+  const officialHit = crossReferenceInjuryStatus(params.playerName, params.officialInjuries);
+  if (officialHit) {
+    return {
+      status: officialHit.status,
+      detail: officialHit.detail,
+      authoritative: true,
+    };
+  }
+  if (params.fallbackStatus) {
+    const isExpired =
+      params.fallbackUpdatedAt != null &&
+      Number.isFinite(params.fallbackUpdatedAt) &&
+      nowMs - params.fallbackUpdatedAt > maxAge;
+    if (!isExpired) {
+      return {
+        status: mapInjuryStatusToProp(params.fallbackStatus),
+        detail: params.fallbackDetail ?? null,
+        authoritative: false,
+      };
+    }
+  }
+  return { status: 'ACTIVE', detail: null, authoritative: false };
 }
 
 export function crossReferenceInjuryStatus(
@@ -2226,9 +2413,13 @@ export function crossReferenceInjuryStatus(
       needle.includes(inj.playerName.toLowerCase())
   );
   if (!hit) return null;
+  const mapped = mapInjuryStatusToProp(hit.status);
   return {
-    status: mapInjuryStatusToProp(hit.status),
-    detail: `${hit.status} (${hit.injury})${hit.detail ? ` — ${hit.detail}` : ''}`,
+    status: mapped,
+    detail:
+      mapped === 'ACTIVE'
+        ? `CLEARED / HEALTHY (${hit.sourceProvider})`
+        : `${hit.status} (${hit.injury})${hit.detail ? ` — ${hit.detail}` : ''}`,
   };
 }
 
@@ -2249,7 +2440,7 @@ const PROPLINE_SPORT_CONFIG: Record<string, { sportKey: string; markets: string 
   },
   nba: {
     sportKey: 'basketball_nba',
-    markets: 'h2h,spreads,totals,player_points,player_rebounds,player_assists,player_threes',
+    markets: 'h2h,spreads,totals,player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists',
   },
   nhl: {
     sportKey: 'icehockey_nhl',
@@ -2497,8 +2688,9 @@ export async function fetchPropLineBundle(
                 }
               }
 
-              if (quote.moneyline || quote.spread || quote.total) {
-                bookQuotes.push(quote);
+              const sanitizedQuote = sanitizeIngestedBookQuote(quote, homeTeam, awayTeam);
+              if (sanitizedQuote.moneyline || sanitizedQuote.spread || sanitizedQuote.total) {
+                bookQuotes.push(sanitizedQuote);
               }
             }
 

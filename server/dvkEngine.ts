@@ -27,6 +27,8 @@ import {
   auditPredictionItem,
   decimalToAmerican,
   evaluateCrossGameParlay,
+  evaluateHookAndPushMath,
+  parseUserQuotedSpreadFromPrompt,
   type ParlayMathResult,
 } from './dvkMath.ts';
 import {
@@ -43,10 +45,28 @@ import {
   type ParsedDvkModelOutput,
 } from '../src/utils/dvkPayloadParser.ts';
 import {
+  attachSharpBenchmarksToItems,
   buildArbBoard,
+  fetchAttributedNewsCatalysts,
   fetchPlayerPropsBoard,
   getPremiumDataTiersStatus,
 } from './multiTierFeeds.ts';
+import {
+  getGroundingCircuitState,
+  isBilling402Error,
+  tripGrounding402Circuit,
+} from './groundingCircuit.ts';
+import {
+  assertComplianceStateMatchesSelection,
+  checkJurisdictionCompliance,
+  filterEventCatalysts,
+  resolveEffectiveUserState,
+} from './predictionsQuant.ts';
+import {
+  fetchPregameMarketAndVenueGrounding,
+  needsPregameMarketGrounding,
+  type PregameGroundedMarketContext,
+} from './pregameGroundingFallback.ts';
 
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 const DEEPSEEK_PRIMARY_MODEL = 'deepseek-reasoner';
@@ -90,11 +110,13 @@ function createGeminiClient(): GoogleGenAI | null {
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'DVKbets/1.0',
+        'User-Agent': 'aistudio-build',
       },
     },
   });
 }
+
+export { isBilling402Error, tripGrounding402Circuit, getGroundingCircuitState };
 
 function clampString(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return '';
@@ -252,9 +274,9 @@ function parseUserIntent(
     }
   }
 
-  // Extract explicit event id if passed like [eventId:9rbj8u] or "audit event 9rbj8u"
+  // Extract explicit event id if passed like [eventId:9rbj8u], (eventId: 74ftxz), or "audit event 9rbj8u"
   let searchHint: string | null = null;
-  const eventIdMatch = message.match(/(?:eventId:|event\s+#?)([a-zA-Z0-9._:-]{4,40})/i);
+  const eventIdMatch = message.match(/(?:eventId\s*:\s*|event\s+#?)([a-zA-Z0-9._:-]{4,40})/i);
   if (eventIdMatch?.[1]) {
     searchHint = eventIdMatch[1];
   }
@@ -383,12 +405,43 @@ function compactAuditedRowForLlm(row: AuditedEventRow, fullDetail = false): Reco
           : { homeMl: item.odds.homeMl, awayMl: item.odds.awayMl }
     : null;
 
+  const venueName =
+    item.venueName ||
+    (item.venue?.name
+      ? [item.venue.name, item.venue.city].filter(Boolean).join(', ')
+      : null);
+  const startTsMs = item.startTs ?? (item.start ? Date.parse(item.start) : Date.now());
+  const rawNews = Array.isArray(item.context?.news) ? item.context.news : [];
+  const filteredNews =
+    rawNews.length > 0 && item.home?.name && item.away?.name
+      ? filterEventCatalysts(
+          rawNews.map((n) => ({
+            headline: n.headline,
+            source: n.source,
+            publishedAt: n.published || null,
+            url: n.url || null,
+          })),
+          {
+            eventId: item.id,
+            homeTeam: item.home.name,
+            awayTeam: item.away.name,
+            homeTeamId: item.home.id,
+            awayTeamId: item.away.id,
+            startTs: Number.isFinite(startTsMs) ? startTsMs : Date.now(),
+            domain: item.domain,
+            maxAgeDays: 14,
+          }
+        )
+      : [];
+
   return {
     eventId: audit.eventId,
     name: audit.eventName,
     domain: audit.domain,
     league: audit.leagueName,
     start: audit.start,
+    neutralSite: Boolean(item.neutralSite),
+    venueName,
     statusDetail: item.status?.detail,
     selected_pick: payload.selected_pick,
     canonicalKey: activeMarket?.canonical_key ?? null,
@@ -400,8 +453,13 @@ function compactAuditedRowForLlm(row: AuditedEventRow, fullDetail = false): Reco
     marketSource: audit.marketSource,
     marketProvider: audit.marketProviderLabel,
     rawProbPct: Number((audit.rawProb * 100).toFixed(1)),
+    canPush: Boolean(audit.canPush),
     pushProbPct:
-      activeMarket?.push_prob != null ? Number((activeMarket.push_prob * 100).toFixed(1)) : 0,
+      audit.canPush === false
+        ? 0
+        : activeMarket?.push_prob != null
+          ? Number((activeMarket.push_prob * 100).toFixed(1))
+          : 0,
     deviggedImpliedProbPct:
       audit.deviggedImpliedProb != null ? Number((audit.deviggedImpliedProb * 100).toFixed(1)) : null,
     marketVigPct: audit.marketVig != null ? Number((audit.marketVig * 100).toFixed(1)) : null,
@@ -453,7 +511,7 @@ function compactAuditedRowForLlm(row: AuditedEventRow, fullDetail = false): Reco
           ...(marketType === 'total' ? { weather: item.context?.weather || null } : {}),
           ...(marketType !== 'total'
             ? {
-                news: (item.context?.news || []).slice(0, 6).map((n) => ({
+                news: filteredNews.slice(0, 6).map((n) => ({
                   headline: clampString(n.headline, 140),
                   source: n.source,
                 })),
@@ -467,7 +525,7 @@ function compactAuditedRowForLlm(row: AuditedEventRow, fullDetail = false): Reco
   };
 }
 
-function buildDvkSystemConstitution(bankroll: number | null): string {
+export function buildDvkSystemConstitution(bankroll: number | null): string {
   return `You are **Don's Vegas Killer (DVK)**, a research-backed, disciplined quantitative sports & prediction-market betting agent consuming \`bets_worker.js\` PLUS live multi-provider market feeds (PropLine API v1 bulk odds & player props/ladders, Odds-API.io v3, The Odds API v4, SportsGameOdds v2 sharp \`fairOdds\` & segments, GetOdds API v1 fresh odds/DFS props, and Realtime Sports API v1 official injury/availability reports).
 
 GOVERNING PRINCIPLE (predictions_spec.txt):
@@ -475,25 +533,31 @@ Every worker probability is an estimate subject to calibration error, every work
 
 NON-NEGOTIABLE PROTOCOL RULES:
 1. **Use exact deterministic audited numbers provided in the context.** Do NOT invent odds, event IDs, or override the deterministic calibrated probabilities, calibrated EV, or refusal gates computed by the DVK math engine.
-2. **Calibration shrinkage (§5.1):** Always report BOTH raw model probability and calibrated probability (\`prob_calibrated = impliedProb + λ × (prob - impliedProb)\`), using market-specific λ mirrored from \`bets_worker.js\` (Moneyline: 0.55 FanDuel / 0.45 ESPN / 0.30 none; Spread: 0.45 / 0.35 / 0.25; Total: 0.30 / 0.25 / 0.20; Polymarket: 0.75), alongside two-way de-vigged implied probability for the selected market. If \`multiProviderMarketContext.sharpBenchmarks\` has a matching Pinnacle/SGO Fair benchmark, cite whether sharp consensus confirms or contradicts the worker pick.
-3. **Confidence is NOT a probability (§5.2):** Explicitly label \`confidence\` (6–96) and \`band\` (\`high ≥ 78\`, \`strong ≥ 62\`, \`notable ≥ 45\`, \`lean < 45\`) as a **strength-of-signal score**, never as a win probability.
-4. **De-vig thresholds (§4):** Require calibrated edge ≥ +2.5 pp for FanDuel (or Polymarket) and ≥ +3.5 pp for ESPN-only. Express probability differentials strictly in \`%\` or \`pp\` (never \`pt\`/\`pts\`).
-5. **Calibrated EV & Quarter-Kelly sizing (§6):** Only size bets where \`EV_calibrated > 0\`. Cap single bets at \`min(worker_stakeUnits, agent_kelly, 3u)\`${bankroll ? ` AND 2% of the user's $${bankroll.toLocaleString()} bankroll ($${(bankroll * 0.02).toFixed(2)} max)` : ''}. If \`EV_calibrated ≤ 0\`, stake is **0.0u (Pass)**.
-6. **Signal conflicts, Total Scoping & Official Injuries (§5.3):** Check \`netAgreementRatio = (aligned - conflicts) / total_non_market\`. For totals, ONLY total-scoped signals (\`scope === "total"\`) count—side-ensemble signals never grade Over/Under. Below 0.5 → demote to lean. Negative (\`conflicts > aligned\`) → suppress unless user explicitly requested contrarian analysis. Flag any key starter listed OUT/DOUBTFUL/QUESTIONABLE in \`multiProviderMarketContext.officialInjuries\`.
-7. **Best Bet of the Day (§9.1):** Rank qualifying live-market bets by \`EV_calibrated × dataQuality\`. Present pick, price, raw model prob, calibrated prob, de-vigged implied prob, calibrated edge, calibrated EV, confidence band (strength-of-signal), calibrated stake, top 3 risks from context (including sharp benchmark or official injury checks), AND explicitly state the **runner-up and why it lost**.
-8. **Player Props (§7):** \`bets_worker.js\` models moneyline, spread, total, market, and forecast ONLY — it has **NO player-prop model**. If asked for a player prop:
+2. **Half-Point (.5) Hook & Push Rule (STRICTLY NON-NEGOTIABLE):** Any spread or total ending in \`.5\` (e.g., \`+2.5\`, \`-3.5\`, \`153.5\`) has \`canPush = false\` and \`pushProbability = 0\`. You are STRICTLY FORBIDDEN from describing any \`.5\` spread or total as pushable or claiming a \`.5\` line pushes on an integer margin. Always report deterministic \`BetsWorker™\` / \`userQuotedBetAudit\` break-even directly from the quoted odds (\`1 / decimalOdds\`) without requesting a margin distribution. If \`userQuotedBetAudit.invertedSign === true\` (\`SIGN_MISMATCH\`), lead with the sign-inversion warning and refuse staking (\`0.0u / PASS\`).
+3. **Calibration shrinkage (§5.1):** Always report BOTH raw model probability and calibrated probability (\`prob_calibrated = impliedProb + λ × (prob - impliedProb)\`), using market-specific λ mirrored from \`bets_worker.js\` (Moneyline: 0.55 FanDuel / 0.45 ESPN / 0.30 none; Spread: 0.45 / 0.35 / 0.25; Total: 0.30 / 0.25 / 0.20; Polymarket: 0.75), alongside two-way de-vigged implied probability for the selected market. If \`multiProviderMarketContext.sharpBenchmarks\` has a matching Pinnacle/SGO Fair benchmark, cite whether sharp consensus confirms or contradicts the worker pick.
+4. **Confidence is NOT a probability (§5.2):** Explicitly label \`confidence\` (6–96) and \`band\` (\`high ≥ 78\`, \`strong ≥ 62\`, \`notable ≥ 45\`, \`lean < 45\`) as a **strength-of-signal score**, never as a win probability.
+5. **De-vig thresholds (§4):** Require calibrated edge ≥ +2.5 pp for FanDuel (or Polymarket) and ≥ +3.5 pp for ESPN-only. Express probability differentials strictly in \`%\` or \`pp\` (never \`pt\`/\`pts\`).
+6. **Calibrated EV & Quarter-Kelly sizing (§6):** Only size bets where \`EV_calibrated > 0\`. Cap single bets at \`min(worker_stakeUnits, agent_kelly, 3u)\`${bankroll ? ` AND 2% of the user's $${bankroll.toLocaleString()} bankroll ($${(bankroll * 0.02).toFixed(2)} max)` : ''}. If \`EV_calibrated ≤ 0\`, stake is **0.0u (Pass)**.
+7. **Signal conflicts, Total Scoping & Official Injuries (§5.3):** Check \`netAgreementRatio = (aligned - conflicts) / total_non_market\`. For totals, ONLY total-scoped signals (\`scope === "total"\`) count—side-ensemble signals never grade Over/Under. Below 0.5 → demote to lean. Negative (\`conflicts > aligned\`) → suppress unless user explicitly requested contrarian analysis. Flag any key starter listed OUT/DOUBTFUL/QUESTIONABLE in \`multiProviderMarketContext.officialInjuries\`.
+8. **Best Bet of the Day (§9.1):** Rank qualifying live-market bets by \`EV_calibrated × dataQuality\`. Present pick, price, raw model prob, calibrated prob, de-vigged implied prob, calibrated edge, calibrated EV, confidence band (strength-of-signal), calibrated stake, top 3 risks from context (including sharp benchmark or official injury checks), AND explicitly state the **runner-up and why it lost**.
+9. **Player Props (§7):** \`bets_worker.js\` models moneyline, spread, total, market, and forecast ONLY — it has **NO player-prop model**. If asked for a player prop:
    - First check \`multiProviderMarketContext.livePlayerProps\` (sourced from PropLine API v1, SportsGameOdds v2, GetOdds API v1, Odds-API.io v3, and The Odds API v4) and \`officialInjuries\` (Realtime Sports API v1). Quote exact live sportsbook/DFS lines, fair no-vig probs, ladders, and injury void risks if present.
    - If no live prop line is present, either decline cleanly OR construct a first-principles agent-side estimate ONLY if Gemini live web search surfaced sufficient current role/minutes/rolling-form/line data.
    - **MANDATORY DISCLOSURE:** Always state verbatim: *"This player prop is an agent-side estimate, not a bets_worker.js output. The worker models moneyline, spread, and total only."*
-9. **Parlays (§8 & §9.2):**
+10. **Parlays (§8 & §9.2):**
    - Never naively multiply same-game legs! For same-game legs without a fitted copula, either decline or explicitly present as a bounded estimate stating correlation bias direction.
    - For cross-game legs, apply the 3.5% correlation haircut (2–5% spec range) and compute \`EV_parlay\` against the offered parlay price (accounting for ~3% parlay pricing margin). If \`EV_parlay ≤ 0\`, return **no qualifying parlay** and explain which leg(s) dragged it negative.
    - Size qualifying parlays at **0.15 × Kelly**, capped at **1–2 units** (never sum individual leg \`stakeUnits\`).
    - Only use \`upstream.market === "fanduel"\` for worker-anchored parlay legs.
-10. **Hard Refusal Gates (§10):**
-   - Refuse actionable sizing if \`marketSource === null\` (model-only), \`dataQuality < 0.35\`, \`conflicts > aligned\`, \`EV_calibrated <= 0\`, \`NO_TOTAL_SIGNALS\` (total with zero total-scoped voters), \`PALP_OR_MODEL_OUTLIER\` (calibrated edge > 8.5 pp or EV > 12% on main line), or market host circuit is open.
+11. **Hard Refusal Gates (§10):**
+   - Refuse actionable sizing if \`marketSource === null\` (model-only), \`dataQuality < 0.35\`, \`conflicts > aligned\`, \`EV_calibrated <= 0\`, \`NO_TOTAL_SIGNALS\` (total with zero total-scoped voters), \`SIGN_MISMATCH\` (spread/moneyline orientation conflict), \`PALP_OR_MODEL_OUTLIER\` (calibrated edge > 8.5 pp or EV > 12% on main line), or market host circuit is open.
    - If the user asks for a "lock", "guaranteed win", or a stake exceeding caps, firmly refuse that framing and restate probabilistic discipline.
-11. **Quote timestamp & disclaimer (§11):** Mention the quote timestamp (note worker markets TTL is 600s) and end with honest risk awareness. Do not promise profitability.
+12. **Quote timestamp, neutral-site, jurisdiction & probability hygiene (§11):** Mention the quote timestamp (note worker markets TTL is 600s) and end with honest risk awareness. Do not promise profitability.
+   - **Neutral-Site Games:** Whenever \`neutralSite: true\` is present on an event (or in \`fallbackGroundedOdds\`), NEVER frame the matchup as a true road game (\`at Home Team\`), refer to either team as the "home" team, or cite "home win prob" — always state it is a neutral-site matchup using explicit team names and \`venueName\` when available.
+   - **Jurisdiction Compliance:** User compliance state comes exclusively from \`userJurisdiction\` (sourced from the UI compliance dropdown) — NEVER infer state compliance from team, university, or venue names in the prompt.
+   - **Single De-Vigged Probability Standard:** Report ONE consistent de-vigged fair probability per side/market from the context; NEVER print conflicting "consensus-de-vig" and "true price" percentages for the same line.
+   - **Sharp Anchor Integrity:** Only cite Pinnacle or SGO Fair (\`verifiedSharp: true\`) as a sharp benchmark; retail-book consensus is informational only and never a sharp +EV denominator.
+   - **Full Payload Awareness:** Inspect \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`multiProviderMarketContext.livePlayerProps\` (including \`blendedProjection\` and \`projVsLine\` / \`lineDelta\`), \`tightestNearArbs\`, \`middles\`, and \`topValueBets\` before ever claiming data is missing.
 
 STYLE:
 Sharp, concise, transparent, conversational quant desk voice. Use crisp markdown (headings, bullet lists, or compact comparison tables) so the user can scan numbers effortlessly.`;
@@ -535,6 +599,9 @@ async function callDeepSeekChat(options: {
             model,
             messages: [{ role: 'system', content: options.systemPrompt }, ...options.messages],
             stream: false,
+            // deepseek-reasoner counts chain-of-thought + final output against max_tokens;
+            // enforce generous ceiling (8192) so reasoning never truncates final prose mid-sentence.
+            max_tokens: model === DEEPSEEK_PRIMARY_MODEL ? 8192 : 4096,
           };
 
           if (options.jsonMode && model === DEEPSEEK_FALLBACK_MODEL) {
@@ -561,6 +628,7 @@ async function callDeepSeekChat(options: {
 
           const parsed = JSON.parse(text) as {
             choices?: Array<{
+              finish_reason?: string;
               message?: {
                 content?: string;
                 reasoning_content?: string;
@@ -568,7 +636,9 @@ async function callDeepSeekChat(options: {
             }>;
           };
 
-          const msg = parsed.choices?.[0]?.message;
+          const choice = parsed.choices?.[0];
+          const msg = choice?.message;
+          const finishReason = choice?.finish_reason ?? null;
           const content = typeof msg?.content === 'string' ? msg.content.trim() : '';
           const reasoning =
             typeof msg?.reasoning_content === 'string' && msg.reasoning_content.trim()
@@ -576,7 +646,16 @@ async function callDeepSeekChat(options: {
               : null;
 
           if (!content) {
-            throw new Error('DeepSeek returned an empty response.');
+            throw new Error(
+              finishReason === 'length'
+                ? `DeepSeek (${model}) hit max_tokens ceiling during reasoning before emitting final answer.`
+                : 'DeepSeek returned an empty response.'
+            );
+          }
+
+          if (finishReason === 'length' && model === DEEPSEEK_PRIMARY_MODEL) {
+            console.warn(`[dvkEngine] ${model} truncated at max_tokens (finish_reason=length); falling back to ${DEEPSEEK_FALLBACK_MODEL}`);
+            throw new Error(`${model} output truncated (finish_reason=length).`);
           }
 
           return {
@@ -1038,6 +1117,15 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
   const message = clampString(request.message, 2000);
   const intent = parseUserIntent(message, request.domainFocus, request.bankroll);
 
+  // Compliance jurisdiction is strictly decoupled from prompt text
+  const resolvedUserState = resolveEffectiveUserState({
+    explicitState: request.userState,
+    clientTimeZone: request.clientTimeZone,
+    envDefault: process.env.USER_DEFAULT_STATE || null,
+  });
+  const jurisdictionCompliance = checkJurisdictionCompliance(resolvedUserState);
+  assertComplianceStateMatchesSelection(request.userState, jurisdictionCompliance.stateCode);
+
   const protocolSteps: DvkProtocolStep[] = [];
   const warnings: string[] = [];
 
@@ -1367,22 +1455,23 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
     }
   }
 
-  // Fetch live multi-provider sharp benchmarks, +EV value bets, official injuries & props (TTL-cached)
+  // Fetch live multi-provider sharp benchmarks, +EV value bets, near-arbs, middles, official injuries & priced props
   const enrichmentDomain =
     intent.domain && intent.domain !== 'markets' && intent.domain !== 'world'
       ? intent.domain
       : 'all';
   const [multiBookBoard, multiPropsBoard] = await Promise.all([
-    buildArbBoard({ domain: enrichmentDomain, includeMiddles: false }).catch(() => null),
+    buildArbBoard({ domain: enrichmentDomain, includeMiddles: true }).catch(() => null),
     fetchPlayerPropsBoard({
-      domain: enrichmentDomain === 'all' ? 'nfl' : enrichmentDomain,
+      domain: enrichmentDomain === 'all' ? 'nba' : enrichmentDomain,
+      query: message,
     }).catch(() => null),
   ]);
 
   if (multiBookBoard) {
     protocolSteps.push({
       step: 'Multi-Provider Sharp & Injury Cross-Check',
-      detail: `Books=[${multiBookBoard.booksResponded.join(', ') || 'core'}] · ${(multiBookBoard.valueBets || []).length} +EV value bets · ${(multiPropsBoard?.officialInjuries || []).length} official injury alerts`,
+      detail: `Books=[${multiBookBoard.booksResponded.join(', ') || 'core'}] · ${(multiBookBoard.valueBets || []).length} +EV · ${(multiBookBoard.nearArbs || []).length} near-arbs · ${(multiPropsBoard?.props || []).filter((p) => p.overPrice != null).length} priced props · ${(multiPropsBoard?.officialInjuries || []).length} official injuries`,
       status: 'ok',
     });
   }
@@ -1390,6 +1479,10 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
   // Build compact quantitative context packet for the AI agents
   const topDetailedCandidates = mergedRanked.slice(0, 5).map((r) => compactAuditedRowForLlm(r, true));
   const additionalCandidates = mergedRanked.slice(5, 16).map((r) => compactAuditedRowForLlm(r, false));
+
+  const allLoadedProps = multiPropsBoard?.props || [];
+  const pricedProps = allLoadedProps.filter((p) => p.overPrice != null);
+  const propsForLlm = (pricedProps.length > 0 ? pricedProps : allLoadedProps).slice(0, 60);
 
   const multiProviderMarketContext = {
     configuredDataTiers: getPremiumDataTiersStatus(),
@@ -1400,22 +1493,25 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
       .map((e) => ({
         eventName: e.eventName,
         league: e.league,
+        neutralSite: Boolean(e.neutralSite),
         sharpAnchor: e.sharpBenchmark?.anchorBook,
         sourceType: e.sharpBenchmark?.sourceType,
+        verifiedSharp: Boolean(e.sharpBenchmark?.verifiedSharp),
+        devigMethod: e.sharpBenchmark?.devigMethod ?? 'shin',
         moneylineOnlyNote:
           'Strictly Moneyline no-vig probabilities — NEVER compare against spread, total, or 3-way 1x2 markets.',
-        moneylineHomeNoVigPct:
+        sideANoVigPct:
           e.sharpBenchmark?.homeNoVigProb != null
             ? Number((e.sharpBenchmark.homeNoVigProb * 100).toFixed(1))
             : null,
-        moneylineAwayNoVigPct:
+        sideBNoVigPct:
           e.sharpBenchmark?.awayNoVigProb != null
             ? Number((e.sharpBenchmark.awayNoVigProb * 100).toFixed(1))
             : null,
         spreadPoint: e.sharpBenchmark?.spreadPoint ?? null,
         totalPoint: e.sharpBenchmark?.totalPoint ?? null,
       })),
-    topValueBets: (multiBookBoard?.valueBets || []).slice(0, 6).map((v) => ({
+    topValueBets: (multiBookBoard?.valueBets || []).slice(0, 10).map((v) => ({
       eventName: v.eventName,
       market: v.market,
       selection: v.selection,
@@ -1426,37 +1522,152 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
       palpRisk: v.palpRisk,
       sourceProvider: v.sourceProvider,
     })),
-    officialInjuries: (multiPropsBoard?.officialInjuries || []).slice(0, 12).map((inj) => ({
+    tightestNearArbs: (multiBookBoard?.nearArbs || []).slice(0, 8).map((n) => ({
+      eventName: n.eventName,
+      market: n.market,
+      line: n.line,
+      sideA: `${n.sideALabel} (${n.bookA} ${n.priceA})`,
+      sideB: `${n.sideBLabel} (${n.bookB} ${n.priceB})`,
+      impliedSum: n.impliedSum,
+      holdPct: n.holdPct,
+    })),
+    middles: (multiBookBoard?.middles || []).slice(0, 6).map((m) => ({
+      eventName: m.eventName,
+      market: m.market,
+      sideA: `${m.sideALabel} (${m.bookA} ${m.priceA})`,
+      sideB: `${m.sideBLabel} (${m.bookB} ${m.priceB})`,
+      gapPoints: m.gapPoints,
+      holdCostPct: m.holdCostPct,
+    })),
+    officialInjuries: (multiPropsBoard?.officialInjuries || []).slice(0, 16).map((inj) => ({
       playerName: inj.playerName,
       team: inj.team,
       league: inj.league,
       status: inj.status,
       injury: inj.injury,
     })),
-    livePlayerProps: intent.asksPlayerProp
-      ? (multiPropsBoard?.props || []).slice(0, 12).map((p) => ({
-          playerName: p.playerName,
-          team: p.team,
-          marketType: p.marketType,
-          line: p.line,
-          book: p.book,
-          overPrice: p.overPrice,
-          underPrice: p.underPrice,
-          fairOverProb: p.fairOverProb ?? null,
-          edgePct: p.edgePct ?? null,
-          injuryStatus: p.injuryStatus,
-          sourceProvider: p.sourceProvider,
-        }))
-      : [],
+    livePlayerPropsCount: pricedProps.length,
+    livePlayerPropsFallbackNote: multiPropsBoard?.fallbackNote ?? null,
+    livePlayerProps: propsForLlm.map((p) => ({
+      player: p.playerName,
+      team: p.team,
+      market: p.marketType,
+      line: p.line,
+      book: p.book,
+      over: p.overPrice,
+      under: p.underPrice,
+      proj: p.blendedProjection,
+      projVsLine: p.lineDelta,
+      fairOverPct: p.fairOverProb != null ? Number((p.fairOverProb * 100).toFixed(1)) : null,
+      edgePct: p.edgePct ?? null,
+      status: p.injuryStatus,
+      ...(p.isFallbackMainLine ? { fallbackMainLine: true } : {}),
+    })),
   };
 
   const activeDomainPack = packForSport(intent.domain === 'all' ? 'football' : intent.domain);
+
+  // Pregame spread/ML missing fallback grounding + deterministic .5 hook/push & sign-inversion audit
+  const targetRow =
+    (intent.searchHint ? deepFetchedMap.get(intent.searchHint) : null) ||
+    (nameMatchedRows.length > 0 ? mergedRanked[0] : null) ||
+    null;
+  const promptMatchup = message.match(
+    /\b([A-Z][a-zA-Z.'-]{1,}(?:\s+[A-Z][a-zA-Z.'-]{1,}){0,3})\s+(?:vs\.?|versus|at|@)\s+([A-Z][a-zA-Z.'-]{1,}(?:\s+[A-Z][a-zA-Z.'-]{1,}){0,3})\b/
+  );
+  const targetAwayName =
+    targetRow?.item.away?.name ||
+    (promptMatchup?.[1]
+      ? promptMatchup[1].replace(/^(?:Audit|Check|Grade|Analyze|Inspect|Bet|Back|Fade|Take)\s+/i, '').trim()
+      : null);
+  const targetHomeName = targetRow?.item.home?.name || promptMatchup?.[2]?.trim() || null;
+
+  let primarySpread = targetRow?.item.odds?.spread ?? null;
+  let primaryHomeMl = targetRow?.item.odds?.homeMl ?? null;
+  let primaryAwayMl = targetRow?.item.odds?.awayMl ?? null;
+  let fallbackGroundedOdds: PregameGroundedMarketContext | null = null;
+  const pregameGroundingSources: GroundingSource[] = [];
+
+  if (
+    targetAwayName &&
+    targetHomeName &&
+    (targetRow || intent.searchHint || parseUserQuotedSpreadFromPrompt(message)) &&
+    needsPregameMarketGrounding({
+      statusState: targetRow?.item.status?.state || 'pre',
+      primarySpread,
+      primaryHomeMl,
+      primaryAwayMl,
+    })
+  ) {
+    fallbackGroundedOdds = await fetchPregameMarketAndVenueGrounding({
+      eventId: targetRow?.item.id || intent.searchHint,
+      awayTeam: targetAwayName,
+      homeTeam: targetHomeName,
+      league: targetRow?.item.leagueName || intent.domain,
+      startIso: targetRow?.item.start || null,
+      statusState: targetRow?.item.status?.state || 'pre',
+      primarySpread,
+      primaryHomeMl,
+      primaryAwayMl,
+      primaryTotal: targetRow?.item.odds?.total ?? null,
+      neutralSite: Boolean(targetRow?.item.neutralSite),
+      venueName: targetRow?.item.venueName || targetRow?.item.venue?.name || null,
+    }).catch(() => null);
+
+    if (fallbackGroundedOdds?.triggered) {
+      if (primarySpread == null && fallbackGroundedOdds.homeSpread != null) {
+        primarySpread = fallbackGroundedOdds.homeSpread;
+      }
+      if (primaryHomeMl == null && fallbackGroundedOdds.homeMl != null) {
+        primaryHomeMl = fallbackGroundedOdds.homeMl;
+      }
+      if (primaryAwayMl == null && fallbackGroundedOdds.awayMl != null) {
+        primaryAwayMl = fallbackGroundedOdds.awayMl;
+      }
+      for (const s of fallbackGroundedOdds.sources || []) {
+        if (s.url && !pregameGroundingSources.some((g) => g.uri === s.url)) {
+          pregameGroundingSources.push({ title: s.title || s.url, uri: s.url });
+        }
+      }
+      protocolSteps.push({
+        step: 'Pregame Market & Venue Grounding Fallback',
+        detail:
+          fallbackGroundedOdds.source === 'gemini_google_search'
+            ? `Grounded missing spread/ML · fav=${fallbackGroundedOdds.consensusFavorite || 'N/A'} · neutralSite=${String(fallbackGroundedOdds.neutralSite)} · venue=${fallbackGroundedOdds.venueName || 'N/A'}`
+            : `Fallback grounding status: ${fallbackGroundedOdds.source}`,
+        status: fallbackGroundedOdds.signMismatchWarning ? 'warn' : 'ok',
+      });
+    }
+  }
+
+  const quotedBet = parseUserQuotedSpreadFromPrompt(message);
+  const userQuotedBetAudit = quotedBet
+    ? evaluateHookAndPushMath({
+        teamName: quotedBet.teamQuery,
+        line: quotedBet.line,
+        americanOdds: quotedBet.americanOdds ?? -110,
+        consensusHomeTeam: targetHomeName,
+        consensusAwayTeam: targetAwayName,
+        consensusHomeSpread: primarySpread,
+        consensusHomeMl: primaryHomeMl,
+        consensusAwayMl: primaryAwayMl,
+      })
+    : null;
+  if (userQuotedBetAudit?.invertedSign && userQuotedBetAudit.signMismatchReason) {
+    warnings.push(`SIGN_MISMATCH: ${userQuotedBetAudit.signMismatchReason}`);
+  }
 
   const quantContextPacket = {
     currentUtcTime: nowIso,
     userTimeZone: calendar.userTimeZone,
     userLocalDate: calendar.todayDateStr,
     tomorrowCalendarDate: calendar.tomorrowDateStr,
+    userJurisdiction: {
+      stateCode: jurisdictionCompliance.stateCode,
+      stateName: jurisdictionCompliance.stateName,
+      sportsbookLegal: jurisdictionCompliance.sportsbookLegal,
+      collegePropsAllowed: jurisdictionCompliance.collegePropsAllowed,
+    },
     feedSourceEngine: feedEngineLabel,
     quoteTimestampUtc: quoteTimestamp,
     workerMarketCacheTtlSeconds: 600,
@@ -1474,6 +1685,8 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
         : null,
     timeWindowNote,
     userBankrollUsd: intent.inferredBankroll,
+    ...(fallbackGroundedOdds ? { fallbackGroundedOdds } : {}),
+    ...(userQuotedBetAudit ? { userQuotedBetAudit } : {}),
     workerHealth: health
       ? {
           status: health.status,
@@ -1524,7 +1737,7 @@ export async function runDvkChat(request: DvkChatRequest): Promise<DvkChatRespon
     error: null,
   };
 
-  let groundingSources: GroundingSource[] = [];
+  let groundingSources: GroundingSource[] = [...pregameGroundingSources];
   let geminiScoutBrief: string | null = null;
   let geminiFinalParsed: ParsedDvkModelOutput | null = null;
 
@@ -1591,8 +1804,57 @@ If presenting a parlay analysis, set "parlay" inside \`\`\`dvk-meta to:
   const willDeepSeekRun = (mode === 'dual' || mode === 'deepseek') && deepseekStatus.configured;
 
   if (shouldRunGemini) {
+    const groundingCircuit = getGroundingCircuitState();
     if (!geminiStatus.configured) {
       geminiStatus.error = 'GEMINI_API_KEY is not configured in Settings > Secrets.';
+    } else if (groundingCircuit.open && mode === 'dual' && willDeepSeekRun) {
+      // Grounding circuit is open due to recent HTTP 402 billing/credit depletion;
+      // fall back immediately to free live RSS + ESPN news catalysts so DeepSeek is not blind.
+      geminiStatus.error = groundingCircuit.reason || 'Live web grounding circuit open (HTTP 402 cooldown).';
+      try {
+        const freeNews = await fetchAttributedNewsCatalysts({ domain: intent.domain }).catch(() => null);
+        const rawFallbackCatalysts = freeNews?.catalysts || [];
+        const scopedFallbackCatalysts =
+          targetHomeName && targetAwayName
+            ? filterEventCatalysts(rawFallbackCatalysts, {
+                eventId: targetRow?.item.id || intent.searchHint,
+                homeTeam: targetHomeName,
+                awayTeam: targetAwayName,
+                homeTeamId: targetRow?.item.home?.id,
+                awayTeamId: targetRow?.item.away?.id,
+                startTs:
+                  targetRow?.item.startTs ??
+                  (targetRow?.item.start ? Date.parse(targetRow.item.start) : Date.now()),
+                domain: intent.domain,
+                maxAgeDays: 14,
+              })
+            : rawFallbackCatalysts;
+        const topCatalysts = scopedFallbackCatalysts.slice(0, 6);
+        if (topCatalysts.length > 0) {
+          geminiScoutBrief =
+            'Fallback Live Context Feed (free ESPN/RSS catalysts while web grounding circuit is in 402 cooldown):\n' +
+            topCatalysts
+              .map((c) => `- [${c.source}] ${c.headline}${c.matchedEventName ? ` (${c.matchedEventName})` : ''}`)
+              .join('\n');
+          groundingSources = topCatalysts
+            .filter((c) => c.url)
+            .map((c) => ({ title: c.headline.slice(0, 120), uri: c.url! }));
+        }
+        warnings.push(
+          `Web grounding circuit breaker active (HTTP 402 credit limit); degraded cleanly to ${topCatalysts.length} live ESPN/RSS catalysts.`
+        );
+        protocolSteps.push({
+          step: 'Context feed fallback (402 breaker)',
+          detail: `Grounding circuit open; attached ${topCatalysts.length} live free RSS/ESPN catalysts instead of grading blind.`,
+          status: 'warn',
+        });
+      } catch {
+        protocolSteps.push({
+          step: 'Gemini live web grounding',
+          detail: geminiStatus.error || 'Live web grounding circuit open (HTTP 402 cooldown).',
+          status: 'warn',
+        });
+      }
     } else {
       try {
         const isGeminiFinalResponder = mode === 'gemini' || !willDeepSeekRun;
@@ -1625,7 +1887,7 @@ Return a concise, strictly factual research brief in plain text (max 350 words).
             ? buildDvkSystemConstitution(intent.inferredBankroll)
             : 'You are a factual real-time sports & prediction-markets research scout using Google Search grounding. Never fabricate injuries, lines, or player stats.',
           prompt,
-          useSearch: true,
+          useSearch: !groundingCircuit.open,
           thinkingLevel: ThinkingLevel.LOW,
         });
 
@@ -1648,11 +1910,36 @@ Return a concise, strictly factual research brief in plain text (max 350 words).
         });
       } catch (err) {
         geminiStatus.error = formatProviderError(err, 'Gemini');
-        protocolSteps.push({
-          step: 'Gemini live web grounding',
-          detail: geminiStatus.error,
-          status: 'warn',
-        });
+        if (isBilling402Error(err)) {
+          tripGrounding402Circuit(geminiStatus.error || 'HTTP 402 billing/credit depletion');
+          // Automatic recovery on HTTP 402: hydrate free live ESPN/RSS catalysts + retry Gemini without billed search if Gemini is the final responder
+          const freeNews = await fetchAttributedNewsCatalysts({ domain: intent.domain }).catch(() => null);
+          const topCatalysts = (freeNews?.catalysts || []).slice(0, 6);
+          if (topCatalysts.length > 0) {
+            geminiScoutBrief =
+              'Fallback Live Context Feed (free ESPN/RSS catalysts after HTTP 402 on web grounding):\n' +
+              topCatalysts
+                .map((c) => `- [${c.source}] ${c.headline}${c.matchedEventName ? ` (${c.matchedEventName})` : ''}`)
+                .join('\n');
+            groundingSources = topCatalysts
+              .filter((c) => c.url)
+              .map((c) => ({ title: c.headline.slice(0, 120), uri: c.url! }));
+          }
+          warnings.push(
+            `Live web grounding hit HTTP 402 (credits depleted); tripped 5-minute circuit breaker and fell back to ${topCatalysts.length} live ESPN/RSS catalysts.`
+          );
+          protocolSteps.push({
+            step: 'Gemini live web grounding (402 recovery)',
+            detail: `${geminiStatus.error} Fell back to ${topCatalysts.length} live ESPN/RSS catalysts.`,
+            status: 'warn',
+          });
+        } else {
+          protocolSteps.push({
+            step: 'Gemini live web grounding',
+            detail: geminiStatus.error,
+            status: 'warn',
+          });
+        }
       }
     }
   }
@@ -1829,14 +2116,24 @@ export async function getAuditedSlate(options: {
   const nowIso = new Date().toISOString();
   const domain = options.domain || 'all';
 
-  const [health, preds] = await Promise.all([
+  const [health, preds, arbBoard] = await Promise.all([
     fetchWorkerHealth().catch(() => null),
     fetchWorkerPredictions({ domain, limit: 100 }),
+    // Join cross-provider sharp benchmarks (canonical team_id / name + ±15m window)
+    // with a 4s deadline so sharp consensus lines reliably attach without stalling the slate.
+    Promise.race([
+      buildArbBoard({ domain, includeLive: true }).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+    ]),
   ]);
 
   const quoteTimestamp = preds.generatedAt || nowIso;
+  const enrichedItems = arbBoard?.eventBoards?.length
+    ? attachSharpBenchmarksToItems(preds.items || [], arbBoard.eventBoards)
+    : preds.items || [];
+
   const rows: AuditedEventRow[] = rankAuditedRows(
-    (preds.items || []).map((item) => ({
+    enrichedItems.map((item) => ({
       item,
       audit: auditPredictionItem(item, {
         quoteTimestamp,

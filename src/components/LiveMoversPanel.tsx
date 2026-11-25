@@ -1,5 +1,7 @@
 import { Pause, Play, RefreshCw, ChevronRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { MoversStreamState } from '../hooks/useMoversStream';
+import { isPregameCutoffExpired } from '../lib/marketIsolation';
 import { formatPercent } from '../services/api';
 import type { StreamMover } from '../types/prediction';
 
@@ -55,6 +57,13 @@ export function LiveMoversPanel({
   selectedId,
   compact = false,
 }: LiveMoversPanelProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const meta = statusMeta(stream.status);
   const lastTime = stream.lastTickTs
     ? new Date(stream.lastTickTs).toLocaleTimeString([], {
@@ -122,7 +131,7 @@ export function LiveMoversPanel({
           <p className="text-sm text-stone-600 dark:text-zinc-400">
             {stream.paused
               ? 'Live stream is paused. Resume to receive 20-second mover updates.'
-              : 'Waiting for the next movers tick from the live wire…'}
+              : 'Waiting for the next post-gate movers tick from the live wire…'}
           </p>
         </div>
       ) : (
@@ -130,7 +139,31 @@ export function LiveMoversPanel({
           {stream.movers.map((mover) => {
             const isActive = selectedId === mover.id;
             const delta = mover.confidenceDelta ?? 0;
-            const verdictUpper = mover.verdict.toUpperCase();
+            const isExpired =
+              Boolean(mover.isExpiredOrLive) ||
+              Boolean(mover.refusalGates?.includes('LIVE_OR_EXPIRED')) ||
+              isPregameCutoffExpired({ startTs: mover.startTs, nowMs });
+            const hasRefusalGate = Boolean(mover.refusalGates && mover.refusalGates.length > 0);
+            const qualifiesForBet =
+              mover.verdict === 'bet' &&
+              !isExpired &&
+              !hasRefusalGate &&
+              (!mover.auditedStatus || mover.auditedStatus === 'qualifies');
+            const verdictLabel = isExpired
+              ? 'LIVE / EXPIRED'
+              : qualifiesForBet
+                ? 'BET'
+                : mover.verdict === 'lean' || mover.auditedStatus === 'lean'
+                  ? 'LEAN'
+                  : 'PASS';
+            const verdictClass = isExpired
+              ? 'font-mono font-semibold text-stone-500 dark:text-zinc-400'
+              : qualifiesForBet
+                ? 'font-mono font-semibold text-emerald-700 dark:text-emerald-400'
+                : verdictLabel === 'LEAN'
+                  ? 'font-mono font-medium text-amber-700 dark:text-amber-400'
+                  : 'font-mono font-medium text-stone-500 dark:text-zinc-400';
+
             return (
               <li key={mover.id}>
                 <button
@@ -164,16 +197,8 @@ export function LiveMoversPanel({
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs text-stone-500 dark:text-zinc-400">
-                      <span
-                        className={
-                          mover.verdict === 'bet'
-                            ? 'font-mono font-semibold text-emerald-700 dark:text-emerald-400'
-                            : 'font-mono font-medium text-amber-700 dark:text-amber-400'
-                        }
-                      >
-                        {verdictUpper}
-                      </span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-zinc-400">
+                      <span className={verdictClass}>{verdictLabel}</span>
                       <span aria-hidden="true">·</span>
                       <span className="uppercase tracking-wide font-mono text-[11px]">
                         {mover.league}
@@ -182,6 +207,21 @@ export function LiveMoversPanel({
                       <span className="font-mono tabular-nums">
                         {formatPercent(mover.prob, 0)}
                       </span>
+                      {mover.ev != null && !isExpired && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`font-mono tabular-nums ${
+                              mover.ev > 0 && !hasRefusalGate
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-stone-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            EV {mover.ev > 0 ? '+' : ''}
+                            {(mover.ev * 100).toFixed(1)}%
+                          </span>
+                        </>
+                      )}
                     </div>
                     <p
                       className={`font-medium text-stone-900 dark:text-zinc-100 truncate mt-0.5 ${
@@ -192,6 +232,7 @@ export function LiveMoversPanel({
                     </p>
                     <p className="text-xs text-stone-600 dark:text-zinc-400 truncate mt-0.5">
                       Pick: {mover.pick}
+                      {mover.american ? ` (${mover.american})` : ''}
                     </p>
                   </div>
 
@@ -207,7 +248,7 @@ export function LiveMoversPanel({
       )}
 
       <p className="mt-3 pt-3 border-t border-stone-200 dark:border-zinc-800 text-xs text-stone-500 dark:text-zinc-400">
-        Updates every 20 seconds via Server-Sent Events. Tap any mover to open its full signal breakdown.
+        Updates every 20 seconds via post-gate Server-Sent Events (calibrated probabilities &amp; refusal gates enforced).
       </p>
     </section>
   );

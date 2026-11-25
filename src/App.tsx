@@ -1,4 +1,5 @@
 import {
+  Lock,
   MessageSquare,
   Plus,
   Rss,
@@ -18,6 +19,7 @@ import {
 import { LiveMoversPanel } from './components/LiveMoversPanel';
 import { LivePredictions } from './components/LivePredictions';
 import { MadMoneyChatbot } from './components/MadMoneyChatbot';
+import { MembersPortal } from './components/members/MembersPortal';
 import { useDonationPrompt } from './hooks/useDonationPrompt';
 import { useMoversStream } from './hooks/useMoversStream';
 import { usePredictions } from './hooks/usePredictions';
@@ -47,12 +49,12 @@ import {
   type VerdictFilter,
 } from './types/prediction';
 import { normalizeAssistantMessage } from './utils/dvkPayloadParser';
+import { loadInitialUserState, persistUserState } from './utils/userState';
 
 type DvkTab = 'chat' | 'slate' | 'feed' | 'spec';
 
 const STORAGE_KEY_CONVS = 'dvk.conversations.v1';
 const STORAGE_KEY_BANKROLL = 'dvk.bankroll.v1';
-const STORAGE_KEY_STATE = 'dvk.userState.v1';
 
 const DEFAULT_FEED_FILTERS: FeedFilters = {
   domain: 'all',
@@ -105,18 +107,6 @@ function loadStoredBankroll(): number | null {
   }
 }
 
-function loadStoredUserState(): string {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_STATE);
-    if (raw && /^[A-Z]{2}$/.test(raw.trim().toUpperCase())) {
-      return raw.trim().toUpperCase();
-    }
-  } catch {
-    // Fallback cleanly
-  }
-  return 'CA';
-}
-
 const LEGAL_PATH_BY_SECTION: Record<LegalDocSection, string> = {
   terms: '/terms',
   privacy: '/privacy',
@@ -141,6 +131,17 @@ function resolveLegalDocFromLocation(): LegalDocSection | null {
   return null;
 }
 
+function resolveMembersRouteFromLocation(): boolean {
+  try {
+    const pathname = window.location.pathname.toLowerCase();
+    if (/^\/members(?:\/|$)/i.test(pathname)) return true;
+    const query = new URLSearchParams(window.location.search).get('members');
+    return query === '1' || query === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<DvkTab>('chat');
   const [conversations, setConversations] = useState<DvkConversation[]>(() =>
@@ -151,8 +152,13 @@ export default function App() {
   const [draftInput, setDraftInput] = useState('');
   const [mode, setMode] = useState<DvkChatMode>('dual');
   const [domainFocus, setDomainFocus] = useState('all');
-  const [userState, setUserState] = useState<string>(() => loadStoredUserState());
+  const [userState, setUserState] = useState<string>(() => loadInitialUserState());
   const [bankroll, setBankroll] = useState<number | null>(() => loadStoredBankroll());
+
+  const handleUserStateChange = useCallback((nextState: string) => {
+    const normalized = persistUserState(nextState);
+    setUserState(normalized);
+  }, []);
 
   const [health, setHealth] = useState<WorkerHealthSummary | null>(null);
   const [engines, setEngines] = useState<EngineStatusResponse | null>(null);
@@ -162,9 +168,18 @@ export default function App() {
   const [feedFilters, setFeedFilters] = useState<FeedFilters>(DEFAULT_FEED_FILTERS);
   const [selectedItem, setSelectedItem] = useState<PredictionItem | null>(null);
   const [loadingEventDetail, setLoadingEventDetail] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [legalDoc, setLegalDocState] = useState<LegalDocSection | null>(() =>
     resolveLegalDocFromLocation()
   );
+  const [membersOpen, setMembersOpen] = useState<boolean>(() =>
+    resolveMembersRouteFromLocation()
+  );
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const setLegalDoc = useCallback((section: LegalDocSection | null) => {
     setLegalDocState(section);
@@ -178,8 +193,33 @@ export default function App() {
     }
   }, []);
 
+  const openMembersPortal = useCallback(() => {
+    setMembersOpen(true);
+    try {
+      if (!/^\/members(?:\/|$)/i.test(window.location.pathname)) {
+        window.history.pushState(null, '', '/members');
+      }
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, []);
+
+  const exitMembersPortal = useCallback(() => {
+    setMembersOpen(false);
+    try {
+      if (/^\/members(?:\/|$)/i.test(window.location.pathname) || window.location.search) {
+        window.history.pushState(null, '', '/');
+      }
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, []);
+
   useEffect(() => {
-    const onPopState = () => setLegalDocState(resolveLegalDocFromLocation());
+    const onPopState = () => {
+      setLegalDocState(resolveLegalDocFromLocation());
+      setMembersOpen(resolveMembersRouteFromLocation());
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -212,7 +252,7 @@ export default function App() {
   const predictions = usePredictions(feedFilters);
   const stream = useMoversStream();
   const donationPrompt = useDonationPrompt({
-    suppressed: Boolean(legalDoc || selectedItem || loadingEventDetail || sending),
+    suppressed: Boolean(membersOpen || legalDoc || selectedItem || loadingEventDetail || sending),
   });
   const { registerMeaningfulAction } = donationPrompt;
 
@@ -248,17 +288,6 @@ export default function App() {
       // Ignore storage errors
     }
   }, [bankroll]);
-
-  // Persist user jurisdiction state
-  useEffect(() => {
-    try {
-      if (/^[A-Z]{2}$/.test(userState)) {
-        localStorage.setItem(STORAGE_KEY_STATE, userState);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [userState]);
 
   // Load initial worker health + agent readiness
   const refreshHealth = useCallback(async (forceFresh = false) => {
@@ -907,6 +936,10 @@ export default function App() {
     { key: 'spec', label: 'Intel & Health' },
   ];
 
+  if (membersOpen) {
+    return <MembersPortal onExitPortal={exitMembersPortal} />;
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-stone-50 dark:bg-zinc-950 text-stone-900 dark:text-zinc-100">
       {/* Strict 3-Zone Top Bar Contract */}
@@ -948,8 +981,17 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single primary action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Primary actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openMembersPortal}
+              title="Members-Only RL & GBDT Command Center"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 text-stone-700 dark:text-zinc-200 text-xs font-mono hover:bg-stone-100 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            >
+              <Lock className="w-3 h-3" />
+              <span>RL Lab</span>
+            </button>
             <button
               type="button"
               onClick={handleNewConversation}
@@ -983,7 +1025,7 @@ export default function App() {
             onDraftChange={setDraftInput}
             onModeChange={setMode}
             onDomainFocusChange={setDomainFocus}
-            onUserStateChange={setUserState}
+            onUserStateChange={handleUserStateChange}
             onBankrollChange={setBankroll}
             onSelectConversation={(id) => setActiveConvId(id)}
             onNewConversation={handleNewConversation}
@@ -1120,6 +1162,7 @@ export default function App() {
                         isSaved={reader.savedSet.has(item.id)}
                         isSelected={selectedItem?.id === item.id}
                         isLiveMover={moverIds.has(item.id)}
+                        nowMs={nowMs}
                         onSelect={(it) => {
                           reader.markRead(it.id);
                           setSelectedItem(it);
@@ -1152,7 +1195,7 @@ export default function App() {
             loadingHealth={loadingHealth}
             theme={reader.theme}
             userState={userState}
-            onUserStateChange={setUserState}
+            onUserStateChange={handleUserStateChange}
             onRefreshHealth={() => void refreshHealth(true)}
             onToggleTheme={reader.toggleTheme}
             onAskPrompt={(prompt, dom) => void handleSendMessage(prompt, dom)}

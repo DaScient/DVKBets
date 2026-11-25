@@ -26,15 +26,22 @@ export const MAX_PARLAY_UNITS = 2.0;
 export const MAX_BANKROLL_PCT_SINGLE = 0.02;
 export const MAX_BANKROLL_PCT_PARLAY = 0.015;
 export const CROSS_GAME_CORRELATION_HAIRCUT = 0.035;
-export const MIN_DATA_QUALITY_ACTIONABLE = 0.35;
+export const MIN_DATA_QUALITY_ACTIONABLE = 0.80;
 export const MIN_NET_AGREEMENT_ACTIONABLE = 0.5;
+export const DEFAULT_CALIBRATION_TEMPERATURE = 1.02;
 
 export const EDGE_THRESHOLD = { fanduel: 0.025, espn: 0.035, none: 0.035 } as const;
 
 export const LAMBDA_BY_MARKET = {
   moneyline: { fanduel: 0.55, espn: 0.45, none: 0.3 },
+  '1x2': { fanduel: 0.5, espn: 0.4, none: 0.28 },
+  draw_no_bet: { fanduel: 0.5, espn: 0.4, none: 0.28 },
   spread: { fanduel: 0.45, espn: 0.35, none: 0.25 },
+  asian_handicap: { fanduel: 0.42, espn: 0.34, none: 0.24 },
+  puck_line: { fanduel: 0.42, espn: 0.34, none: 0.24 },
+  run_line: { fanduel: 0.42, espn: 0.34, none: 0.24 },
   total: { fanduel: 0.3, espn: 0.25, none: 0.2 },
+  team_total: { fanduel: 0.28, espn: 0.24, none: 0.18 },
 } as const;
 
 export const LAMBDA_FALLBACK = { fanduel: 0.75, espn: 0.6, none: 0.4 } as const;
@@ -190,6 +197,139 @@ export function devigAuto(
   return devigByMethod(prices, selectDevigMethod(prices, context));
 }
 
+export interface DevigSanityCheck {
+  ok: boolean;
+  reason: string | null;
+  overround: number | null;
+}
+
+/**
+ * Hard market-feed sanity check:
+ * 1. Exhaustive normalization: sum(p_i) == 1.0000 +/- 1e-4.
+ * 2. Complete book check: overround >= 0.99 (rejects 3-way markets missing the Draw leg,
+ *    where 1/d_H + 1/d_A < 0.99 would inflate devig_prob above break-even).
+ * 3. Strict vig monotonicity: whenever book overround > 1, every outcome MUST satisfy
+ *    devig_prob_i < breakeven_prob_i (= 1 / d_i). If devig_prob_i >= 1 / d_i, reject feed.
+ */
+export function assertDevigSanity(
+  prices: readonly DecimalPrice[],
+  probs: readonly number[],
+  overround?: number | null
+): DevigSanityCheck {
+  if (!Array.isArray(prices) || !Array.isArray(probs) || prices.length < 2 || prices.length !== probs.length) {
+    return { ok: false, reason: 'De-vig cardinality mismatch: fewer than 2 outcomes or mismatched lengths.', overround: null };
+  }
+  const rawImplied = prices.map((p) => implied(clampDecimal(p)));
+  const computedOverround = overround != null && Number.isFinite(overround)
+    ? overround
+    : rawImplied.reduce((acc, v) => acc + v, 0);
+
+  if (!Number.isFinite(computedOverround) || computedOverround < 0.99) {
+    return {
+      ok: false,
+      reason: `Incomplete market book (overround ${(computedOverround * 100).toFixed(2)}% < 99.0%): missing outcome leg (e.g. 3-way Draw omitted).`,
+      overround: Number.isFinite(computedOverround) ? computedOverround : null,
+    };
+  }
+
+  const probSum = probs.reduce((acc, v) => acc + v, 0);
+  if (!Number.isFinite(probSum) || Math.abs(probSum - 1) > 1e-4) {
+    return {
+      ok: false,
+      reason: `De-vig probabilities fail exhaustive normalization (sum=${probSum.toFixed(6)} != 1.0).`,
+      overround: computedOverround,
+    };
+  }
+
+  if (computedOverround > 1 + ODDS_EPSILON) {
+    for (let i = 0; i < prices.length; i += 1) {
+      const be = rawImplied[i];
+      if (!Number.isFinite(probs[i]) || probs[i] <= 0 || probs[i] >= be - 1e-9) {
+        return {
+          ok: false,
+          reason: `De-vig invariant violation on outcome #${i}: devig_prob (${(probs[i] * 100).toFixed(2)}%) >= break-even (${(be * 100).toFixed(2)}%).`,
+          overround: computedOverround,
+        };
+      }
+    }
+  }
+
+  return { ok: true, reason: null, overround: computedOverround };
+}
+
+/** Runs optimal de-vigging and enforces assertDevigSanity; rejects feed on violation. */
+export function devigValidated(
+  prices: readonly DecimalPrice[],
+  context?: { marketType?: string; sport?: string; method?: DevigMethod }
+): { ok: true; result: DevigResult } | { ok: false; reason: string; overround: number | null } {
+  const result = context?.method
+    ? devigByMethod(prices, context.method)
+    : devigAuto(prices, context);
+  if (!result) {
+    return { ok: false, reason: 'De-vig failed: insufficient valid decimal prices.', overround: null };
+  }
+  const sanity = assertDevigSanity(prices, result.probs, result.overround);
+  if (!sanity.ok) {
+    return { ok: false, reason: sanity.reason || 'De-vig sanity check failed.', overround: sanity.overround };
+  }
+  return { ok: true, result };
+}
+
+function clampProb(p: number): number {
+  return Math.min(0.995, Math.max(0.005, p));
+}
+
+function logit(p: number): number {
+  const c = clampProb(p);
+  return Math.log(c / (1 - c));
+}
+
+function sigmoid(x: number): number {
+  return 1 / (1 + Math.exp(-x));
+}
+
+/**
+ * Standalone out-of-sample temperature calibration (independent of market odds).
+ * Softens model overconfidence when T > 1 without pulling toward any sportsbook line.
+ */
+export function temperatureScaleProb(
+  rawProb: number,
+  temperature = DEFAULT_CALIBRATION_TEMPERATURE
+): number {
+  const t = Number.isFinite(temperature) && temperature > 0.2 ? temperature : 1;
+  return Number(Math.min(0.99, Math.max(0.01, sigmoid(logit(rawProb) / t))).toFixed(4));
+}
+
+/**
+ * Temperature scaling for a 3-way (Win / Draw / Loss) probability simplex.
+ * Guarantees p_H + p_D + p_A == 1.0000 identically in 3-way space.
+ */
+export function temperatureScaleThreeWay(
+  probs: readonly [number, number, number],
+  temperature = DEFAULT_CALIBRATION_TEMPERATURE
+): [number, number, number] {
+  const t = Number.isFinite(temperature) && temperature > 0.2 ? temperature : 1;
+  const invT = 1 / t;
+  const scaled = probs.map((p) => Math.max(1e-6, p) ** invT);
+  const sum = scaled[0] + scaled[1] + scaled[2];
+  const h = Number((scaled[0] / sum).toFixed(4));
+  const d = Number((scaled[1] / sum).toFixed(4));
+  const a = Number(Math.max(0.0001, 1 - h - d).toFixed(4));
+  return [h, d, a];
+}
+
+/**
+ * Log-odds pooling between a standalone-calibrated model probability and a verified
+ * de-vigged market probability in the SAME outcome arity space (2-way with 2-way,
+ * 3-way with 3-way).
+ *   logit(p_blend) = (1 - lambda) * logit(p_market) + lambda * logit(p_model)
+ */
+export function blendLogOdds(modelProb: number, marketProb: number, lambda: number): number {
+  const w = Math.min(1, Math.max(0, lambda));
+  const blended = sigmoid((1 - w) * logit(marketProb) + w * logit(modelProb));
+  return Number(Math.min(0.99, Math.max(0.01, blended)).toFixed(4));
+}
+
 /** prob_calibrated = market + lambda * (raw - market) */
 export function shrinkToMarket(rawProb: number, marketProb: number, lambda: number): number {
   const bounded = Math.min(0.99, Math.max(0.01, rawProb));
@@ -219,15 +359,21 @@ export function judgeEdge(input: {
   const rawEdge = Number((input.rawProb - input.marketProb).toFixed(4));
   const calibratedEdge = Number((input.calibratedProb - input.marketProb).toFixed(4));
   const gates: string[] = [];
+  const pushProb = input.pushProb ?? 0;
+  const breakEven = (1 - pushProb) / clampDecimal(input.price);
+  const calEv = evPerUnit(input.calibratedProb, input.price, pushProb);
 
+  if (pushProb === 0 && input.marketProb >= breakEven - 1e-6) {
+    gates.push('DEVIG_INVARIANT_VIOLATION');
+  }
   if (calibratedEdge > MAX_EDGE_GATE) gates.push('EDGE_ABOVE_MAX_PLAUSIBLE');
-  if (evPerUnit(input.calibratedProb, input.price, input.pushProb ?? 0) > MAX_EV_GATE) {
+  if (calEv > MAX_EV_GATE) {
     gates.push('EV_ABOVE_MAX_PLAUSIBLE');
   }
   if (input.dataQuality < MIN_DATA_QUALITY_ACTIONABLE) gates.push('LOW_DATA_QUALITY');
   if (input.netAgreement < MIN_NET_AGREEMENT_ACTIONABLE) gates.push('SIGNAL_CONFLICT');
 
-  const passes = calibratedEdge >= threshold && gates.length === 0;
+  const passes = calibratedEdge >= threshold && calEv > 0 && gates.length === 0;
   return { rawEdge, calibratedEdge, threshold, passes, gates };
 }
 

@@ -21,6 +21,7 @@ import type { WeatherContext } from '../src/types/prediction.ts';
 import { lostTruePrice } from '../src/lib/spec/clv.ts';
 import { devigAuto } from '../src/lib/spec/devig.ts';
 import { toDecimal } from '../src/lib/spec/oddsMath.ts';
+import { checkMoneylineSpreadSignSanity } from './teamMatching.ts';
 
 /**
  * Pure, unit-testable quantitative models, latency validators, SGP correlation engine,
@@ -30,6 +31,11 @@ import { toDecimal } from '../src/lib/spec/oddsMath.ts';
 export const QUANT_CONSTANTS = {
   PURE_ARB_IMPLIED_SUM_MAX: 0.996,
   CORRUPT_ML_IMPLIED_SUM_MIN: 0.88,
+  /** Extreme alt-line / blowout quote guardrail for arb & middle pairing ([-500, +500]). */
+  MAX_PAIR_AMERICAN_ODDS: 500,
+  /** Maximum plausible point gap between full-game lines across books (blocks team-total/1H leaks). */
+  MAX_SPREAD_MIDDLE_GAP_PTS: 8.0,
+  MAX_TOTAL_MIDDLE_GAP_PTS: 12.0,
   PALP_RISK_ROI_PCT: 8.5,
   STALE_QUOTE_AGE_MS: 10 * 60_000, // 10 minutes
   LIVE_STALE_AGE_MS: 20_000, // 20 seconds
@@ -40,6 +46,64 @@ export const QUANT_CONSTANTS = {
   CROSS_VENUE_DIVERGENCE_PTS: 4.0,
   CROSS_VENUE_MIN_LIQUIDITY_USD: 10_000,
 } as const;
+
+export const VERIFIED_SHARP_BOOKS: ReadonlySet<BookKey> = new Set([
+  'pinnacle_mirror',
+  'sgo_fair',
+]);
+
+export function isVerifiedSharpBook(book: BookKey | string | null | undefined): boolean {
+  return Boolean(book && VERIFIED_SHARP_BOOKS.has(book as BookKey));
+}
+
+/** Reject extreme alt-line / palp artifacts (worse than -500 or +500) before arb/middle pairing. */
+export function isWithinPairOddsBounds(american: number | null | undefined): boolean {
+  if (american == null || !Number.isFinite(american) || american === 0) return false;
+  return Math.abs(american) <= QUANT_CONSTANTS.MAX_PAIR_AMERICAN_ODDS && Math.abs(american) >= 100;
+}
+
+export interface NormalizedMarketKey {
+  marketType?: string | null;
+  period?: string | null;
+  participant?: string | null;
+}
+
+function normMarketMeta(meta?: NormalizedMarketKey | null): {
+  marketType: string;
+  period: string;
+  participant: string;
+} {
+  return {
+    marketType: String(meta?.marketType || 'full_game').trim().toLowerCase(),
+    period: String(meta?.period || 'full_game').trim().toLowerCase(),
+    participant: String(meta?.participant || 'all').trim().toLowerCase(),
+  };
+}
+
+/** Exact market-key matching: market_type, period, and participant must match identically. */
+export function marketsMatchExactly(
+  a?: NormalizedMarketKey | null,
+  b?: NormalizedMarketKey | null
+): boolean {
+  const ma = normMarketMeta(a);
+  const mb = normMarketMeta(b);
+  return (
+    ma.marketType === mb.marketType &&
+    ma.period === mb.period &&
+    ma.participant === mb.participant
+  );
+}
+
+function maxMiddleGapForDomain(domain: string, market: 'spread' | 'total'): number {
+  const d = (domain || '').toLowerCase();
+  if (market === 'spread') {
+    if (d === 'nhl' || d === 'mlb' || d === 'soccer') return 2.5;
+    return QUANT_CONSTANTS.MAX_SPREAD_MIDDLE_GAP_PTS;
+  }
+  if (d === 'nhl' || d === 'mlb' || d === 'soccer') return 2.5;
+  if (d === 'nfl' || d === 'ncaaf') return 7.5;
+  return QUANT_CONSTANTS.MAX_TOTAL_MIDDLE_GAP_PTS;
+}
 
 const SHARP_BOOK_LABELS: Record<string, string> = {
   fanduel: 'FanDuel',
@@ -120,7 +184,13 @@ export function americanToRawImplied(american: number | null | undefined): numbe
 export function devigTwoWay(
   priceA: number | null | undefined,
   priceB: number | null | undefined
-): { probA: number; probB: number; vigPct: number; overround: number } | null {
+): {
+  probA: number;
+  probB: number;
+  vigPct: number;
+  overround: number;
+  method: 'shin' | 'power' | 'multiplicative' | 'additive';
+} | null {
   const decA = americanToDecimal(priceA);
   const decB = americanToDecimal(priceB);
   if (decA == null || decB == null || decA <= 1 || decB <= 1) return null;
@@ -132,6 +202,7 @@ export function devigTwoWay(
     probB: Number(dv.probs[1].toFixed(4)),
     vigPct: Number((Math.max(0, dv.overround) * 100).toFixed(2)),
     overround: Number(overround.toFixed(4)),
+    method: dv.method,
   };
 }
 
@@ -186,6 +257,7 @@ export function analyzeCrossBookEfficiency(params: {
   startLocal?: string | null;
   status?: 'scheduled' | 'in_progress' | 'final';
   isLive?: boolean;
+  neutralSite?: boolean;
   homeName: string;
   awayName: string;
   quotes: BookQuote[];
@@ -221,6 +293,7 @@ export function analyzeCrossBookEfficiency(params: {
     probHome: number;
     probAway: number;
     vigPct: number;
+    method: 'shin' | 'power' | 'multiplicative' | 'additive';
     homePrice: number;
     awayPrice: number;
     updatedAt: number;
@@ -233,9 +306,23 @@ export function analyzeCrossBookEfficiency(params: {
 
   for (const q of quotes) {
     latestTs = Math.max(latestTs, q.updatedAt || 0);
-    if (q.spread?.homePoint != null) spreads.push(q.spread.homePoint);
-    if (q.total?.point != null) totals.push(q.total.point);
-    if (q.moneyline?.homePrice != null && q.moneyline.awayPrice != null) {
+    if (
+      q.spread?.homePoint != null &&
+      marketsMatchExactly(q.spread, { marketType: 'full_game', period: 'full_game', participant: 'all' })
+    ) {
+      spreads.push(q.spread.homePoint);
+    }
+    if (
+      q.total?.point != null &&
+      marketsMatchExactly(q.total, { marketType: 'full_game', period: 'full_game', participant: 'all' })
+    ) {
+      totals.push(q.total.point);
+    }
+    if (
+      q.moneyline?.homePrice != null &&
+      q.moneyline.awayPrice != null &&
+      marketsMatchExactly(q.moneyline, { marketType: 'full_game', period: 'full_game', participant: 'all' })
+    ) {
       const dv = devigTwoWay(q.moneyline.homePrice, q.moneyline.awayPrice);
       if (dv) {
         validMlEntries.push({
@@ -243,6 +330,7 @@ export function analyzeCrossBookEfficiency(params: {
           probHome: dv.probA,
           probAway: dv.probB,
           vigPct: dv.vigPct,
+          method: dv.method,
           homePrice: q.moneyline.homePrice,
           awayPrice: q.moneyline.awayPrice,
           updatedAt: q.updatedAt,
@@ -251,47 +339,107 @@ export function analyzeCrossBookEfficiency(params: {
     }
   }
 
-  // Build sharp consensus anchor (Pinnacle Mirror first, else de-vigged cross-book median)
+  // Build sharp benchmark strictly prioritizing verified sharp anchors (Pinnacle Mirror, then SGO Fair).
+  // Soft retail books (DraftKings, FanDuel, ESPN BET, BetMGM, etc.) are NEVER marked verifiedSharp
+  // and NEVER serve as the fair-value denominator in +EV calculations.
   let sharpBenchmark: SharpBenchmark | null = null;
   const pinny = quotes.find((q) => q.book === 'pinnacle_mirror');
   const pinnyMl = validMlEntries.find((e) => e.book === 'pinnacle_mirror');
-  if (pinny && pinnyMl) {
+  const sgoFair = quotes.find((q) => q.book === 'sgo_fair');
+  const sgoFairMl = validMlEntries.find((e) => e.book === 'sgo_fair');
+  const verifiedAnchorQuote = pinnyMl ? pinny : sgoFairMl ? sgoFair : null;
+  const verifiedAnchorMl = pinnyMl ?? sgoFairMl ?? null;
+
+  if (verifiedAnchorQuote && verifiedAnchorMl) {
+    const ltp = lostTruePrice(
+      toDecimal(verifiedAnchorMl.homePrice, 'american'),
+      toDecimal(verifiedAnchorMl.awayPrice, 'american'),
+      verifiedAnchorMl.method
+    );
     sharpBenchmark = {
-      anchorBook: 'pinnacle_mirror',
-      sourceType: 'pinnacle_mirror',
-      homeNoVigProb: pinnyMl.probHome,
-      awayNoVigProb: pinnyMl.probAway,
-      vigPct: pinnyMl.vigPct,
-      spreadPoint: pinny.spread?.homePoint ?? null,
-      totalPoint: pinny.total?.point ?? null,
-      lostTruePrice: lostTruePrice(
-        toDecimal(pinnyMl.homePrice, 'american'),
-        toDecimal(pinnyMl.awayPrice, 'american')
-      ),
-      updatedAt: pinnyMl.updatedAt,
+      anchorBook: verifiedAnchorMl.book,
+      sourceType: verifiedAnchorMl.book === 'pinnacle_mirror' ? 'pinnacle_mirror' : 'sgo_fair',
+      verifiedSharp: true,
+      devigMethod: verifiedAnchorMl.method,
+      neutralSite: Boolean(params.neutralSite),
+      homeNoVigProb: verifiedAnchorMl.probHome,
+      awayNoVigProb: verifiedAnchorMl.probAway,
+      vigPct: verifiedAnchorMl.vigPct,
+      spreadPoint: verifiedAnchorQuote.spread?.homePoint ?? null,
+      totalPoint: verifiedAnchorQuote.total?.point ?? null,
+      // Single consistent fair probability across both homeNoVigProb and lostTruePrice
+      lostTruePrice: {
+        trueProbHome: verifiedAnchorMl.probHome,
+        trueProbAway: verifiedAnchorMl.probAway,
+        edgeLeftOnTable: ltp.edgeLeftOnTable,
+        vig: ltp.vig,
+      },
+      updatedAt: verifiedAnchorMl.updatedAt,
     };
   } else if (validMlEntries.length > 0) {
+    // Informational retail consensus ONLY (verifiedSharp: false; never used as +EV sharp denominator)
     const medHome = median(validMlEntries.map((e) => e.probHome));
     const medAway = median(validMlEntries.map((e) => e.probAway));
-    if (medHome != null && medAway != null) {
+    if (medHome != null && medAway != null && medHome + medAway > 0) {
       const norm = medHome + medAway;
       const rep = validMlEntries[0];
+      const normHome = Number((medHome / norm).toFixed(4));
+      const normAway = Number((medAway / norm).toFixed(4));
+      const medVig = median(validMlEntries.map((e) => e.vigPct));
       sharpBenchmark = {
         anchorBook: rep.book,
         sourceType: validMlEntries.length >= 2 ? 'consensus_devig' : 'single_book',
-        homeNoVigProb: Number((medHome / norm).toFixed(4)),
-        awayNoVigProb: Number((medAway / norm).toFixed(4)),
-        vigPct: median(validMlEntries.map((e) => e.vigPct)) != null
-          ? Number(median(validMlEntries.map((e) => e.vigPct))!.toFixed(2))
-          : null,
+        verifiedSharp: false,
+        devigMethod: rep.method,
+        neutralSite: Boolean(params.neutralSite),
+        homeNoVigProb: normHome,
+        awayNoVigProb: normAway,
+        vigPct: medVig != null ? Number(medVig.toFixed(2)) : null,
         spreadPoint: median(spreads),
         totalPoint: median(totals),
-        lostTruePrice: lostTruePrice(
-          toDecimal(rep.homePrice, 'american'),
-          toDecimal(rep.awayPrice, 'american')
-        ),
+        // Standardize de-vigged fair prob so lostTruePrice never contradicts homeNoVigProb
+        lostTruePrice: {
+          trueProbHome: normHome,
+          trueProbAway: normAway,
+          edgeLeftOnTable: medVig != null ? Number((medVig / 200).toFixed(4)) : 0,
+          vig: medVig != null ? Number((medVig / 100).toFixed(4)) : 0,
+        },
         updatedAt: latestTs || nowMs,
       };
+    }
+  }
+
+  // Pre-calibration Moneyline-to-Spread Sign Sanity Check across all ingested book quotes:
+  // If consensus moneyline favorite/underdog polarity contradicts a book's spread sign,
+  // immediately quarantine that spread as SIGN_MISMATCH so it is never scored as arb/value/+EV.
+  const consensusHomeMl =
+    pinnyMl?.homePrice ??
+    (validMlEntries.length > 0 ? median(validMlEntries.map((e) => e.homePrice)) : null);
+  const consensusAwayMl =
+    pinnyMl?.awayPrice ??
+    (validMlEntries.length > 0 ? median(validMlEntries.map((e) => e.awayPrice)) : null);
+
+  for (let qi = 0; qi < quotes.length; qi++) {
+    const q = quotes[qi];
+    if (!q.spread) continue;
+    const signCheck = checkMoneylineSpreadSignSanity({
+      homeMl: q.moneyline?.homePrice ?? consensusHomeMl,
+      awayMl: q.moneyline?.awayPrice ?? consensusAwayMl,
+      homeSpread: q.spread.homePoint,
+      awaySpread: q.spread.awayPoint,
+      homeTeam: params.homeName,
+      awayTeam: params.awayName,
+    });
+    if (!signCheck.ok) {
+      quarantinedQuotes.push({
+        book: q.book,
+        market: 'spread',
+        reason: signCheck.reason || 'SIGN_MISMATCH: spread sign contradicts consensus moneyline.',
+        homePrice: q.spread.homePrice,
+        awayPrice: q.spread.awayPrice,
+        impliedSum: null,
+      });
+      quotes[qi] = { ...q, spread: null };
     }
   }
 
@@ -303,42 +451,27 @@ export function analyzeCrossBookEfficiency(params: {
   const altLadderFlags: string[] = [];
 
   // Sharp-vs-Retail Edges & Opening Line Movement:
-  // 1) Prioritize Pinnacle de-vigged fair probs first (excluding Pinnacle itself)
-  // 2) Otherwise compute multi-book de-vigged median EXCLUDING the target book being evaluated
-  //    (never grade a book against itself, e.g., DraftKings vs DraftKings).
-  for (const q of quotes) {
-    if (!q.moneyline || (q.moneyline.homePrice == null && q.moneyline.awayPrice == null)) {
-      continue;
-    }
+  // STRICT INVARIANT: Only verified sharp anchors (Pinnacle Mirror or SGO Fair) may serve as the
+  // fair-value denominator in +EV calculations. Soft retail books (DraftKings, FanDuel, ESPN BET,
+  // BetMGM, Caesars, Fanatics) must NEVER grade one another as "Sharp Consensus".
+  if (verifiedAnchorMl) {
+    const refHomeProb = verifiedAnchorMl.probHome;
+    const refAwayProb = verifiedAnchorMl.probAway;
+    const refAnchorBook = verifiedAnchorMl.book;
+    const refSourceLabel =
+      refAnchorBook === 'pinnacle_mirror' ? 'Pinnacle' : 'SGO Fair';
 
-    let refHomeProb: number | null = null;
-    let refAwayProb: number | null = null;
-    let refAnchorBook: BookKey | null = null;
-    let refSourceLabel = '';
-
-    if (pinnyMl) {
-      if (q.book === 'pinnacle_mirror') continue;
-      refHomeProb = pinnyMl.probHome;
-      refAwayProb = pinnyMl.probAway;
-      refAnchorBook = 'pinnacle_mirror';
-      refSourceLabel = 'Pinnacle';
-    } else {
-      const peers = validMlEntries.filter((entry) => entry.book !== q.book);
-      if (peers.length === 0) continue; // Never self-reference
-      const medH = median(peers.map((p) => p.probHome));
-      const medA = median(peers.map((p) => p.probAway));
-      if (medH == null || medA == null || medH + medA <= 0) continue;
-      const norm = medH + medA;
-      refHomeProb = Number((medH / norm).toFixed(4));
-      refAwayProb = Number((medA / norm).toFixed(4));
-      refAnchorBook = peers[0].book;
-      refSourceLabel =
-        peers.length === 1
-          ? SHARP_BOOK_LABELS[peers[0].book] || peers[0].book
-          : `Multi-Book Median (${peers.length} books)`;
-    }
-
-    if (refHomeProb == null || refAwayProb == null || !refAnchorBook) continue;
+    for (const q of quotes) {
+      if (
+        !q.moneyline ||
+        (q.moneyline.homePrice == null && q.moneyline.awayPrice == null) ||
+        isVerifiedSharpBook(q.book)
+      ) {
+        continue;
+      }
+      if (!marketsMatchExactly(q.moneyline, verifiedAnchorQuote?.moneyline)) {
+        continue;
+      }
 
     if (q.moneyline.homePrice != null) {
       const rawHome = americanToRawImplied(q.moneyline.homePrice);
@@ -398,9 +531,10 @@ export function analyzeCrossBookEfficiency(params: {
         });
       }
     }
+    }
   }
 
-  // Helper to evaluate two-way cross-book pair on exact matching lines
+  // Helper to evaluate two-way cross-book pair on exact matching lines with odds-bounds guard
   const evaluateExactPair = (pair: {
     market: 'moneyline' | 'spread' | 'total';
     line: number | null;
@@ -414,6 +548,8 @@ export function analyzeCrossBookEfficiency(params: {
     updatedB: number;
   }) => {
     if (pair.bookA === pair.bookB) return;
+    // Filter out extreme alt-line / blowout / palp quotes (worse than -500 or +500)
+    if (!isWithinPairOddsBounds(pair.priceA) || !isWithinPairOddsBounds(pair.priceB)) return;
     const decA = americanToDecimal(pair.priceA);
     const decB = americanToDecimal(pair.priceB);
     if (!decA || !decB) return;
@@ -523,148 +659,171 @@ export function analyzeCrossBookEfficiency(params: {
     for (let j = i + 1; j < quotes.length; j++) {
       const a = quotes[i];
       const b = quotes[j];
-      if (a.book === b.book) continue;
+      if (a.book === b.book || a.book === 'sgo_fair' || b.book === 'sgo_fair') continue;
 
-      // 1. Moneyline (both orientations)
-      if (a.moneyline?.homePrice != null && b.moneyline?.awayPrice != null) {
-        evaluateExactPair({
-          market: 'moneyline',
-          line: null,
-          sideALabel: `${params.homeName} ML`,
-          bookA: a.book,
-          priceA: a.moneyline.homePrice,
-          updatedA: a.updatedAt,
-          sideBLabel: `${params.awayName} ML`,
-          bookB: b.book,
-          priceB: b.moneyline.awayPrice,
-          updatedB: b.updatedAt,
-        });
-      }
-      if (b.moneyline?.homePrice != null && a.moneyline?.awayPrice != null) {
-        evaluateExactPair({
-          market: 'moneyline',
-          line: null,
-          sideALabel: `${params.homeName} ML`,
-          bookA: b.book,
-          priceA: b.moneyline.homePrice,
-          updatedA: b.updatedAt,
-          sideBLabel: `${params.awayName} ML`,
-          bookB: a.book,
-          priceB: a.moneyline.awayPrice,
-          updatedB: a.updatedAt,
-        });
-      }
-
-      // 2. Spread: exact match => Arb/Near-Arb; mismatched => Middle check (NEVER pure arb)
-      if (
-        a.spread?.homePoint != null &&
-        b.spread?.awayPoint != null &&
-        a.spread.homePrice != null &&
-        b.spread.awayPrice != null
-      ) {
-        const homePt = a.spread.homePoint;
-        const awayPt = b.spread.awayPoint;
-        if (Math.abs(homePt + awayPt) < 0.001) {
+      // 1. Moneyline (both orientations — exact marketType/period/participant match required)
+      if (marketsMatchExactly(a.moneyline, b.moneyline)) {
+        if (a.moneyline?.homePrice != null && b.moneyline?.awayPrice != null) {
           evaluateExactPair({
-            market: 'spread',
-            line: homePt,
-            sideALabel: `${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt}`,
+            market: 'moneyline',
+            line: null,
+            sideALabel: `${params.homeName} ML`,
             bookA: a.book,
-            priceA: a.spread.homePrice,
+            priceA: a.moneyline.homePrice,
             updatedA: a.updatedAt,
-            sideBLabel: `${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt}`,
+            sideBLabel: `${params.awayName} ML`,
             bookB: b.book,
-            priceB: b.spread.awayPrice,
+            priceB: b.moneyline.awayPrice,
             updatedB: b.updatedAt,
           });
-        } else if (homePt + awayPt > 0) {
-          // Middle window exists: e.g. Home -2.5 & Away +3.5 => sum = +1.0
-          const gapPoints = Number((homePt + awayPt).toFixed(2));
-          const decA = americanToDecimal(a.spread.homePrice);
-          const decB = americanToDecimal(b.spread.awayPrice);
-          if (decA && decB) {
-            const split = computeStakeSplit100(decA, decB);
-            middles.push({
-              id: `mid-sp-${params.eventId}-${a.book}-${b.book}-${homePt}-${awayPt}`,
-              eventId: params.eventId,
-              eventName: params.eventName,
-              domain: params.domain,
-              league: params.league,
-              start: params.start,
-              market: 'spread',
-              sideALabel: `${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt}`,
-              bookA: a.book,
-              lineA: homePt,
-              priceA: a.spread.homePrice,
-              sideBLabel: `${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt}`,
-              bookB: b.book,
-              lineB: awayPt,
-              priceB: b.spread.awayPrice,
-              gapPoints,
-              holdCostPct: Number(((split.impliedSum - 1) * 100).toFixed(2)),
-              stakeA100: split.stakeA,
-              stakeB100: split.stakeB,
-              middleWindowText: `${gapPoints} pt spread middle (${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt} vs ${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt})`,
-            });
-          }
         }
-      }
-
-      if (
-        b.spread?.homePoint != null &&
-        a.spread?.awayPoint != null &&
-        b.spread.homePrice != null &&
-        a.spread.awayPrice != null
-      ) {
-        const homePt = b.spread.homePoint;
-        const awayPt = a.spread.awayPoint;
-        if (Math.abs(homePt + awayPt) < 0.001) {
+        if (b.moneyline?.homePrice != null && a.moneyline?.awayPrice != null) {
           evaluateExactPair({
-            market: 'spread',
-            line: homePt,
-            sideALabel: `${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt}`,
+            market: 'moneyline',
+            line: null,
+            sideALabel: `${params.homeName} ML`,
             bookA: b.book,
-            priceA: b.spread.homePrice,
+            priceA: b.moneyline.homePrice,
             updatedA: b.updatedAt,
-            sideBLabel: `${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt}`,
+            sideBLabel: `${params.awayName} ML`,
             bookB: a.book,
-            priceB: a.spread.awayPrice,
+            priceB: a.moneyline.awayPrice,
             updatedB: a.updatedAt,
           });
-        } else if (homePt + awayPt > 0) {
-          const gapPoints = Number((homePt + awayPt).toFixed(2));
-          const decA = americanToDecimal(b.spread.homePrice);
-          const decB = americanToDecimal(a.spread.awayPrice);
-          if (decA && decB) {
-            const split = computeStakeSplit100(decA, decB);
-            middles.push({
-              id: `mid-sp-${params.eventId}-${b.book}-${a.book}-${homePt}-${awayPt}`,
-              eventId: params.eventId,
-              eventName: params.eventName,
-              domain: params.domain,
-              league: params.league,
-              start: params.start,
+        }
+      }
+
+      // 2. Spread: exact market_type/period/participant + odds bounds [-500, +500] required
+      const maxSpreadGap = maxMiddleGapForDomain(params.domain, 'spread');
+      if (
+        a.spread &&
+        b.spread &&
+        marketsMatchExactly(a.spread, b.spread)
+      ) {
+        if (
+          a.spread.homePoint != null &&
+          b.spread.awayPoint != null &&
+          a.spread.homePrice != null &&
+          b.spread.awayPrice != null
+        ) {
+          const homePt = a.spread.homePoint;
+          const awayPt = b.spread.awayPoint;
+          if (Math.abs(homePt + awayPt) < 0.001) {
+            evaluateExactPair({
               market: 'spread',
+              line: homePt,
+              sideALabel: `${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt}`,
+              bookA: a.book,
+              priceA: a.spread.homePrice,
+              updatedA: a.updatedAt,
+              sideBLabel: `${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt}`,
+              bookB: b.book,
+              priceB: b.spread.awayPrice,
+              updatedB: b.updatedAt,
+            });
+          } else if (
+            homePt + awayPt > 0 &&
+            homePt + awayPt <= maxSpreadGap &&
+            isWithinPairOddsBounds(a.spread.homePrice) &&
+            isWithinPairOddsBounds(b.spread.awayPrice)
+          ) {
+            const gapPoints = Number((homePt + awayPt).toFixed(2));
+            const decA = americanToDecimal(a.spread.homePrice);
+            const decB = americanToDecimal(b.spread.awayPrice);
+            if (decA && decB) {
+              const split = computeStakeSplit100(decA, decB);
+              middles.push({
+                id: `mid-sp-${params.eventId}-${a.book}-${b.book}-${homePt}-${awayPt}`,
+                eventId: params.eventId,
+                eventName: params.eventName,
+                domain: params.domain,
+                league: params.league,
+                start: params.start,
+                market: 'spread',
+                sideALabel: `${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt}`,
+                bookA: a.book,
+                lineA: homePt,
+                priceA: a.spread.homePrice,
+                sideBLabel: `${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt}`,
+                bookB: b.book,
+                lineB: awayPt,
+                priceB: b.spread.awayPrice,
+                gapPoints,
+                holdCostPct: Number(((split.impliedSum - 1) * 100).toFixed(2)),
+                stakeA100: split.stakeA,
+                stakeB100: split.stakeB,
+                middleWindowText: `${gapPoints} pt spread middle (${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt} vs ${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt})`,
+              });
+            }
+          }
+        }
+
+        if (
+          b.spread.homePoint != null &&
+          a.spread.awayPoint != null &&
+          b.spread.homePrice != null &&
+          a.spread.awayPrice != null
+        ) {
+          const homePt = b.spread.homePoint;
+          const awayPt = a.spread.awayPoint;
+          if (Math.abs(homePt + awayPt) < 0.001) {
+            evaluateExactPair({
+              market: 'spread',
+              line: homePt,
               sideALabel: `${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt}`,
               bookA: b.book,
-              lineA: homePt,
               priceA: b.spread.homePrice,
+              updatedA: b.updatedAt,
               sideBLabel: `${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt}`,
               bookB: a.book,
-              lineB: awayPt,
               priceB: a.spread.awayPrice,
-              gapPoints,
-              holdCostPct: Number(((split.impliedSum - 1) * 100).toFixed(2)),
-              stakeA100: split.stakeA,
-              stakeB100: split.stakeB,
-              middleWindowText: `${gapPoints} pt spread middle (${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt} vs ${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt})`,
+              updatedB: a.updatedAt,
             });
+          } else if (
+            homePt + awayPt > 0 &&
+            homePt + awayPt <= maxSpreadGap &&
+            isWithinPairOddsBounds(b.spread.homePrice) &&
+            isWithinPairOddsBounds(a.spread.awayPrice)
+          ) {
+            const gapPoints = Number((homePt + awayPt).toFixed(2));
+            const decA = americanToDecimal(b.spread.homePrice);
+            const decB = americanToDecimal(a.spread.awayPrice);
+            if (decA && decB) {
+              const split = computeStakeSplit100(decA, decB);
+              middles.push({
+                id: `mid-sp-${params.eventId}-${b.book}-${a.book}-${homePt}-${awayPt}`,
+                eventId: params.eventId,
+                eventName: params.eventName,
+                domain: params.domain,
+                league: params.league,
+                start: params.start,
+                market: 'spread',
+                sideALabel: `${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt}`,
+                bookA: b.book,
+                lineA: homePt,
+                priceA: b.spread.homePrice,
+                sideBLabel: `${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt}`,
+                bookB: a.book,
+                lineB: awayPt,
+                priceB: a.spread.awayPrice,
+                gapPoints,
+                holdCostPct: Number(((split.impliedSum - 1) * 100).toFixed(2)),
+                stakeA100: split.stakeA,
+                stakeB100: split.stakeB,
+                middleWindowText: `${gapPoints} pt spread middle (${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt} vs ${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt})`,
+              });
+            }
           }
         }
       }
 
-      // 3. Totals: exact match => Arb/Near-Arb; Over lineA < Under lineB => Middle
-      if (a.total?.point != null && b.total?.point != null) {
+      // 3. Totals: exact market_type/period/participant + odds bounds [-500, +500] + gap sanity cap
+      const maxTotalGap = maxMiddleGapForDomain(params.domain, 'total');
+      if (
+        a.total?.point != null &&
+        b.total?.point != null &&
+        marketsMatchExactly(a.total, b.total)
+      ) {
         const ptA = a.total.point;
         const ptB = b.total.point;
         if (Math.abs(ptA - ptB) < 0.001) {
@@ -702,11 +861,16 @@ export function analyzeCrossBookEfficiency(params: {
           const high = ptA < ptB ? b : a;
           const lowPt = Math.min(ptA, ptB);
           const highPt = Math.max(ptA, ptB);
-          if (low.total?.overPrice != null && high.total?.underPrice != null) {
+          if (
+            low.total?.overPrice != null &&
+            high.total?.underPrice != null &&
+            isWithinPairOddsBounds(low.total.overPrice) &&
+            isWithinPairOddsBounds(high.total.underPrice)
+          ) {
             const gapPoints = Number((highPt - lowPt).toFixed(2));
             const decA = americanToDecimal(low.total.overPrice);
             const decB = americanToDecimal(high.total.underPrice);
-            if (gapPoints > 0 && decA && decB) {
+            if (gapPoints > 0 && gapPoints <= maxTotalGap && decA && decB) {
               const split = computeStakeSplit100(decA, decB);
               middles.push({
                 id: `mid-tot-${params.eventId}-${low.book}-${high.book}-${lowPt}-${highPt}`,
@@ -761,12 +925,15 @@ export function analyzeCrossBookEfficiency(params: {
   return {
     eventId: params.eventId,
     eventName: params.eventName,
+    homeName: params.homeName,
+    awayName: params.awayName,
     domain: params.domain,
     league: params.league,
     start: params.start,
     startLocal: params.startLocal ?? null,
     status: params.status,
     isLive: params.isLive,
+    neutralSite: Boolean(params.neutralSite),
     books: quotes,
     sharpBenchmark,
     arbs,
@@ -850,25 +1017,46 @@ export function analyzeLiveState(
   }
 ): LiveGameState {
   const nowMs = options?.nowMs ?? Date.now();
-  const oddsUpdatedAt = bookQuote?.updatedAt ?? liveState.oddsUpdatedAt ?? null;
+  const quoteTs =
+    bookQuote && bookQuote.timestampVerified !== false && bookQuote.updatedAt > 0
+      ? bookQuote.updatedAt
+      : null;
+  const oddsUpdatedAt =
+    quoteTs ??
+    (liveState.oddsUpdatedAt != null && liveState.oddsUpdatedAt > 0
+      ? liveState.oddsUpdatedAt
+      : null);
   const oddsLatencyMs =
     oddsUpdatedAt != null && liveState.lastPlayTs != null
       ? oddsUpdatedAt - liveState.lastPlayTs
       : null;
 
   const ageMs = oddsUpdatedAt != null ? nowMs - oddsUpdatedAt : null;
+  const missingTimestampOrLag =
+    oddsUpdatedAt == null || oddsLatencyMs == null;
   const lagsBehindPlay =
     oddsLatencyMs != null && oddsLatencyMs < QUANT_CONSTANTS.LIVE_PLAY_LAG_THRESHOLD_MS;
   const exceedsFreshnessWindow =
     ageMs != null && ageMs > QUANT_CONSTANTS.LIVE_STALE_AGE_MS;
 
+  // FAIL-CLOSED INVARIANT: On any live/in-play event, missing oddsUpdatedAt or uncomputable
+  // oddsLatencyMs (Odds lag: N/A) MUST mark staleLiveLine = true and verified = false.
   const staleLiveLine = Boolean(
-    liveState.state === 'in' && (lagsBehindPlay || exceedsFreshnessWindow)
+    liveState.state === 'in' &&
+      (missingTimestampOrLag || lagsBehindPlay || exceedsFreshnessWindow)
   );
+  const verified =
+    liveState.state === 'in' ? !staleLiveLine : oddsUpdatedAt != null;
 
   let latencyWarning: string | null = null;
   if (liveState.state === 'in') {
-    if (lagsBehindPlay && oddsLatencyMs != null) {
+    if (oddsUpdatedAt == null) {
+      latencyWarning =
+        'STALE / UNVERIFIED LIVE ODDS: Missing upstream oddsUpdatedAt timestamp (Odds lag: N/A); live +EV and arb alerts suppressed.';
+    } else if (oddsLatencyMs == null) {
+      latencyWarning =
+        'STALE / UNVERIFIED LIVE ODDS: Play-by-play latency cannot be verified (Odds lag: N/A); live +EV and arb alerts suppressed.';
+    } else if (lagsBehindPlay) {
       const lagSec = (Math.abs(oddsLatencyMs) / 1000).toFixed(1);
       latencyWarning = `STALE LIVE ODDS: Odds feed lags ${lagSec}s behind the latest ESPN play-by-play event${liveState.isRedZone ? ' (RED ZONE)' : ''}; quoted live price may be stale or suspended.`;
     } else if (exceedsFreshnessWindow && ageMs != null) {
@@ -917,6 +1105,7 @@ export function analyzeLiveState(
     oddsUpdatedAt,
     oddsLatencyMs,
     staleLiveLine,
+    verified,
     latencyWarning,
     pregameTotal,
     liveTotal,
@@ -944,7 +1133,8 @@ export function evaluatePlayerProps(
     const riskFlags: string[] = [];
     const ladderAnomalies: string[] = [];
 
-    const voidUsageRisk = prop.injuryStatus !== 'ACTIVE';
+    const voidUsageRisk =
+      prop.injuryStatus !== 'ACTIVE' && prop.injuryStatus !== 'PROBABLE';
     if (prop.injuryStatus === 'OUT') {
       riskFlags.push('VOID RISK: Player listed OUT on injury report.');
     } else if (prop.injuryStatus === 'DOUBTFUL') {
@@ -1086,18 +1276,28 @@ export function evaluatePropsAndSgp(params: {
   }
 
   let uncorrelatedCombinedDecimal = 1;
+  const unpricedLegs: string[] = [];
   const annotatedLegs = sgpLegs.map((leg) => {
-    const dec = americanToDecimal(leg.odds) ?? 1.91;
-    uncorrelatedCombinedDecimal *= dec;
+    const dec = americanToDecimal(leg.odds);
+    const unpriced = dec == null;
+    if (unpriced) {
+      unpricedLegs.push(leg.label);
+    } else {
+      uncorrelatedCombinedDecimal *= dec;
+    }
     let riskFlag = leg.riskFlag;
-    if (leg.injuryStatus && leg.injuryStatus !== 'ACTIVE') {
+    if (leg.injuryStatus && leg.injuryStatus !== 'ACTIVE' && leg.injuryStatus !== 'PROBABLE') {
       riskFlag = `${leg.injuryStatus} injury status (void/usage risk)`;
       voidAndWeatherFlags.push(`${leg.label}: player listed ${leg.injuryStatus}.`);
     }
+    if (unpriced) {
+      riskFlag = riskFlag ? `${riskFlag} · Unpriced leg` : 'Unpriced leg (no live book odds)';
+    }
     return {
       label: leg.label,
-      odds: leg.odds,
-      decimalOdds: Number(dec.toFixed(3)),
+      odds: unpriced ? null : leg.odds,
+      decimalOdds: dec != null ? Number(dec.toFixed(3)) : null,
+      unpriced,
       riskFlag,
     };
   });
@@ -1201,7 +1401,7 @@ export function evaluatePropsAndSgp(params: {
 
   if (correlationNotes.length === 0) {
     correlationNotes.push(
-      'Moderate/unspecified same-game dependence: books still embed an ~8%–18% SGP correlation tax versus independent multiplication.'
+      'No strong directional correlation pair detected between legs; compare live SGP payout against independent leg product before staking.'
     );
   }
 
@@ -1215,23 +1415,58 @@ export function evaluatePropsAndSgp(params: {
           ? 'negative'
           : 'neutral';
 
-  // Estimate fair correlation-adjusted decimal odds
-  // Positive correlation raises joint prob -> lowers fair decimal odds; negative correlation raises fair decimal odds
+  // HONEST SGP TAX INVARIANT: Never apply a static heuristic correlation tax when any leg lacks live prices.
+  if (unpricedLegs.length > 0) {
+    voidAndWeatherFlags.push(
+      `SGP tax suppressed: ${unpricedLegs.length} constituent leg(s) lack live sportsbook prices (${unpricedLegs.join(', ')}).`
+    );
+    return {
+      evaluatedProps,
+      sgp: {
+        legs: annotatedLegs,
+        uncorrelatedCombinedDecimal: null,
+        uncorrelatedAmericanOdds: null,
+        quotedSgpDecimal: undefined,
+        quotedSgpAmerican: null,
+        estimatedTrueJointDecimal: null,
+        correlationTaxPct: null,
+        taxMethod: 'suppressed_unpriced',
+        unpriced: true,
+        unpricedLegs,
+        netCorrelation,
+        correlationNotes,
+        voidAndWeatherFlags,
+      },
+    };
+  }
+
+  // Estimate fair correlation-adjusted decimal odds (all legs confirmed live-priced)
   const corrMultiplier = Math.max(0.62, Math.min(1.35, 1 - netDelta));
   const estimatedTrueJointDecimal = Number(
     Math.max(1.1, uncorrelatedCombinedDecimal * corrMultiplier).toFixed(3)
   );
 
-  // Typical sportsbook SGP pricing tax vs uncorrelated product (or exact quoted SGP decimal if supplied)
   const quotedSgpDecimal =
     params.quotedSgpDecimal && params.quotedSgpDecimal > 1.01
       ? Number(params.quotedSgpDecimal.toFixed(3))
       : undefined;
 
-  const correlationTaxPct =
-    quotedSgpDecimal != null
-      ? Number((((uncorrelatedCombinedDecimal - quotedSgpDecimal) / uncorrelatedCombinedDecimal) * 100).toFixed(1))
-      : Number((Math.max(8, (1 - corrMultiplier) * 100 + 8.5)).toFixed(1));
+  let correlationTaxPct: number;
+  let taxMethod: SgpEvaluation['taxMethod'];
+  if (quotedSgpDecimal != null) {
+    correlationTaxPct = Number(
+      (((uncorrelatedCombinedDecimal - quotedSgpDecimal) / uncorrelatedCombinedDecimal) * 100).toFixed(1)
+    );
+    taxMethod = 'live_book_vig';
+  } else {
+    // Explicit heuristic correlation haircut estimate (never represented as live-quoted book vig)
+    const directionalHaircutPct = Math.max(0, (1 - corrMultiplier) * 100);
+    correlationTaxPct = Number(directionalHaircutPct.toFixed(1));
+    taxMethod = 'heuristic_estimate';
+    correlationNotes.push(
+      'Heuristic correlation estimate only (no live SGP slip price supplied); supply live SGP decimal odds to measure true book vig.'
+    );
+  }
 
   return {
     evaluatedProps,
@@ -1243,6 +1478,8 @@ export function evaluatePropsAndSgp(params: {
       quotedSgpAmerican: quotedSgpDecimal ? decimalToAmerican(quotedSgpDecimal) : null,
       estimatedTrueJointDecimal,
       correlationTaxPct,
+      taxMethod,
+      unpriced: false,
       netCorrelation,
       correlationNotes,
       voidAndWeatherFlags,
@@ -1254,26 +1491,181 @@ export function evaluatePropsAndSgp(params: {
 // 4. NEWS-TO-LINE-MOVE ATTRIBUTION
 // ============================================================================
 
+// Ambiguous city/generic/shared-mascot words that must NEVER trigger single-token cross-game/cross-sport news matches
+const AMBIGUOUS_NEWS_TOKENS = new Set([
+  'new', 'york', 'los', 'angeles', 'san', 'saint', 'city', 'united', 'state', 'real', 'inter',
+  'sporting', 'athletic', 'club', 'team', 'game', 'live', 'open', 'north', 'south', 'east', 'west',
+  'central', 'northern', 'southern', 'eastern', 'western', 'tech', 'college', 'university',
+  'miami', 'boston', 'chicago', 'dallas', 'houston', 'phoenix', 'detroit', 'atlanta', 'denver',
+  'seattle', 'cleveland', 'minnesota', 'philadelphia', 'washington', 'pittsburgh', 'baltimore',
+  'charlotte', 'orlando', 'indiana', 'utah', 'portland', 'sacramento', 'memphis', 'toronto',
+  'tampa', 'carolina', 'arizona', 'texas', 'california', 'florida', 'georgia', 'michigan',
+  'ohio', 'illinois', 'kansas', 'missouri', 'oklahoma', 'oregon', 'colorado', 'nevada',
+  'iowa', 'wisconsin', 'alabama', 'tennessee', 'kentucky', 'arkansas', 'mississippi', 'louisiana',
+  'golden', 'bay', 'metro', 'fc', 'sc', 'afc', 'cf', 'ac', 'as', 'bc',
+  'red', 'blue', 'black', 'white', 'green', 'orange', 'purple', 'crimson', 'scarlet', 'gold',
+  'raiders', 'cardinals', 'tigers', 'wildcats', 'eagles', 'bulldogs', 'bears', 'lions', 'hawks',
+  'knights', 'warriors', 'aggies', 'cougars', 'panthers', 'wolves', 'huskies', 'rebels', 'braves',
+  'mustangs', 'pirates', 'rams', 'spartans', 'trojans', 'vikings', 'falcons', 'owls',
+  'bruins', 'gators', 'devils', 'saints', 'giants', 'kings', 'jets', 'sharks', 'stars',
+]);
+
+export const CATALYST_RECENCY_TTL_DAYS = 14;
+export const CATALYST_RECENCY_TTL_MS = CATALYST_RECENCY_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+const SEASON_ENDING_ROSTER_RX =
+  /\b(season[\s-]?ending|out for (the )?(rest of (the )?)?season|miss(es|ing)? (the )?(rest of (the )?)?season|torn acl|torn achilles|redshirt(ing|ed)? for (the )?season|ruled out for (the )?season)\b/i;
+
+export function isSeasonEndingRosterUpdate(input: {
+  headline?: string | null;
+  summary?: string | null;
+  description?: string | null;
+  tags?: string[] | null;
+  seasonEnding?: boolean;
+}): boolean {
+  if (input.seasonEnding === true) return true;
+  if (Array.isArray(input.tags) && input.tags.some((t) => /season[\s_-]?ending/i.test(String(t)))) {
+    return true;
+  }
+  const combined = `${input.headline || ''} ${input.summary || ''} ${input.description || ''}`;
+  return SEASON_ENDING_ROSTER_RX.test(combined);
+}
+
+export function isWithinCatalystRecencyTtl(
+  publishedAtMs: number | string | null | undefined,
+  referenceTsMs: number | null | undefined,
+  options?: { isSeasonEnding?: boolean; maxAgeDays?: number }
+): boolean {
+  if (options?.isSeasonEnding) return true;
+  const parsedPub =
+    typeof publishedAtMs === 'number'
+      ? publishedAtMs
+      : typeof publishedAtMs === 'string' && publishedAtMs.trim()
+        ? Date.parse(publishedAtMs)
+        : NaN;
+  if (!Number.isFinite(parsedPub)) return true;
+  if (referenceTsMs == null || !Number.isFinite(referenceTsMs)) return true;
+  const maxAgeMs = (options?.maxAgeDays ?? CATALYST_RECENCY_TTL_DAYS) * 24 * 60 * 60 * 1000;
+  return referenceTsMs - parsedPub <= maxAgeMs;
+}
+
+function inferHeadlineDomain(text: string, source: string, explicitDomain?: string | null): string | null {
+  const exp = (explicitDomain || '').trim().toLowerCase();
+  if (exp && exp !== 'all') return exp;
+  const hay = `${source} ${text}`.toLowerCase();
+  if (/\bncaab\b|college basketball|march madness|sweet 16|elite eight|final four|bracketology|red raiders|louisville cardinals|jayhawks|tar heels|blue devils/.test(hay)) {
+    return 'ncaab';
+  }
+  if (/\bncaaf\b|college football|cfp|bowl game/.test(hay)) {
+    return 'ncaaf';
+  }
+  if (/\bnba\b|wnba|lakers|celtics|nuggets|warriors|bucks|knicks|76ers|sixers|suns|mavericks|cavaliers|thunder|timberwolves|pacers|pelicans|grizzlies|clippers|rockets|spurs|pistons|hornets|raptors|wizards|blazers|kings|magic|hawks|nets|bulls|jazz|heat\b|three-pointer|triple-double|dunk|tip-off/.test(hay)) {
+    return /\bwnba\b/.test(hay) ? 'wnba' : 'nba';
+  }
+  if (/\bnfl\b|quarterback|wide receiver|running back|touchdown|chiefs|eagles|cowboys|49ers|ravens|bengals|packers|vikings|steelers|seahawks|broncos|raiders|chargers|texans|colts|jaguars|titans|commanders|buccaneers|falcons|saints|panthers|browns|bears|lions|patriots|dolphins|bills|jets|giants|cardinals|rams/.test(hay)) {
+    return 'nfl';
+  }
+  if (/\bnhl\b|goalie|power play|stanley cup|bruins|maple leafs|canadiens|oilers|avalanche|golden knights|rangers|islanders|devils|flyers|penguins|capitals|hurricanes|panthers|lightning|red wings|blackhawks|blues|stars|wild|jets|flames|canucks|kraken|sharks|ducks|sabres|senators|predators|blue jackets|mammoth/.test(hay)) {
+    return 'nhl';
+  }
+  if (/\bmlb\b|pitcher|bullpen|inning|home run|yankees|dodgers|astros|braves|phillies|mets|padres|cubs|cardinals|red sox|white sox|orioles|blue jays|rays|guardians|twins|tigers|royals|mariners|rangers|angels|athletics|giants|diamondbacks|rockies|brewers|reds|pirates|marlins|nationals/.test(hay)) {
+    return 'mlb';
+  }
+  if (/premier league|champions league|la liga|serie a|bundesliga|ligue 1|\bmls\b|fa cup|sky sports football|arsenal|chelsea|liverpool|manchester|tottenham|newcastle|aston villa|west ham|everton|barcelona|real madrid|atletico|juventus|bayern|dortmund|psg|inter miami|messi|ronaldo|mbappe|haaland|manager|striker|goalkeeper|red card|penalty kick/.test(hay)) {
+    return 'soccer';
+  }
+  if (/\bufc\b|\bmma\b|octagon|heavyweight|welterweight|lightweight|featherweight|bantamweight|middleweight|fight night/.test(hay)) {
+    return 'mma';
+  }
+  if (/\batp\b|\bwta\b|wimbledon|roland garros|australian open|us open tennis|grand slam/.test(hay)) {
+    return 'tennis';
+  }
+  return null;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesTeamOrPlayerStrictly(hlLower: string, teams: string[], playerHints?: string[]): boolean {
+  const cleanHay = hlLower.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const team of teams) {
+    const clean = team.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    // 1. Exact full team name phrase match (word boundaries)
+    if (clean.length >= 4 && new RegExp(`\\b${escapeRegExp(clean)}\\b`).test(cleanHay)) {
+      return true;
+    }
+    const rawWords = clean.split(' ').filter(Boolean);
+    // 2. Multi-word school/franchise prefix (e.g., "texas tech", "north carolina", "st bonaventure")
+    if (rawWords.length >= 2) {
+      const twoWordPrefix = `${rawWords[0]} ${rawWords[1]}`;
+      if (twoWordPrefix.length >= 6 && new RegExp(`\\b${escapeRegExp(twoWordPrefix)}\\b`).test(cleanHay)) {
+        return true;
+      }
+    }
+    // 3. Distinctive non-ambiguous school or franchise token (e.g., "louisville", "celtics", "suns", "chiefs")
+    // Generic mascots/states ("raiders", "cardinals", "tech", "state", "texas") are excluded via AMBIGUOUS_NEWS_TOKENS.
+    const distinctiveTokens = rawWords.filter((w) => w.length >= 5 && !AMBIGUOUS_NEWS_TOKENS.has(w));
+    for (const tok of distinctiveTokens) {
+      if (new RegExp(`\\b${escapeRegExp(tok)}\\b`).test(cleanHay)) {
+        return true;
+      }
+    }
+  }
+  if (playerHints && playerHints.length > 0) {
+    for (const p of playerHints) {
+      const cleanP = p.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (cleanP.length >= 6 && new RegExp(`\\b${escapeRegExp(cleanP)}\\b`).test(cleanHay)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function attributeNewsCatalysts(
   headlines: Array<{
     id?: string;
     headline: string;
     source: string;
-    publishedAt?: number | null;
+    domain?: string | null;
+    publishedAt?: number | string | null;
     url?: string | null;
     teamHints?: string[];
+    teamIds?: string[];
+    tags?: string[];
+    seasonEnding?: boolean;
   }>,
   lineMovements: Array<{
     eventId: string;
     eventName: string;
+    domain?: string | null;
     teams: string[];
+    teamIds?: string[];
+    players?: string[];
     moveTs: number | null;
+    startTs?: number | null;
     moveSummary?: string;
-  }>
+  }>,
+  options?: {
+    referenceNowMs?: number | null;
+    maxAgeDays?: number;
+    dropUnmatched?: boolean;
+    dropStale?: boolean;
+  }
 ): NewsCatalystAttribution[] {
-  return headlines.map((item, idx) => {
+  const maxAgeDays = options?.maxAgeDays ?? CATALYST_RECENCY_TTL_DAYS;
+  const dropStale = options?.dropStale !== false;
+  const dropUnmatched = options?.dropUnmatched === true;
+
+  const out: NewsCatalystAttribution[] = [];
+
+  for (let idx = 0; idx < headlines.length; idx += 1) {
+    const item = headlines[idx];
     const srcLower = (item.source || '').toLowerCase();
     const hlLower = (item.headline || '').toLowerCase();
+    const headlineDomain = inferHeadlineDomain(item.headline || '', item.source || '', item.domain);
 
     let sourceType: NewsCatalystAttribution['sourceType'] = 'rss_media';
     let confirmed = false;
@@ -1295,7 +1687,7 @@ export function attributeNewsCatalysts(
     }
 
     let catalystCategory: NewsCatalystAttribution['catalystCategory'] = 'market_news';
-    if (/injur|questionable|doubtful|ruled out|concussion|hamstring|knee|ankle|ir\b|il\b|scratch/i.test(hlLower)) {
+    if (/injur|questionable|doubtful|ruled out|concussion|hamstring|knee|ankle|ir\b|il\b|scratch|torn acl|achilles|season[\s-]?ending/i.test(hlLower)) {
       catalystCategory = 'injury';
     } else if (/weather|wind|rain|snow|storm|postponed/i.test(hlLower)) {
       catalystCategory = 'weather';
@@ -1305,19 +1697,63 @@ export function attributeNewsCatalysts(
       catalystCategory = 'sharp_steam';
     }
 
-    // Match headline to an active event by team tokens
+    // STRICT ENTITY-LINKING: Validate league/domain compatibility AND exact participating team ID / name match.
     let matched: (typeof lineMovements)[number] | undefined;
     for (const mv of lineMovements) {
-      const tokens = mv.teams
-        .map((t) => t.toLowerCase().split(/\s+/).filter((w) => w.length >= 4))
-        .flat();
-      if (tokens.some((tok) => hlLower.includes(tok))) {
+      const mvDomain = (mv.domain || '').trim().toLowerCase() || null;
+      if (headlineDomain && mvDomain && headlineDomain !== mvDomain) {
+        continue;
+      }
+      if (!headlineDomain && /sky sports/i.test(srcLower) && mvDomain && mvDomain !== 'soccer') {
+        continue;
+      }
+      const idMatch =
+        Array.isArray(item.teamIds) &&
+        item.teamIds.length > 0 &&
+        Array.isArray(mv.teamIds) &&
+        mv.teamIds.length > 0 &&
+        item.teamIds.some((tid) => mv.teamIds!.includes(String(tid)));
+      if (Array.isArray(item.teamIds) && item.teamIds.length > 0 && Array.isArray(mv.teamIds) && mv.teamIds.length > 0) {
+        if (idMatch) {
+          matched = mv;
+          break;
+        }
+        continue;
+      }
+      if (matchesTeamOrPlayerStrictly(hlLower, mv.teams, mv.players)) {
         matched = mv;
         break;
       }
     }
 
-    const publishedAt = item.publishedAt ?? null;
+    if (dropUnmatched && !matched) {
+      continue;
+    }
+
+    const rawPub = item.publishedAt;
+    const publishedAt: number | null =
+      typeof rawPub === 'number' && Number.isFinite(rawPub)
+        ? rawPub
+        : typeof rawPub === 'string' && rawPub.trim() && Number.isFinite(Date.parse(rawPub))
+          ? Date.parse(rawPub)
+          : null;
+    const seasonEnding = isSeasonEndingRosterUpdate({
+      headline: item.headline,
+      tags: item.tags,
+      seasonEnding: item.seasonEnding,
+    });
+    const recencyRefTs = matched?.startTs ?? matched?.moveTs ?? options?.referenceNowMs ?? null;
+    if (
+      dropStale &&
+      recencyRefTs != null &&
+      !isWithinCatalystRecencyTtl(publishedAt, recencyRefTs, {
+        isSeasonEnding: seasonEnding,
+        maxAgeDays,
+      })
+    ) {
+      continue;
+    }
+
     const lineMoveTs = matched?.moveTs ?? null;
     let reactionSeconds: number | null = null;
     if (publishedAt != null && lineMoveTs != null) {
@@ -1337,7 +1773,7 @@ export function attributeNewsCatalysts(
           : `Line moved ${Math.abs(reactionSeconds)}s before public headline (possible sharp/early steam).`
         : 'No matched opening-to-current move timestamp.';
 
-    return {
+    out.push({
       id: item.id || `cat-${idx}-${Date.now()}`,
       headline: item.headline,
       source: item.source,
@@ -1347,11 +1783,125 @@ export function attributeNewsCatalysts(
       url: item.url ?? null,
       matchedEventId: matched?.eventId ?? null,
       matchedEventName: matched?.eventName ?? null,
+      domain: matched?.domain ?? headlineDomain,
       lineMoveTs,
       reactionSeconds,
       catalystCategory,
       summary: `${statusTag}. ${lagNote}`,
-    };
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Strictly filters news/injury catalysts for a specific target event BEFORE passing them
+ * to DeepSeek/Gemini reasoning or rendering in event briefings:
+ * 1. Enforces 14-day recency TTL relative to event start time (or nowMs) unless season-ending roster update.
+ * 2. Requires exact participating team ID or strict canonical team-name match for the target eventId;
+ *    discards all unmatched or cross-game items upstream.
+ */
+export function filterEventCatalysts<
+  T extends {
+    headline?: string | null;
+    summary?: string | null;
+    description?: string | null;
+    source?: string | null;
+    publishedAt?: number | string | null;
+    published?: string | number | null;
+    matchedEventId?: string | null;
+    domain?: string | null;
+    teamId?: string | null;
+    teamIds?: string[] | null;
+    tags?: string[] | null;
+    seasonEnding?: boolean;
+  }
+>(
+  items: T[],
+  target: {
+    eventId?: string | null;
+    homeTeam: string;
+    awayTeam: string;
+    homeTeamId?: string | null;
+    awayTeamId?: string | null;
+    players?: string[];
+    domain?: string | null;
+    startTs?: number | null;
+    start?: string | null;
+    nowMs?: number;
+    maxAgeDays?: number;
+  }
+): T[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const parsedStartTs =
+    target.startTs != null && Number.isFinite(target.startTs)
+      ? target.startTs
+      : target.start
+        ? Date.parse(target.start)
+        : NaN;
+  const refTs = Number.isFinite(parsedStartTs) && parsedStartTs > 0 ? parsedStartTs : (target.nowMs ?? Date.now());
+  const maxAgeDays = target.maxAgeDays ?? CATALYST_RECENCY_TTL_DAYS;
+  const participatingTeams = [target.homeTeam, target.awayTeam].filter(Boolean);
+  const participatingIds = [target.homeTeamId, target.awayTeamId]
+    .filter((id): id is string => Boolean(id && String(id).trim()))
+    .map((id) => String(id).trim());
+  const targetDomain = (target.domain || '').trim().toLowerCase() || null;
+
+  return items.filter((item) => {
+    if (!item) return false;
+    const headline = String(item.headline || '').trim();
+    const body = `${headline} ${item.summary || ''} ${item.description || ''}`.trim();
+    if (!body) return false;
+
+    // 1. Reject cross-event matched items explicitly bound to a different eventId
+    if (
+      target.eventId &&
+      item.matchedEventId &&
+      item.matchedEventId !== target.eventId
+    ) {
+      return false;
+    }
+
+    // 2. Reject cross-domain headlines (e.g. NFL/MLB/Soccer leaking into NCAAB)
+    const itemDomain = inferHeadlineDomain(headline, String(item.source || ''), item.domain);
+    if (targetDomain && targetDomain !== 'all' && itemDomain && itemDomain !== targetDomain) {
+      return false;
+    }
+
+    // 3. Enforce 14-day recency TTL relative to startTs unless explicitly a season-ending roster update
+    const rawPub = item.publishedAt ?? item.published ?? null;
+    const pubTs =
+      typeof rawPub === 'number' && Number.isFinite(rawPub)
+        ? rawPub
+        : typeof rawPub === 'string' && rawPub.trim()
+          ? Date.parse(rawPub)
+          : null;
+    const seasonEnding = isSeasonEndingRosterUpdate({
+      headline,
+      summary: item.summary,
+      description: item.description,
+      tags: item.tags,
+      seasonEnding: item.seasonEnding,
+    });
+    if (
+      pubTs != null &&
+      Number.isFinite(pubTs) &&
+      !isWithinCatalystRecencyTtl(pubTs, refTs, { isSeasonEnding: seasonEnding, maxAgeDays })
+    ) {
+      return false;
+    }
+
+    // 4. Require strict participating team ID or canonical participating team name match
+    const itemTeamIds = Array.isArray(item.teamIds)
+      ? item.teamIds.map(String)
+      : item.teamId
+        ? [String(item.teamId)]
+        : [];
+    if (itemTeamIds.length > 0 && participatingIds.length > 0) {
+      return itemTeamIds.some((tid) => participatingIds.includes(tid));
+    }
+
+    return matchesTeamOrPlayerStrictly(body.toLowerCase(), participatingTeams, target.players);
   });
 }
 
@@ -1654,24 +2204,105 @@ export const US_JURISDICTION_RULES: Record<string, JurisdictionRule> = {
   },
 };
 
-export function checkJurisdictionCompliance(stateCode?: string | null): JurisdictionRule {
-  const defaultCode = (process.env.USER_DEFAULT_STATE || 'CA').trim().toUpperCase();
-  const normalized = (stateCode || defaultCode || 'CA').trim().toUpperCase().slice(0, 2);
+const IANA_TIMEZONE_TO_STATE: Record<string, string> = {
+  'America/Phoenix': 'AZ',
+  'US/Arizona': 'AZ',
+  'America/Denver': 'CO',
+  'America/Detroit': 'MI',
+  'America/Indiana/Indianapolis': 'IN',
+  'America/Indiana/Knox': 'IN',
+  'America/Indiana/Marengo': 'IN',
+  'America/Indiana/Petersburg': 'IN',
+  'America/Indiana/Tell_City': 'IN',
+  'America/Indiana/Vevay': 'IN',
+  'America/Indiana/Vincennes': 'IN',
+  'America/Indiana/Winamac': 'IN',
+  'America/Kentucky/Louisville': 'KY',
+  'America/Kentucky/Monticello': 'KY',
+  'America/Boise': 'ID',
+  'America/Anchorage': 'AK',
+  'America/Juneau': 'AK',
+  'America/Nome': 'AK',
+  'Pacific/Honolulu': 'HI',
+  'America/Chicago': 'IL',
+  'America/New_York': 'NY',
+  'America/Los_Angeles': 'CA',
+};
+
+export function inferStateFromTimeZone(timeZone?: string | null): string | null {
+  const tz = (timeZone || '').trim();
+  if (!tz) return null;
+  return IANA_TIMEZONE_TO_STATE[tz] || null;
+}
+
+export function resolveEffectiveUserState(options: {
+  explicitState?: string | null;
+  geoRegion?: string | null;
+  clientTimeZone?: string | null;
+  envDefault?: string | null;
+}): string {
+  const clean = (v?: string | null): string | null => {
+    const raw = (v || '').trim();
+    if (!raw) return null;
+    const upper = raw.toUpperCase();
+    if (/^[A-Z]{2}$/.test(upper)) return upper;
+    // Handle full state names from CDN geo headers (e.g., "Arizona" -> "AZ")
+    const lower = raw.toLowerCase();
+    for (const [code, rule] of Object.entries(US_JURISDICTION_RULES)) {
+      if (rule.stateName.toLowerCase() === lower) return code;
+    }
+    return null;
+  };
+  return (
+    clean(options.explicitState) ||
+    clean(options.geoRegion) ||
+    clean(inferStateFromTimeZone(options.clientTimeZone)) ||
+    clean(options.envDefault) ||
+    clean(process.env.USER_DEFAULT_STATE) ||
+    'US'
+  );
+}
+
+export function checkJurisdictionCompliance(
+  stateCode?: string | null,
+  options?: { clientTimeZone?: string | null; geoRegion?: string | null }
+): JurisdictionRule {
+  const normalized = resolveEffectiveUserState({
+    explicitState: stateCode,
+    geoRegion: options?.geoRegion,
+    clientTimeZone: options?.clientTimeZone,
+  });
   if (US_JURISDICTION_RULES[normalized]) {
     return US_JURISDICTION_RULES[normalized];
   }
   return {
     stateCode: normalized || 'US',
-    stateName: normalized || 'Unknown Jurisdiction',
+    stateName: normalized === 'US' ? 'United States (Unselected State)' : normalized || 'Unknown Jurisdiction',
     sportsbookLegal: false,
     collegePropsAllowed: false,
     liveMicroBetsAllowed: false,
     sgpAllowed: false,
     predictionMarketsNote:
-      'State-specific rules not verified in local compliance table; check your state gaming commission before execution.',
+      'Select your US state in Jurisdiction settings or check your state gaming commission before execution.',
     notes:
-      'Jurisdiction not explicitly listed in verified state matrix. Treat all sportsbook pricing as informational until local licensing and college-prop restrictions are verified.',
+      'Jurisdiction not explicitly verified in local state matrix. Treat all sportsbook pricing as informational until local licensing and college-prop restrictions are verified.',
   };
+}
+
+export function assertComplianceStateMatchesSelection(
+  selectedDropdownState: string | null | undefined,
+  auditorComplianceStateCode: string | null | undefined
+): void {
+  const expected = (selectedDropdownState || '').trim().toUpperCase();
+  if (!expected || !/^[A-Z]{2}$/.test(expected) || expected === 'US') {
+    return;
+  }
+  const actual = (auditorComplianceStateCode || '').trim().toUpperCase();
+  if (actual !== expected) {
+    throw new Error(
+      `COMPLIANCE_STATE_MISMATCH: Selected jurisdiction dropdown state "${expected}" does not match auditor compliance state "${actual || 'UNSET'}". Prompt-text state inference is prohibited.`
+    );
+  }
 }
 
 export function listAllJurisdictionRules(): JurisdictionRule[] {

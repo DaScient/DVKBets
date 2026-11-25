@@ -32,6 +32,13 @@ export interface EngineStatusResponse {
     fallbackModel: string;
     role: string;
   };
+  grounding?: {
+    open: boolean;
+    degradedMode: boolean;
+    openUntil: number;
+    reason: string | null;
+    alert: string | null;
+  };
   dataTiers?: {
     oddsApi: DataTierStatusItem;
     sportsGameOdds: DataTierStatusItem;

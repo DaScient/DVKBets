@@ -15,7 +15,13 @@ import {
   DESK_AGENT_TOOL_DECLARATIONS,
   executeDeskAgentTool,
 } from './agentTools.ts';
-import { getAuditedSlate, runDvkChat } from './dvkEngine.ts';
+import {
+  getAuditedSlate,
+  getGroundingCircuitState,
+  isBilling402Error,
+  runDvkChat,
+  tripGrounding402Circuit,
+} from './dvkEngine.ts';
 import { fetchWorkerHealth } from './dvkWorkerClient.ts';
 import {
   DESK_DISCLAIMER,
@@ -30,9 +36,21 @@ import {
   getPremiumDataTiersStatus,
 } from './multiTierFeeds.ts';
 import {
+  assertComplianceStateMatchesSelection,
   checkJurisdictionCompliance,
   evaluatePropsAndSgp,
+  filterEventCatalysts,
+  resolveEffectiveUserState,
 } from './predictionsQuant.ts';
+import {
+  evaluateHookAndPushMath,
+  parseUserQuotedSpreadFromPrompt,
+} from './dvkMath.ts';
+import {
+  fetchPregameMarketAndVenueGrounding,
+  needsPregameMarketGrounding,
+  type PregameGroundedMarketContext,
+} from './pregameGroundingFallback.ts';
 import { packForSport } from '../src/lib/desk/domainPacks.ts';
 import { formatEventDateInTimeZone } from './teamMatching.ts';
 
@@ -64,29 +82,9 @@ const BOOK_PATTERNS: Array<{ book: BookKey; rx: RegExp }> = [
   { book: 'espn', rx: /\b(espn bet|espn)\b/i },
 ];
 
-const STATE_NAME_MAP: Record<string, string> = {
-  california: 'CA',
-  'new york': 'NY',
-  ohio: 'OH',
-  massachusetts: 'MA',
-  pennsylvania: 'PA',
-  virginia: 'VA',
-  illinois: 'IL',
-  'new jersey': 'NJ',
-  colorado: 'CO',
-  texas: 'TX',
-  florida: 'FL',
-  nevada: 'NV',
-  michigan: 'MI',
-  arizona: 'AZ',
-  maryland: 'MD',
-  louisiana: 'LA',
-  'north carolina': 'NC',
-  indiana: 'IN',
-  tennessee: 'TN',
-};
-
-const VALID_STATE_CODES = new Set(Object.values(STATE_NAME_MAP));
+// State compliance is strictly sourced from the UI dropdown (or verified session/timezone
+// fallback only when unset) — NEVER inferred via regex/NER from team names, universities,
+// or venue strings in prompt text.
 
 function createGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -95,7 +93,7 @@ function createGeminiClient(): GoogleGenAI | null {
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'DVKbets/1.0',
+        'User-Agent': 'aistudio-build',
       },
     },
   });
@@ -145,35 +143,60 @@ function stripEmptyFields(value: unknown): unknown {
 function compactJson(value: unknown, maxChars: number): string {
   const pruned = stripEmptyFields(value) ?? {};
   const str = JSON.stringify(pruned);
-  return str.length > maxChars ? `${str.slice(0, maxChars - 1)}…` : str;
+  if (str.length <= maxChars) return str;
+  // Structured section-preserving budget: trim large nested arrays gracefully instead of
+  // slicing mid-JSON and dropping playerProps / nearArbs / liveCalibratedEdges.
+  if (typeof pruned === 'object' && !Array.isArray(pruned)) {
+    const copy: Record<string, unknown> = { ...(pruned as Record<string, unknown>) };
+    const trimArrayProp = (obj: Record<string, unknown>, key: string, maxItems: number) => {
+      if (Array.isArray(obj[key]) && (obj[key] as unknown[]).length > maxItems) {
+        obj[key] = (obj[key] as unknown[]).slice(0, maxItems);
+      }
+    };
+    // Trim lowest-priority verbose sub-arrays first while keeping liveCalibratedEdges, playerProps, nearArbs intact
+    if (copy.crossBookBoard && typeof copy.crossBookBoard === 'object') {
+      const cb = { ...(copy.crossBookBoard as Record<string, unknown>) };
+      trimArrayProp(cb, 'matchedEvents', 4);
+      copy.crossBookBoard = cb;
+    }
+    let attempt = JSON.stringify(copy);
+    if (attempt.length <= maxChars) return attempt;
+
+    if (copy.newsCatalysts && Array.isArray(copy.newsCatalysts)) {
+      copy.newsCatalysts = (copy.newsCatalysts as unknown[]).slice(0, 6);
+    }
+    if (copy.streamTelemetry && Array.isArray(copy.streamTelemetry)) {
+      copy.streamTelemetry = (copy.streamTelemetry as unknown[]).slice(0, 8);
+    }
+    attempt = JSON.stringify(copy);
+    if (attempt.length <= maxChars) return attempt;
+
+    if (copy.playerProps && typeof copy.playerProps === 'object') {
+      const pp = { ...(copy.playerProps as Record<string, unknown>) };
+      trimArrayProp(pp, 'props', 40);
+      copy.playerProps = pp;
+    }
+    attempt = JSON.stringify(copy);
+    if (attempt.length <= maxChars) return attempt;
+    return `${attempt.slice(0, maxChars - 1)}…`;
+  }
+  return `${str.slice(0, maxChars - 1)}…`;
 }
 
-function extractStateCode(message: string, fallbackState?: string): string {
-  const lower = message.toLowerCase();
-  for (const [name, code] of Object.entries(STATE_NAME_MAP)) {
-    if (lower.includes(name)) return code;
-  }
-  const codeMatch = message.match(
-    /\b(?:in|from|for|state(?:\s+of)?|rules?\s+in|vs\.?)\s+(CA|NY|OH|MA|PA|VA|IL|NJ|CO|TX|FL|NV|MI|AZ|MD|LA|NC|IN|TN)\b/
-  );
-  if (codeMatch?.[1] && VALID_STATE_CODES.has(codeMatch[1])) {
-    return codeMatch[1];
-  }
-  const parenMatch = message.match(/\((CA|NY|OH|MA|PA|VA|IL|NJ|CO|TX|FL|NV|MI|AZ|MD|LA|NC|IN|TN)\b/);
-  if (parenMatch?.[1] && VALID_STATE_CODES.has(parenMatch[1])) {
-    return parenMatch[1];
-  }
-  return (fallbackState || process.env.USER_DEFAULT_STATE || 'CA').trim().toUpperCase().slice(0, 2);
-}
-
-function hasExplicitStateMention(message: string): boolean {
-  const lower = message.toLowerCase();
-  for (const name of Object.keys(STATE_NAME_MAP)) {
-    if (lower.includes(name)) return true;
-  }
-  return /\b(?:in|from|for|state(?:\s+of)?|rules?\s+in)\s+(CA|NY|OH|MA|PA|VA|IL|NJ|CO|TX|FL|NV|MI|AZ|MD|LA|NC|IN|TN)\b/.test(
-    message
-  );
+/**
+ * Resolves the active compliance jurisdiction exclusively from the UI dropdown
+ * (`fallbackState`), falling back to verified session / timezone / env default ONLY if unset.
+ * Prompt text is intentionally ignored so team names like "Texas Tech" never override jurisdiction.
+ */
+function resolveJurisdictionStateCode(
+  fallbackState?: string,
+  clientTimeZone?: string
+): string {
+  return resolveEffectiveUserState({
+    explicitState: fallbackState,
+    clientTimeZone,
+    envDefault: process.env.USER_DEFAULT_STATE || null,
+  });
 }
 
 function extractSlateDate(message: string): string | null {
@@ -206,7 +229,7 @@ function extractTeamOrMatchupHint(message: string): string | null {
   }
 
   const matchup = message.match(
-    /\b([A-Z][a-zA-Z.'-]{2,}(?:\s+[A-Z][a-zA-Z.'-]{2,})?)\s+(?:vs\.?|versus|at|@)\s+([A-Z][a-zA-Z.'-]{2,}(?:\s+[A-Z][a-zA-Z.'-]{2,})?)\b/
+    /\b([A-Z][a-zA-Z.'-]{1,}(?:\s+[A-Z][a-zA-Z.'-]{1,}){0,3})\s+(?:vs\.?|versus|at|@)\s+([A-Z][a-zA-Z.'-]{1,}(?:\s+[A-Z][a-zA-Z.'-]{1,}){0,3})\b/
   );
   if (
     matchup?.[1] &&
@@ -215,7 +238,10 @@ function extractTeamOrMatchupHint(message: string): string | null {
     !CONCEPTUAL_VS_WORDS.test(matchup[1]) &&
     !CONCEPTUAL_VS_WORDS.test(matchup[2])
   ) {
-    return matchup[1].trim();
+    const cleaned = matchup[1]
+      .replace(/^(?:Audit|Check|Grade|Analyze|Inspect|Bet|Back|Fade|Take)\s+/i, '')
+      .trim();
+    return cleaned || matchup[1].trim();
   }
 
   const lowerMatchup = message.match(
@@ -258,6 +284,7 @@ export function parseIntent(
     domainFocus?: string;
     bankroll?: number | null;
     userState?: string;
+    clientTimeZone?: string;
     hasHistory?: boolean;
   }
 ): ParsedDeskIntent {
@@ -274,7 +301,7 @@ export function parseIntent(
       lower
     );
   const isPropsSgp =
-    /\b(prop|props|player prop|passing yards|rushing yards|receiving yards|receptions|anytime td|milestone|ladder|sgp|same[- ]?game parlay|correlation tax|prizepicks|underdog)\b/i.test(
+    /\b(prop|props|player prop|passing yards|rushing yards|receiving yards|receptions|anytime td|milestone|ladder|sgp|same[- ]?game parlay|correlation tax|prizepicks|underdog|pra|pts\+reb\+ast|points\+rebounds\+assists|assists|rebounds|three[- ]?pointers|threes|3pm|3pt|\d+\+\s*(?:pra|pts|points|reb|rebounds|ast|assists|3pm|threes|yards|yds))\b/i.test(
       lower
     );
   const isSegments =
@@ -293,12 +320,10 @@ export function parseIntent(
     /\b(telemetry|circuit|health|feed status|freshness|timeout|timed out|upstream|data quality|rate limit|which books responded|books up|fanduel down|fanduel working|feeds working)\b/i.test(
       lower
     );
-  const hasStateInMessage = hasExplicitStateMention(trimmed);
   const isCompliance =
     /\b(compliance|legal|legality|illegal|regulated|unregulated|regulation|regulatory|state rule|jurisdiction|college prop|micro[- ]?bet|restricted state|banned|allowed in|my state)\b/i.test(
       lower
-    ) ||
-    (hasStateInMessage && /\b(bet|betting|sportsbook|prop|props|legal|allowed|rule|rules)\b/i.test(lower));
+    );
 
   let explicitSportInMessage: string | null = null;
   for (const entry of SPORT_KEYWORDS) {
@@ -320,7 +345,7 @@ export function parseIntent(
   }
 
   const slateDate = extractSlateDate(trimmed);
-  const userState = extractStateCode(trimmed, options?.userState);
+  const userState = resolveJurisdictionStateCode(options?.userState, options?.clientTimeZone);
 
   let bankroll = options?.bankroll ?? null;
   if (!bankroll) {
@@ -331,7 +356,7 @@ export function parseIntent(
     }
   }
 
-  const eventIdMatch = trimmed.match(/(?:eventId:|event\s+#?)([a-zA-Z0-9._:-]{4,40})/i);
+  const eventIdMatch = trimmed.match(/(?:eventId\s*:\s*|event\s+#?)([a-zA-Z0-9._:-]{4,40})/i);
   const eventId = eventIdMatch?.[1] || null;
 
   const playerMatch = trimmed.match(
@@ -339,6 +364,11 @@ export function parseIntent(
   );
   const player =
     playerMatch?.[1] && !NON_ENTITY_PHRASES.test(playerMatch[1]) ? playerMatch[1] : null;
+
+  const propHintMatch = trimmed.match(
+    /\b(\d{1,3}\+\s*(?:pra|pts\+reb\+ast|points|pts|rebounds|reb|assists|ast|threes|3pm|3pt|yards|yds)|pra|pts\+reb\+ast|points\+rebounds\+assists|passing yards|rushing yards|receiving yards|receptions|anytime td|three[- ]?pointers|assists|rebounds|points)\b/i
+  );
+  const propMarketHint = propHintMatch?.[1]?.trim() ?? null;
 
   const team = extractTeamOrMatchupHint(trimmed);
 
@@ -493,6 +523,7 @@ export function parseIntent(
     asksParlay,
     asksSgp,
     asksMiddles,
+    propMarketHint,
   };
 }
 
@@ -530,7 +561,7 @@ STYLE & BEHAVIOR
 - Do not append robotic audit headers or unsolicited disclaimers. If relevant, you can briefly offer to pull live lines for a specific game.`;
 }
 
-function buildTargetedLookupInstruction(userState: string, sportDomain?: string): string {
+export function buildTargetedLookupInstruction(userState: string, sportDomain?: string): string {
   const activePack =
     sportDomain && sportDomain !== 'all' ? packForSport(sportDomain) : null;
   const sportNote = activePack
@@ -541,11 +572,14 @@ function buildTargetedLookupInstruction(userState: string, sportDomain?: string)
 
 GROUNDING & MATH INVARIANTS
 - Quote ONLY fixtures, live scores, odds, probabilities, edges, latency, injuries, or state rules explicitly present in <market_briefing> or returned by tool calls. Never fabricate prices or do freehand odds/EV/Kelly arithmetic.
+- HALF-POINT (.5) HOOK & PUSH RULE (NON-NEGOTIABLE): Any spread or total ending in \`.5\` (e.g., \`+2.5\`, \`-3.5\`, \`153.5\`) has \`canPush = false\` and \`pushProbability = 0\` — a push is mathematically impossible. NEVER describe any \`.5\` spread or total as pushable or invent a push margin for a \`.5\` line; compute/cite break-even directly from the quoted odds (\`userQuotedBetAudit\` / \`BetsWorker™\`). If \`userQuotedBetAudit.invertedSign === true\` (\`SIGN_MISMATCH\`), lead with the inverted sign warning immediately.
 - Maintain strict market & period isolation (never mix moneyline win% with spread/total/puck_line/run_line/F5/1H, and never collapse 3-way 1x2 soccer markets into 2-way moneylines).
 - Dimensional units: ALWAYS use \`%\` or \`pp\` (percentage points) for probability gaps, implied probability deltas, and edges — NEVER \`pt\` or \`pts\` (use \`pts\` strictly for scoring margins/spreads/totals).
 - Dates & LIVE labeling: Always cite the pre-formatted \`startLocal\` date/weekday (formatted in the user's timezone) rather than mixing local weekday with a UTC calendar date. If any game is in-progress (\`isLive: true\` or \`status: "in_progress"\`), explicitly label it **LIVE** in prose.
+- Neutral-site & probability hygiene: If \`neutralSite: true\` (on the event or \`fallbackGroundedOdds\`), NEVER frame the game as a true road game (\`at Home Team\`), label a team "home", or cite "home win prob" — explicitly identify it as a neutral-site matchup and cite \`venueName\` when available. Report ONE consistent de-vigged fair probability per side/market (never print conflicting "consensus-de-vig" vs "true price" percentages). Only treat Pinnacle or SGO Fair (\`verifiedSharp: true\`) as a sharp +EV anchor.
+- Full payload visibility: Check \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`liveCalibratedEdges\`, \`playerProps\` (including \`projVsLine\` / \`blendedProjection\`), \`crossBookBoard.tightestNearArbs\`, and \`crossBookBoard.providerValueBets\` inside <market_briefing> before ever claiming data is absent.
 - Use tools only if <market_briefing> is missing the specific team, player, game, or rule asked about.
-- User state context is ${userState}. Only bring up state legality if the user asked about it or if their state restricts the exact bet type they're looking at.${sportNote}
+- User compliance jurisdiction is strictly ${userState} (from the UI jurisdictional dropdown — NEVER infer user state compliance from team, university, or venue names in the prompt). Only bring up state legality if the user asked about it or if ${userState} restricts the exact bet type they're looking at.${sportNote}
 
 RESPONSE STYLE
 - Sound like a smart, helpful human analyst — direct, natural, and easy to scan (target 60–160 words).
@@ -554,7 +588,7 @@ RESPONSE STYLE
 - If quoting live odds or in-play prices, add one brief, natural line noting prices move fast.`;
 }
 
-function buildDeepResearchInstruction(userState: string, sportDomain?: string): string {
+export function buildDeepResearchInstruction(userState: string, sportDomain?: string): string {
   const activePack =
     sportDomain && sportDomain !== 'all' ? packForSport(sportDomain) : null;
   const keyNumsList = activePack?.keyNumbers
@@ -583,21 +617,22 @@ You are Don's Vegas Killer (DaScient Quantitative Sports-Trading Desk Analyst). 
 ${sportProtocolBlock}
 
 TOOL USE DISCIPLINE
-- Inspect <market_briefing> first. Only call live tools or Google Search if a specific game, player, segment, SGP leg set, futures contract, or breaking injury isn't already covered.
+- Inspect <market_briefing> thoroughly first — it contains \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`liveCalibratedEdges\`, \`crossBookBoard\` (including \`tightestNearArbs\`, \`middles\`, \`providerValueBets\`), and \`playerProps\` (with \`blendedProjection\` and \`projVsLine\`). Never claim data is missing when it is present in <market_briefing>. Only call live tools or Google Search if a specific game, player, segment, SGP leg set, futures contract, or breaking injury isn't already covered.
 
 HARD GUARDRAILS
 1. Zero Fabrication & Zero Freehand Arithmetic: Quote ONLY fixtures, live game states, player stats, American/decimal odds, probabilities, EV %, Kelly stakes, liquidity figures, and telemetry explicitly present in <market_briefing> or tool outputs. NEVER compute odds conversions, de-vigged probabilities, edges, EV %, or Kelly stakes via freehand mental math.
-2. Strict Market & Period Isolation: Partition every claim by (event, sport, market_type, period, line_value, selection_side). NEVER cite moneyline win% when discussing spread/puck_line/run_line/total, NEVER collapse 3-way 1x2 soccer regulation markets into 2-way moneylines, and NEVER mix full-game metrics with period derivatives (1H/1Q/1P/F5). ALWAYS use \`%\` or \`pp\` (percentage points) — NEVER \`pt\` or \`pts\` — for probability differentials and edges; reserve sport-specific scoring units (\`pts\`, \`goals\`, \`runs\`) strictly for line/projection differentials.
-3. Domain Standards:
-   - Dates & LIVE Badges: Always cite \`startLocal\` (same-timezone weekday + MM/DD) from <market_briefing>; never pair a local weekday with a UTC calendar date. Whenever citing an in-progress fixture (\`isLive: true\` or \`status: "in_progress"\`), explicitly include a **LIVE** label in prose and tables.
-   - Arb / Line Shopping / Middles: Pure arb requires impliedSum < 0.996 on exact matching lines across distinct books with $100 integer stake splits. Mismatched lines MUST be labeled Middles (with gapPoints and holdCostPct), never pure arbs. Flag ROI or edge > 8.5% as palp-risk (likely pricing error / voidable).
-   - Live / In-Play: Check oddsLatencyMs (oddsUpdatedAt - lastPlayTs). Warn if feed lags PBP or exceeds 20s.
-   - Props & SGPs: Verify official injuryStatus first; flag QUESTIONABLE/DOUBTFUL/OUT or wind > 24 kph as void/usage risk, and explain SGP correlation tax.
-   - News: Separate confirmed official/ESPN reports from unconfirmed media/social rumors.
+2. Half-Point (.5) Hook & Push Integrity (NON-NEGOTIABLE): Any spread or total ending in \`.5\` (e.g., \`+2.5\`, \`-3.5\`, \`153.5\`) CANNOT push (\`canPush = false\`, \`pushProbability = 0\`). You are STRICTLY FORBIDDEN from describing any \`.5\` spread or total as pushable or claiming a \`.5\` spread pushes on an integer margin. Always cite deterministic \`BetsWorker™\` / \`userQuotedBetAudit\` break-even directly from the quoted odds (\`1 / decimalOdds\`). If \`userQuotedBetAudit.invertedSign === true\` (\`SIGN_MISMATCH\`), prominently flag the sign inversion vs. consensus favorite/underdog orientation and recommend PASS / verify ticket.
+3. Strict Market, Period & Sharp-Anchor Isolation: Partition every claim by (event, sport, market_type, period, line_value, selection_side). NEVER cite moneyline win% when discussing spread/puck_line/run_line/total, NEVER collapse 3-way 1x2 soccer regulation markets into 2-way moneylines, and NEVER mix full-game metrics with period derivatives (1H/1Q/1P/F5). Only Pinnacle or SGO Fair (\`verifiedSharp: true\`) may be cited as a sharp benchmark — retail books never grade each other. Report ONE consistent de-vigged fair probability per side/market (never print conflicting "consensus-de-vig" vs "true price" percentages). ALWAYS use \`%\` or \`pp\` (percentage points) — NEVER \`pt\` or \`pts\` — for probability differentials and edges.
+4. Domain Standards:
+   - Dates, Neutral-Site & LIVE Badges: Always cite \`startLocal\` (same-timezone weekday + MM/DD) from <market_briefing>. If \`neutralSite: true\` (on the event or \`fallbackGroundedOdds\`), NEVER frame the matchup as a true road game (\`at Home Team\`), label a team "home", or cite "home win prob" — explicitly state it is a neutral-site game and name the \`venueName\`. Whenever citing an in-progress fixture (\`isLive: true\` or \`status: "in_progress"\`), explicitly include a **LIVE** label.
+   - Arb / Line Shopping / Middles: Pure arb requires impliedSum < 0.996 on exact matching full-game lines across distinct books with $100 integer stake splits. Mismatched lines MUST be labeled Middles (with gapPoints and holdCostPct), never pure arbs. Flag ROI or edge > 8.5% as palp-risk.
+   - Live / In-Play: Check oddsLatencyMs and \`staleLiveLine\` / \`verified\`. If \`staleLiveLine: true\` or \`verified: false\` (missing/lagging timestamp), suppress live +EV/arb alerts and warn plainly.
+   - Props & SGPs: Verify official injuryStatus first (PROBABLE/ACTIVE are cleared, not questionable); flag QUESTIONABLE/DOUBTFUL/OUT or wind > 24 kph as void/usage risk. If \`sgpCorrelationAudit.taxMethod === "suppressed_unpriced"\`, explicitly state SGP tax is suppressed due to unpriced legs — never invent a static ~8.5% tax. Distinguish \`live_book_vig\` vs \`heuristic_estimate\`.
+   - News: Separate confirmed official/ESPN reports from unconfirmed media/social rumors. Only cite catalysts strictly matched to the participating teams and within the 14-day recency window (or confirmed season-ending roster updates).
    - Futures & Cross-Venue: Note fee, liquidity, and settlement differences vs. Polymarket/Kalshi; flag >= 4.0pp divergence only at >= $10k liquidity.
-   - Compliance (${userState}): Only call out state rules when relevant to the requested bet type or when explicitly asked.
-4. Near-Miss Transparency: If zero qualifying arbs/edges exist, state that plainly and surface responding vs. unavailable books, active middles, and tightest near-arbs.
-5. Metric Integrity: Confidence is strength-of-signal, never win probability.
+   - Compliance (${userState}): Active jurisdiction is locked to the user's selected dropdown (${userState}) — NEVER infer user state compliance from team names, universities, or venue strings in the prompt. Only call out ${userState} rules when relevant to the requested bet type or when explicitly asked.
+5. Near-Miss Transparency: If zero qualifying arbs/edges exist, state that plainly and surface responding vs. unavailable books, active middles, tightest near-arbs, and active \`liveCalibratedEdges\`.
+6. Metric Integrity: Confidence is strength-of-signal, never win probability.
 
 STYLE & OUTPUT FORMAT
 - Write like an elite human quant analyst — sharp, readable, structured, and free of emojis or hype.
@@ -702,9 +737,17 @@ function buildDeterministicBriefingReply(
       );
     }
     if (cards.sgpEvaluation) {
-      lines.push(
-        `- **SGP correlation:** Uncorrelated ${cards.sgpEvaluation.uncorrelatedCombinedDecimal}x (${cards.sgpEvaluation.uncorrelatedAmericanOdds}) · Net correlation: ${cards.sgpEvaluation.netCorrelation} · Est. tax: ${cards.sgpEvaluation.correlationTaxPct}%.`
-      );
+      const sgp = cards.sgpEvaluation;
+      if (sgp.unpriced || sgp.taxMethod === 'suppressed_unpriced' || sgp.correlationTaxPct == null) {
+        lines.push(
+          `- **SGP correlation:** Tax suppressed (unpriced legs: ${(sgp.unpricedLegs || []).join(', ') || 'missing live odds'}) · Net correlation: ${sgp.netCorrelation}.`
+        );
+      } else {
+        const methodTag = sgp.taxMethod === 'live_book_vig' ? 'live book vig' : 'heuristic estimate';
+        lines.push(
+          `- **SGP correlation:** Uncorrelated ${sgp.uncorrelatedCombinedDecimal}x (${sgp.uncorrelatedAmericanOdds}) · Net correlation: ${sgp.netCorrelation} · Tax (${methodTag}): ${sgp.correlationTaxPct}%.`
+        );
+      }
     }
   }
 
@@ -999,6 +1042,7 @@ export async function runTradingDeskChat(
     domainFocus: request.domainFocus,
     bankroll: request.bankroll,
     userState: request.userState,
+    clientTimeZone: request.clientTimeZone,
     hasHistory,
   });
 
@@ -1033,6 +1077,7 @@ export async function runTradingDeskChat(
     });
 
     const compliance = checkJurisdictionCompliance(intent.userState);
+    assertComplianceStateMatchesSelection(request.userState, compliance.stateCode);
     const warnings = [...dvkRes.warnings];
     if (!compliance.sportsbookLegal) {
       warnings.push(
@@ -1059,6 +1104,7 @@ export async function runTradingDeskChat(
   const protocolSteps: DvkProtocolStep[] = [];
   const warnings: string[] = [];
   const compliance = checkJurisdictionCompliance(intent.userState);
+  assertComplianceStateMatchesSelection(request.userState, compliance.stateCode);
   const asksSportsbookMarkets = intent.domains.some(
     (d) => d === 'odds_arb' || d === 'props_sgp' || d === 'team_segments'
   );
@@ -1199,13 +1245,18 @@ export async function runTradingDeskChat(
           matchedEvents: (filteredEvents.length > 0 ? filteredEvents : board.eventBoards)
             .slice(0, maxEvents)
             .map((ev) => ({
+              eventId: ev.eventId,
               eventName: ev.eventName,
+              homeTeam: ev.homeName,
+              awayTeam: ev.awayName,
               league: ev.league,
               start: ev.start,
               startLocal:
                 ev.startLocal ?? formatEventDateInTimeZone(ev.start, userTimeZone)?.fullLabel ?? null,
               status: ev.status ?? 'scheduled',
               isLive: Boolean(ev.isLive),
+              neutralSite: Boolean(ev.neutralSite),
+              venueName: ev.venueName ?? null,
               sharpBenchmark: ev.sharpBenchmark,
               books: ev.books.slice(0, isDeepResearch ? 6 : 4).map((b) => ({
                 book: b.book,
@@ -1258,47 +1309,76 @@ export async function runTradingDeskChat(
     tasks.push(
       (async () => {
         const propBoard = await fetchPlayerPropsBoard({
-          domain: intent.sportDomain === 'all' ? 'nfl' : intent.sportDomain,
+          domain: intent.sportDomain === 'all' ? 'nba' : intent.sportDomain,
           player: intent.player,
           team: intent.team,
+          market: intent.propMarketHint ?? null,
+          query: message,
         });
-        const propLimit = isDeepResearch ? 12 : 6;
-        deskCards.props = propBoard.props.slice(0, propLimit);
-        deskCards.officialInjuries = (propBoard.officialInjuries || []).slice(0, isDeepResearch ? 10 : 5);
+        const uiPropLimit = isDeepResearch ? 12 : 8;
+        deskCards.props = propBoard.props.slice(0, uiPropLimit);
+        deskCards.officialInjuries = (propBoard.officialInjuries || []).slice(0, isDeepResearch ? 12 : 6);
 
         if (intent.asksSgp) {
-          const sampleLegs: SgpLegInput[] =
-            propBoard.props.length >= 2
-              ? propBoard.props.slice(0, 2).map((p) => ({
-                  label: `${p.playerName} Over ${p.line} ${p.marketType.replace(/_/g, ' ')}`,
-                  odds: p.overPrice ?? -110,
-                  marketType: p.marketType,
-                  side: 'over',
-                  team: p.team,
-                  playerId: p.playerId,
-                  injuryStatus: p.injuryStatus,
-                }))
-              : [
-                  { label: 'QB Over Passing Yards', odds: -110, marketType: 'passing_yards', side: 'over', team: 'TeamA' },
-                  { label: 'WR1 Over Receiving Yards', odds: -110, marketType: 'receiving_yards', side: 'over', team: 'TeamA' },
-                ];
-          const { sgp } = evaluatePropsAndSgp({ sgpLegs: sampleLegs });
-          deskCards.sgpEvaluation = sgp;
-          briefingData.sgpCorrelationAudit = sgp;
+          // Honest SGP guard: NEVER fabricate -110 odds or synthetic QB/WR legs.
+          // Pass real live prop prices (or null if unpriced) so evaluatePropsAndSgp suppresses tax honestly.
+          const candidateProps = propBoard.props.slice(0, 2);
+          if (candidateProps.length >= 2) {
+            const realLegs: SgpLegInput[] = candidateProps.map((p) => ({
+              label: `${p.playerName} Over ${p.line} ${p.marketType.replace(/_/g, ' ')}`,
+              odds: p.overPrice ?? null,
+              marketType: p.marketType,
+              side: 'over',
+              team: p.team,
+              playerId: p.playerId,
+              injuryStatus: p.injuryStatus,
+            }));
+            const { sgp } = evaluatePropsAndSgp({ sgpLegs: realLegs });
+            deskCards.sgpEvaluation = sgp;
+            briefingData.sgpCorrelationAudit = sgp;
+          } else {
+            briefingData.sgpCorrelationAudit = {
+              unpriced: true,
+              taxMethod: 'suppressed_unpriced',
+              correlationTaxPct: null,
+              summary: 'SGP correlation tax suppressed: fewer than 2 live-priced constituent legs found on the current board.',
+            };
+          }
         }
 
-        const pricedCount = propBoard.props.filter((p) => p.overPrice != null).length;
+        const pricedProps = propBoard.props.filter((p) => p.overPrice != null);
+        // Serialize ALL priced props (up to 60) compactly with Proj vs Line (blendedProjection & lineDelta)
+        // so LLM payload matches the UI 1:1 and never claims priced props are missing.
+        const serializedProps = (pricedProps.length > 0 ? pricedProps : propBoard.props)
+          .slice(0, 60)
+          .map((p) => ({
+            player: p.playerName,
+            team: p.team,
+            market: p.marketType,
+            line: p.line,
+            book: p.book,
+            over: p.overPrice,
+            under: p.underPrice,
+            seasonAvg: p.seasonAvg,
+            proj: p.blendedProjection,
+            projVsLine: p.lineDelta,
+            edgePct: p.edgePct,
+            status: p.injuryStatus,
+            ...(p.isFallbackMainLine ? { fallbackMainLine: true } : {}),
+          }));
+
         briefingData.playerProps = {
           sourceNote: propBoard.sourceNote,
+          ...(propBoard.fallbackUsed ? { fallbackUsed: true, fallbackNote: propBoard.fallbackNote } : {}),
           booksQueried: propBoard.booksQueried || [],
-          livePricedCount: pricedCount,
+          livePricedCount: pricedProps.length,
           totalLoaded: propBoard.props.length,
-          props: propBoard.props.slice(0, propLimit),
-          officialInjuries: (propBoard.officialInjuries || []).slice(0, isDeepResearch ? 10 : 5),
+          props: serializedProps,
+          officialInjuries: (propBoard.officialInjuries || []).slice(0, isDeepResearch ? 12 : 6),
         };
         protocolSteps.push({
           step: 'Player Props & Official Injuries',
-          detail: `${propBoard.props.length} props (${pricedCount} priced) · ${(propBoard.officialInjuries || []).length} injury alerts`,
+          detail: `${propBoard.props.length} props (${pricedProps.length} priced${propBoard.fallbackUsed ? ', main-line fallback' : ''}) · ${(propBoard.officialInjuries || []).length} injury alerts`,
           status: 'ok',
         });
       })()
@@ -1375,34 +1455,245 @@ export async function runTradingDeskChat(
 
   if (intent.domains.includes('team_segments')) {
     tasks.push(
-      Promise.all([
-        fetchGameSegmentsBoard(intent.sportDomain).catch(() => null),
-        isDeepResearch
-          ? getAuditedSlate({ domain: intent.sportDomain, bankroll: intent.bankroll }).catch(() => null)
-          : Promise.resolve(null),
-      ]).then(([segBoard, slate]) => {
-        if (segBoard && segBoard.segments.length > 0) {
-          deskCards.segments = segBoard.segments.slice(0, isDeepResearch ? 14 : 8);
-          briefingData.dedicatedSegmentsBoard = segBoard.segments.slice(0, isDeepResearch ? 14 : 8);
-        }
-        if (slate) {
-          briefingData.auditedSlateSummary = {
+      fetchGameSegmentsBoard(intent.sportDomain)
+        .then((segBoard) => {
+          if (segBoard && segBoard.segments.length > 0) {
+            deskCards.segments = segBoard.segments.slice(0, isDeepResearch ? 14 : 8);
+            briefingData.dedicatedSegmentsBoard = segBoard.segments.slice(0, isDeepResearch ? 14 : 8);
+          }
+        })
+        .catch(() => {})
+    );
+  }
+
+  // Single Source of Truth UI-to-LLM Parity: always include active Live Calibrated Edges
+  // (from getAuditedSlate) whenever market/betting domains are active so the LLM sees the
+  // exact calibrated cards displayed in the UI sidebar (including book attribution & EV).
+  if (
+    intent.domains.some(
+      (d) => d === 'odds_arb' || d === 'props_sgp' || d === 'team_segments' || d === 'live_inplay'
+    )
+  ) {
+    tasks.push(
+      getAuditedSlate({ domain: intent.sportDomain, bankroll: intent.bankroll })
+        .then((slate) => {
+          const topRows = slate.rows
+            .filter((r) => r.audit.auditedStatus === 'qualifies' || r.audit.auditedStatus === 'lean')
+            .slice(0, 10);
+          briefingData.liveCalibratedEdges = {
             qualifyingCount: slate.qualifyingCount,
-            topEvents: slate.rows.slice(0, 5).map((r) => ({
+            totalEvaluated: slate.rows.length,
+            edges: topRows.map((r) => ({
+              eventId: r.item.id,
               eventName: r.audit.eventName,
+              league: r.audit.leagueName,
+              neutralSite: Boolean(r.item.neutralSite),
+              venueName:
+                r.item.venueName ??
+                (r.item.venue?.name
+                  ? [r.item.venue.name, r.item.venue.city].filter(Boolean).join(', ')
+                  : null),
               pick: r.audit.pickLabel,
+              market: r.audit.market,
+              book: r.audit.marketProviderLabel,
               odds: r.audit.americanOdds,
+              canPush: Boolean(r.audit.canPush),
+              pushProbPct: r.audit.canPush === false ? 0 : Number(((r.audit.pushProb ?? 0) * 100).toFixed(1)),
               probCalPct: Number((r.audit.calibratedProb * 100).toFixed(1)),
+              breakEvenPct:
+                r.audit.breakEvenProb != null
+                  ? Number((r.audit.breakEvenProb * 100).toFixed(1))
+                  : null,
+              evPct:
+                r.audit.calibratedEv != null
+                  ? Number((r.audit.calibratedEv * 100).toFixed(1))
+                  : null,
+              stakeUnits: r.audit.calibratedStakeUnits,
               confidence: r.audit.confidence,
               band: r.audit.band,
+              status: r.audit.auditedStatus,
             })),
           };
-        }
-      })
+        })
+        .catch(() => {})
     );
   }
 
   await Promise.all(tasks);
+
+  // Post-fetch hardening:
+  // 1) Resolve target pregame event context (from crossBookBoard, liveInPlay, or prompt matchup).
+  // 2) Auto-trigger live web-grounded Gemini search if primary spread/ML is missing for an active pregame event.
+  // 3) Run deterministic BetsWorker-aligned .5 hook/push + inverted sign validation on any user-quoted spread.
+  // 4) Enforce strict 14-day recency TTL & exact participating-team catalyst filtering before DeepSeek reasoning.
+  const pregameGroundingSources: GroundingSource[] = [];
+  const cbBoard = briefingData.crossBookBoard as
+    | {
+        matchedEvents?: Array<{
+          eventId?: string;
+          eventName: string;
+          homeTeam?: string;
+          awayTeam?: string;
+          league?: string;
+          start?: string;
+          status?: string;
+          isLive?: boolean;
+          neutralSite?: boolean;
+          venueName?: string | null;
+          sharpBenchmark?: { spreadPoint?: number | null; totalPoint?: number | null } | null;
+          books?: Array<{
+            moneyline?: { homePrice?: number | null; awayPrice?: number | null; home?: number | null; away?: number | null } | null;
+            spread?: { homePoint?: number | null } | null;
+            total?: { point?: number | null } | null;
+          }>;
+        }>;
+      }
+    | undefined;
+  const liveGamesList = (briefingData.liveInPlay as { games?: Array<any> } | undefined)?.games || [];
+
+  const matchedCbEvent =
+    (cbBoard?.matchedEvents || []).find(
+      (ev) =>
+        (intent.eventId && ev.eventId === intent.eventId) ||
+        (intent.team && ev.eventName.toLowerCase().includes(intent.team.toLowerCase()))
+    ) || null;
+  const matchedLiveEvent =
+    liveGamesList.find(
+      (g) =>
+        (intent.eventId && g.eventId === intent.eventId) ||
+        (intent.team && (g.eventName || '').toLowerCase().includes(intent.team.toLowerCase()))
+    ) || null;
+
+  const promptMatchup = message.match(
+    /\b([A-Z][a-zA-Z.'-]{1,}(?:\s+[A-Z][a-zA-Z.'-]{1,}){0,3})\s+(?:vs\.?|versus|at|@)\s+([A-Z][a-zA-Z.'-]{1,}(?:\s+[A-Z][a-zA-Z.'-]{1,}){0,3})\b/
+  );
+  const promptAway = promptMatchup?.[1]
+    ? promptMatchup[1].replace(/^(?:Audit|Check|Grade|Analyze|Inspect|Bet|Back|Fade|Take)\s+/i, '').trim()
+    : null;
+  const promptHome = promptMatchup?.[2]?.trim() || null;
+
+  const targetAwayTeam =
+    matchedCbEvent?.awayTeam || matchedLiveEvent?.awayTeam || promptAway || null;
+  const targetHomeTeam =
+    matchedCbEvent?.homeTeam || matchedLiveEvent?.homeTeam || promptHome || null;
+  const targetStartIso =
+    matchedCbEvent?.start || matchedLiveEvent?.lastPlayTimestamp || null;
+  const targetStatus =
+    matchedLiveEvent?.state ||
+    (matchedCbEvent?.isLive ? 'in' : matchedCbEvent?.status || 'pre');
+
+  let primarySpread: number | null =
+    matchedCbEvent?.sharpBenchmark?.spreadPoint ??
+    matchedCbEvent?.books?.find((b) => b.spread?.homePoint != null)?.spread?.homePoint ??
+    matchedLiveEvent?.pregameSpread ??
+    null;
+  let primaryHomeMl: number | null =
+    matchedCbEvent?.books?.find((b) => (b.moneyline?.homePrice ?? b.moneyline?.home) != null)?.moneyline?.homePrice ??
+    matchedCbEvent?.books?.find((b) => b.moneyline?.home != null)?.moneyline?.home ??
+    matchedLiveEvent?.pregameHomeMl ??
+    null;
+  let primaryAwayMl: number | null =
+    matchedCbEvent?.books?.find((b) => (b.moneyline?.awayPrice ?? b.moneyline?.away) != null)?.moneyline?.awayPrice ??
+    matchedCbEvent?.books?.find((b) => b.moneyline?.away != null)?.moneyline?.away ??
+    matchedLiveEvent?.pregameAwayMl ??
+    null;
+  const primaryTotal: number | null =
+    matchedCbEvent?.sharpBenchmark?.totalPoint ??
+    matchedCbEvent?.books?.find((b) => b.total?.point != null)?.total?.point ??
+    matchedLiveEvent?.pregameTotal ??
+    null;
+
+  let fallbackGrounded: PregameGroundedMarketContext | null = null;
+  if (
+    targetAwayTeam &&
+    targetHomeTeam &&
+    (intent.eventId || matchedCbEvent || matchedLiveEvent || parseUserQuotedSpreadFromPrompt(message)) &&
+    needsPregameMarketGrounding({
+      statusState: targetStatus,
+      primarySpread,
+      primaryHomeMl,
+      primaryAwayMl,
+    })
+  ) {
+    fallbackGrounded = await fetchPregameMarketAndVenueGrounding({
+      eventId: intent.eventId || matchedCbEvent?.eventId || matchedLiveEvent?.eventId || null,
+      awayTeam: targetAwayTeam,
+      homeTeam: targetHomeTeam,
+      league: matchedCbEvent?.league || matchedLiveEvent?.league || intent.sportDomain,
+      startIso: targetStartIso,
+      statusState: targetStatus,
+      primarySpread,
+      primaryHomeMl,
+      primaryAwayMl,
+      primaryTotal,
+      neutralSite: Boolean(matchedCbEvent?.neutralSite || matchedLiveEvent?.neutralSite),
+      venueName: matchedCbEvent?.venueName || matchedLiveEvent?.venueName || null,
+    }).catch(() => null);
+
+    if (fallbackGrounded?.triggered) {
+      briefingData.fallbackGroundedOdds = fallbackGrounded;
+      if (primarySpread == null && fallbackGrounded.homeSpread != null) {
+        primarySpread = fallbackGrounded.homeSpread;
+      }
+      if (primaryHomeMl == null && fallbackGrounded.homeMl != null) {
+        primaryHomeMl = fallbackGrounded.homeMl;
+      }
+      if (primaryAwayMl == null && fallbackGrounded.awayMl != null) {
+        primaryAwayMl = fallbackGrounded.awayMl;
+      }
+      for (const s of fallbackGrounded.sources || []) {
+        if (s.url && !pregameGroundingSources.some((g) => g.uri === s.url)) {
+          pregameGroundingSources.push({ title: s.title || s.url, uri: s.url });
+        }
+      }
+      protocolSteps.push({
+        step: 'Pregame Market & Venue Grounding Fallback',
+        detail:
+          fallbackGrounded.source === 'gemini_google_search'
+            ? `Grounded missing spread/ML via Gemini Search · fav=${fallbackGrounded.consensusFavorite || 'N/A'} · neutralSite=${String(fallbackGrounded.neutralSite)} · venue=${fallbackGrounded.venueName || 'N/A'}`
+            : `Fallback grounding status: ${fallbackGrounded.source}`,
+        status: fallbackGrounded.signMismatchWarning ? 'warn' : 'ok',
+      });
+    }
+  }
+
+  const quotedBet = parseUserQuotedSpreadFromPrompt(message);
+  if (quotedBet) {
+    const hookAudit = evaluateHookAndPushMath({
+      teamName: quotedBet.teamQuery,
+      line: quotedBet.line,
+      americanOdds: quotedBet.americanOdds ?? -110,
+      consensusHomeTeam: targetHomeTeam,
+      consensusAwayTeam: targetAwayTeam,
+      consensusHomeSpread: primarySpread,
+      consensusHomeMl: primaryHomeMl,
+      consensusAwayMl: primaryAwayMl,
+    });
+    briefingData.userQuotedBetAudit = hookAudit;
+    if (hookAudit.invertedSign && hookAudit.signMismatchReason) {
+      warnings.push(`SIGN_MISMATCH: ${hookAudit.signMismatchReason}`);
+    }
+    protocolSteps.push({
+      step: 'BetsWorker Deterministic Hook & Sign Audit',
+      detail: `${quotedBet.teamQuery} ${quotedBet.line > 0 ? `+${quotedBet.line}` : quotedBet.line} (${hookAudit.americanOdds > 0 ? `+${hookAudit.americanOdds}` : hookAudit.americanOdds}) · canPush=${hookAudit.canPush} · pushProb=${hookAudit.pushProb} · BE=${hookAudit.breakEvenPct ?? 'N/A'}%${hookAudit.invertedSign ? ' · SIGN_MISMATCH' : ''}`,
+      status: hookAudit.invertedSign ? 'warn' : 'ok',
+    });
+  }
+
+  // Strict event-scoped catalyst filtering (14-day TTL + exact participating team match)
+  if (targetAwayTeam && targetHomeTeam && Array.isArray(deskCards.catalysts) && deskCards.catalysts.length > 0) {
+    const startMs = targetStartIso ? Date.parse(targetStartIso) : Date.now();
+    const filteredCatalysts = filterEventCatalysts(deskCards.catalysts, {
+      eventId: intent.eventId || matchedCbEvent?.eventId || matchedLiveEvent?.eventId || null,
+      homeTeam: targetHomeTeam,
+      awayTeam: targetAwayTeam,
+      startTs: Number.isFinite(startMs) ? startMs : Date.now(),
+      domain: intent.sportDomain,
+      maxAgeDays: 14,
+    });
+    deskCards.catalysts = filteredCatalysts;
+    briefingData.newsCatalysts = filteredCatalysts;
+  }
 
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
   const deepseekConfigured = Boolean(process.env.DEEPSEEK_API_KEY?.trim());
@@ -1459,7 +1750,7 @@ export async function runTradingDeskChat(
     .map((h) => `${h.role === 'assistant' ? 'ANALYST' : 'USER'}: ${h.content.slice(0, 420)}`)
     .join('\n');
 
-  const briefingBudget = isDeepResearch ? 14_000 : 6_000;
+  const briefingBudget = isDeepResearch ? 28_000 : 16_000;
   const compactBriefing = compactJson(briefingData, briefingBudget);
 
   const initialPrompt = [
@@ -1475,15 +1766,26 @@ export async function runTradingDeskChat(
     : buildTargetedLookupInstruction(intent.userState, intent.sportDomain);
 
   const toolInvocations: AgentToolInvocationSummary[] = [];
-  const groundingSources: GroundingSource[] = [];
+  const groundingSources: GroundingSource[] = [...pregameGroundingSources];
   let geminiReplyText = '';
 
-  // STAGE 1: Gemini Agentic Analysis
+  // STAGE 1: Gemini Agentic Analysis (respects shared HTTP 402 billing circuit breaker)
   const shouldRunGemini = mode === 'dual' || mode === 'gemini' || (mode === 'deepseek' && !deepseekConfigured);
   if (shouldRunGemini) {
     const ai = createGeminiClient();
+    const circuit = getGroundingCircuitState();
     if (!ai) {
       geminiStatus.error = 'GEMINI_API_KEY is not configured in Settings > Secrets.';
+    } else if (circuit.open && mode === 'dual' && deepseekConfigured) {
+      geminiStatus.error = circuit.reason || 'Gemini credits depleted (HTTP 402 cooldown); routed to DeepSeek.';
+      warnings.push(
+        'Primary model (Gemini) is in HTTP 402 billing cooldown; routed directly to DeepSeek with full structured market briefing.'
+      );
+      protocolSteps.push({
+        step: `Gemini Analysis (${GEMINI_MODEL})`,
+        detail: geminiStatus.error,
+        status: 'warn',
+      });
     } else {
       const started = Date.now();
       reportProgress(
@@ -1497,6 +1799,7 @@ export async function runTradingDeskChat(
         const enableTools =
           isDeepResearch ||
           !intent.domains.every((d) => d === 'risk_regulation' || d === 'data_telemetry');
+        const allowWebSearch = enableTools && !circuit.open;
 
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
           const response = await ai.models.generateContent({
@@ -1507,7 +1810,7 @@ export async function runTradingDeskChat(
               ...(enableTools
                 ? {
                     tools: [
-                      { googleSearch: {} },
+                      ...(allowWebSearch ? [{ googleSearch: {} }] : []),
                       { functionDeclarations: DESK_AGENT_TOOL_DECLARATIONS },
                     ],
                     toolConfig: {
@@ -1595,6 +1898,13 @@ export async function runTradingDeskChat(
         }
       } catch (err) {
         geminiStatus.error = formatChatProviderError(err, 'Gemini');
+        if (isBilling402Error(err)) {
+          tripGrounding402Circuit(geminiStatus.error);
+          warnings.push(
+            'Primary model (Gemini) returned HTTP 402 (credits depleted); tripped 5-minute billing circuit breaker and routed cleanly to DeepSeek fallback.'
+          );
+          console.warn('[chatbotAgent] Gemini HTTP 402 billing error — tripping shared 402 circuit breaker:', geminiStatus.error);
+        }
         protocolSteps.push({
           step: `Gemini Analysis (${GEMINI_MODEL})`,
           detail: geminiStatus.error,
@@ -1630,15 +1940,28 @@ export async function runTradingDeskChat(
         ? `<live_tool_audit>\n${compactJson(
             {
               invocations: toolInvocations,
-              arbs: deskCards.arbs?.slice(0, 5),
-              valueBets: deskCards.valueBets?.slice(0, 6),
+              arbs: deskCards.arbs?.slice(0, 6),
+              middles: deskCards.middles?.slice(0, 6),
+              nearArbs: deskCards.nearArbs?.slice(0, 6),
+              valueBets: deskCards.valueBets?.slice(0, 8),
               segments: deskCards.segments?.slice(0, 8),
-              liveSnapshots: deskCards.liveSnapshots?.slice(0, 5),
-              props: deskCards.props?.slice(0, 6),
-              officialInjuries: deskCards.officialInjuries?.slice(0, 6),
+              liveSnapshots: deskCards.liveSnapshots?.slice(0, 6),
+              props: deskCards.props?.slice(0, 20).map((p) => ({
+                player: p.playerName,
+                team: p.team,
+                market: p.marketType,
+                line: p.line,
+                book: p.book,
+                over: p.overPrice,
+                under: p.underPrice,
+                proj: p.blendedProjection,
+                projVsLine: p.lineDelta,
+                status: p.injuryStatus,
+              })),
+              officialInjuries: deskCards.officialInjuries?.slice(0, 8),
               crossVenue: deskCards.crossVenue?.slice(0, 6),
             },
-            8_000
+            12_000
           )}\n</live_tool_audit>`
         : '';
 
@@ -1654,6 +1977,17 @@ export async function runTradingDeskChat(
 
     for (const dsModel of dsModels) {
       try {
+        // deepseek-reasoner shares max_tokens between reasoning_content and final prose;
+        // enforce 8192 (deep) / 4096 (standard) so responses never truncate mid-sentence.
+        const maxTokens =
+          dsModel === 'deepseek-reasoner'
+            ? isDeepResearch
+              ? 8192
+              : 4096
+            : isDeepResearch
+              ? 4096
+              : 2048;
+
         const dsRes = await fetch('https://api.deepseek.com/chat/completions', {
           method: 'POST',
           headers: {
@@ -1667,25 +2001,40 @@ export async function runTradingDeskChat(
               { role: 'user', content: dsUserPrompt },
             ],
             ...(dsModel === 'deepseek-chat' ? { temperature: 0.25 } : {}),
-            max_tokens: isDeepResearch ? 1800 : 850,
+            max_tokens: maxTokens,
           }),
-          signal: AbortSignal.timeout(48_000),
+          signal: AbortSignal.timeout(75_000),
         });
         if (!dsRes.ok) {
-          deepseekStatus.error = formatChatProviderError(
-            new Error(`DeepSeek HTTP ${dsRes.status} (${dsModel})`),
-            'DeepSeek'
-          );
+          const errText = await dsRes.text().catch(() => '');
+          const dsErr = new Error(`DeepSeek HTTP ${dsRes.status} (${dsModel}): ${errText.slice(0, 180)}`);
+          deepseekStatus.error = formatChatProviderError(dsErr, 'DeepSeek');
+          if (dsRes.status === 401 || dsRes.status === 402 || dsRes.status === 403) {
+            warnings.push(deepseekStatus.error);
+            break;
+          }
           continue;
         }
         const dsJson = (await dsRes.json()) as {
           choices?: Array<{
+            finish_reason?: string;
             message?: { content?: string; reasoning_content?: string };
           }>;
         };
-        const msgObj = dsJson?.choices?.[0]?.message;
+        const choice = dsJson?.choices?.[0];
+        const msgObj = choice?.message;
+        const finishReason = choice?.finish_reason ?? null;
         const content = (msgObj?.content || '').trim();
-        if (!content) continue;
+        if (!content) {
+          if (finishReason === 'length') {
+            console.warn(`[chatbotAgent] ${dsModel} exhausted max_tokens=${maxTokens} during reasoning; retrying fallback model`);
+          }
+          continue;
+        }
+        if (finishReason === 'length' && dsModel === 'deepseek-reasoner') {
+          console.warn(`[chatbotAgent] ${dsModel} hit max_tokens=${maxTokens} (finish_reason=length); falling back to deepseek-chat for complete output`);
+          continue;
+        }
 
         deepseekReplyText = content;
         deepseekReasoning = (msgObj?.reasoning_content || '').trim() || null;
@@ -1701,6 +2050,10 @@ export async function runTradingDeskChat(
         break;
       } catch (err) {
         deepseekStatus.error = formatChatProviderError(err, 'DeepSeek');
+        if (isBilling402Error(err)) {
+          warnings.push(deepseekStatus.error);
+          break;
+        }
       }
     }
   } else if (mode === 'deepseek' && !deepseekConfigured) {

@@ -14,6 +14,7 @@ import {
   MAX_BANKROLL_PCT_SINGLE,
   MAX_PARLAY_UNITS,
   MAX_SINGLE_UNITS,
+  MIN_DATA_QUALITY_ACTIONABLE,
 } from './devig.ts';
 import { UNITS_PER_U, type Cents, type DecimalPrice, type Units } from './types.ts';
 
@@ -49,7 +50,7 @@ export function shouldHaltKellyForProvenance(
   provenanceTier?: string | null,
   dataQuality = 1
 ): boolean {
-  if (!Number.isFinite(dataQuality) || dataQuality < 0.35) return true;
+  if (!Number.isFinite(dataQuality) || dataQuality < MIN_DATA_QUALITY_ACTIONABLE) return true;
   if (!provenanceTier) return false;
   const normalized = provenanceTier.toLowerCase();
   return (

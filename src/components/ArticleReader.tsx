@@ -18,6 +18,7 @@ import {
   getMarketByType,
   isHighOrStrongConvictionBand,
   isLineDifferentialMarket,
+  isPregameCutoffExpired,
   resolveMarketScopedPayload,
   validatePickCard,
 } from '../lib/marketIsolation';
@@ -338,19 +339,61 @@ export function ArticleReader({
     : null;
   const sportUnit =
     activeMarket?.scoring_unit || scoringUnitForSport(item?.sport || item?.league || item?.domain);
+  const isExpiredOrLive = Boolean(
+    item &&
+      (item.audit?.isExpiredOrLive ||
+        item.audit?.refusalGates?.includes('LIVE_OR_EXPIRED') ||
+        isPregameCutoffExpired({
+          startTs: item.startTs,
+          start: item.start,
+          statusState: item.status?.state,
+          domain: item.domain,
+        }))
+  );
+  const isSignMismatch = Boolean(
+    item && (item.audit?.refusalGates?.includes('SIGN_MISMATCH') || item.odds?.signMismatch)
+  );
+  const auditBlocksBet = Boolean(
+    item?.audit &&
+      (item.audit.auditedStatus !== 'qualifies' || item.audit.refusalGates.length > 0)
+  );
   const isFlaggedForReview = Boolean(
     !activeMarket || preRenderGuard?.flagged_for_review || activeMarket.validation?.flagged_for_review
   );
-  const displayConvictionLabel = isFlaggedForReview
-    ? 'Flagged for review'
-    : activeMarket && isHighOrStrongConvictionBand(activeMarket.band) && preRenderGuard?.block_strong_conviction
-      ? 'Flagged for review'
-      : `${activeMarket?.band ?? p?.band ?? 'lean'} conviction`;
+  const haltSizing = isFlaggedForReview || isExpiredOrLive || isSignMismatch || auditBlocksBet;
+  const displayVerdictLabel = isExpiredOrLive
+    ? 'LIVE / EXPIRED'
+    : isSignMismatch
+      ? 'SIGN MISMATCH'
+      : isFlaggedForReview
+        ? 'REVIEW'
+        : activeMarket?.verdict === 'bet' && auditBlocksBet
+          ? item?.audit?.auditedStatus === 'lean'
+            ? 'LEAN'
+            : 'PASS'
+          : (activeMarket?.verdict || 'pass').toUpperCase();
+  const displayConvictionLabel = isExpiredOrLive
+    ? 'Live / Expired — pre-game cutoff passed'
+    : isSignMismatch
+      ? 'Quarantined — spread/ML sign mismatch'
+      : isFlaggedForReview
+        ? 'Flagged for review'
+        : activeMarket && isHighOrStrongConvictionBand(activeMarket.band) && preRenderGuard?.block_strong_conviction
+          ? 'Flagged for review'
+          : `${activeMarket?.band ?? p?.band ?? 'lean'} conviction`;
   const activeEdgeValue = activeMarket
     ? isLineDifferentialMarket(activeMarket.market_type)
       ? activeMarket.edge_pts
       : activeMarket.edge_pct
     : null;
+  const isSpreadLike = Boolean(
+    activeMarket &&
+      (activeMarket.market_type === 'spread' ||
+        activeMarket.market_type === 'asian_handicap' ||
+        activeMarket.market_type === 'puck_line' ||
+        activeMarket.market_type === 'run_line')
+  );
+  const fmtSignedVal = (v: number): string => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1));
 
   return (
     <div
@@ -557,8 +600,7 @@ export function ArticleReader({
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div>
                         <p className="text-xs text-stone-500 dark:text-zinc-400 capitalize">
-                          {activeMarket.market_type} forecast ·{' '}
-                          {isFlaggedForReview ? 'REVIEW' : activeMarket.verdict.toUpperCase()}
+                          {activeMarket.market_type} forecast · {displayVerdictLabel}
                         </p>
                         <p className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50 mt-0.5">
                           {activeMarket.selection}{' '}
@@ -570,8 +612,9 @@ export function ArticleReader({
                           activeMarket.projected_value != null &&
                           activeMarket.posted_line != null && (
                             <p className="text-xs font-mono tabular-nums text-stone-500 dark:text-zinc-400 mt-1">
-                              Projected {activeMarket.projected_value} {sportUnit} vs Posted{' '}
-                              {activeMarket.posted_line} {sportUnit}
+                              {isSpreadLike
+                                ? `Selected projected margin ${fmtSignedVal(activeMarket.projected_value)} ${sportUnit} (${activeMarket.projected_value < 0 ? 'projected loss' : 'projected win'}) vs Posted ${fmtSignedVal(activeMarket.posted_line)} ${sportUnit}`
+                                : `Projected ${activeMarket.projected_value.toFixed(1)} ${sportUnit} vs Posted ${activeMarket.posted_line.toFixed(1)} ${sportUnit}`}
                               {activeMarket.push_prob != null && activeMarket.push_prob > 0.001
                                 ? ` · Push ${(activeMarket.push_prob * 100).toFixed(1)}%`
                                 : ''}
@@ -582,7 +625,7 @@ export function ArticleReader({
                       <div className="text-right">
                         <p
                           className={`font-mono tabular-nums text-2xl font-bold leading-none ${
-                            isFlaggedForReview
+                            haltSizing
                               ? 'text-amber-700 dark:text-amber-400'
                               : 'text-emerald-700 dark:text-emerald-400'
                           }`}
@@ -594,7 +637,7 @@ export function ArticleReader({
                         </p>
                         <p
                           className={`text-xs capitalize mt-0.5 ${
-                            isFlaggedForReview
+                            haltSizing
                               ? 'font-semibold text-amber-700 dark:text-amber-400'
                               : 'text-stone-600 dark:text-zinc-400'
                           }`}
@@ -604,19 +647,30 @@ export function ArticleReader({
                       </div>
                     </div>
 
-                    {/* Pre-Render Assertion Guard Alert */}
-                    {isFlaggedForReview && preRenderGuard && preRenderGuard.reasons.length > 0 && (
+                    {/* Pre-Render Assertion Guard & Post-Gate Refusal Alert */}
+                    {(isFlaggedForReview || isExpiredOrLive || isSignMismatch || (item.audit && item.audit.refusalGates.length > 0)) && (
                       <div
                         role="alert"
                         className="rounded-lg border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1"
                       >
                         <div className="flex items-center gap-1.5 font-semibold">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Pre-render assertion failed — conviction downgraded &amp; flagged for review</span>
+                          <span>
+                            {isExpiredOrLive
+                              ? 'Event started or within 60s cutoff — pre-game line expired (0.0u)'
+                              : isSignMismatch
+                                ? 'Quarantined (SIGN_MISMATCH) — spread sign contradicts moneyline favorite'
+                                : isFlaggedForReview
+                                  ? 'Pre-render assertion failed — conviction downgraded & flagged for review'
+                                  : `Post-gate refusal active (${item.audit?.refusalGates.join(', ')}) — BET suppressed`}
+                          </span>
                         </div>
                         <ul className="space-y-0.5 pl-5 list-disc">
-                          {preRenderGuard.reasons.map((reason, idx) => (
-                            <li key={idx}>{reason}</li>
+                          {(preRenderGuard?.reasons || []).map((reason, idx) => (
+                            <li key={`pre-${idx}`}>{reason}</li>
+                          ))}
+                          {(item.audit?.refusalReasons || []).map((reason, idx) => (
+                            <li key={`aud-${idx}`}>{reason}</li>
                           ))}
                         </ul>
                       </div>
@@ -677,7 +731,7 @@ export function ArticleReader({
                         <dt className="text-xs text-stone-500 dark:text-zinc-400">Expected value</dt>
                         <dd
                           className={`font-mono tabular-nums text-sm font-semibold mt-0.5 ${
-                            activeMarket.ev_pct != null && activeMarket.ev_pct > 0 && !isFlaggedForReview
+                            activeMarket.ev_pct != null && activeMarket.ev_pct > 0 && !haltSizing
                               ? 'text-emerald-700 dark:text-emerald-400'
                               : activeMarket.ev_pct != null && activeMarket.ev_pct < 0
                                 ? 'text-rose-700 dark:text-rose-400'
@@ -690,7 +744,7 @@ export function ArticleReader({
                       <div>
                         <dt className="text-xs text-stone-500 dark:text-zinc-400">Kelly stake</dt>
                         <dd className="font-mono tabular-nums text-sm font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
-                          {isFlaggedForReview
+                          {haltSizing
                             ? '0.0u'
                             : activeMarket.stake_units
                               ? `${activeMarket.stake_units.toFixed(1)}u`

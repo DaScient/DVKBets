@@ -21,11 +21,18 @@ export interface LostTruePrice {
   vig: number;
 }
 
-export function lostTruePrice(homePrice: DecimalPrice | null, awayPrice: DecimalPrice | null): LostTruePrice {
+export function lostTruePrice(
+  homePrice: DecimalPrice | null,
+  awayPrice: DecimalPrice | null,
+  method: DevigMethod = 'multiplicative'
+): LostTruePrice {
   if (homePrice == null || awayPrice == null) {
     return { trueProbHome: null, trueProbAway: null, edgeLeftOnTable: 0, vig: 0 };
   }
-  const devig = multiplicativeDevig([homePrice, awayPrice]);
+  const devig =
+    method === 'multiplicative'
+      ? multiplicativeDevig([homePrice, awayPrice])
+      : devigByMethod([homePrice, awayPrice], method);
   if (!devig) return { trueProbHome: null, trueProbAway: null, edgeLeftOnTable: 0, vig: 0 };
 
   const [rawHome, rawAway] = [implied(homePrice), implied(awayPrice)];

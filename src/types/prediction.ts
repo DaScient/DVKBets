@@ -44,10 +44,13 @@ export interface EventOddsPrior {
   provider: string;
   homeMl?: number | null;
   awayMl?: number | null;
+  drawMl?: number | null;
   implied?: {
     home: number;
     away: number;
+    draw?: number;
     vig: number;
+    method?: string;
   } | null;
 }
 
@@ -61,8 +64,10 @@ export interface EventOdds {
     away: number;
     draw?: number;
     vig: number;
+    method?: string;
   } | null;
   drawMl?: number | null;
+  incompleteThreeWay?: boolean;
   spread?: number | null;
   spreadHomePrice?: number | null;
   spreadAwayPrice?: number | null;
@@ -71,6 +76,7 @@ export interface EventOdds {
   underPrice?: number | null;
   homeFav?: boolean;
   source?: string;
+  signMismatch?: string | null;
   prior?: EventOddsPrior | null;
 }
 
@@ -159,6 +165,8 @@ export interface MarketScopedMetrics {
   posted_line?: number | null;
   scoring_unit?: 'pts' | 'goals' | 'runs' | 'games' | 'sets' | 'rounds';
   model_prob: number;
+  three_way_probs?: { home: number; draw: number; away: number } | null;
+  can_push?: boolean;
   push_prob?: number;
   half_win_prob?: number;
   half_loss_prob?: number;
@@ -440,6 +448,8 @@ export interface PredictionItem {
   name: string;
   start: string;
   startTs?: number | null;
+  neutralSite?: boolean;
+  venueName?: string | null;
   venue?: EventVenue | null;
   status: EventStatus;
   home: Competitor;
@@ -468,6 +478,23 @@ export interface PredictionItem {
   arbitrage?: ArbOpportunity[];
   crossVenue?: CrossVenueMarket[];
   telemetry?: FeedTelemetry[];
+  /** Post-calibration, post-refusal-gate audit payload attached by server pipeline */
+  audit?: PredictionAuditSummary | null;
+}
+
+export interface PredictionAuditSummary {
+  auditedStatus: 'qualifies' | 'lean' | 'pass' | 'model_only' | 'suppressed';
+  calibratedProb: number;
+  rawProb: number;
+  calibratedEdge: number | null;
+  calibratedEv: number | null;
+  calibratedStakeUnits: number;
+  refusalGates: string[];
+  refusalReasons: string[];
+  isExpiredOrLive?: boolean;
+  signMismatchDetail?: string | null;
+  dataQuality?: number;
+  quoteTimestamp?: string;
 }
 
 export interface PredictionsResponse {
@@ -492,6 +519,14 @@ export interface StreamMover {
   pick: string;
   prob: number;
   verdict: string;
+  ev?: number | null;
+  edge?: number | null;
+  market?: string;
+  american?: string | null;
+  startTs?: number | null;
+  auditedStatus?: string;
+  refusalGates?: string[];
+  isExpiredOrLive?: boolean;
   confidenceDelta?: number;
   probDelta?: number;
 }

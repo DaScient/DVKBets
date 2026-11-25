@@ -4,6 +4,7 @@ import {
   formatSignedPctNumber,
   getSelectedMarket,
   isLineDifferentialMarket,
+  isPregameCutoffExpired,
   validatePickCard,
 } from '../lib/marketIsolation';
 import {
@@ -21,6 +22,7 @@ interface FeedItemRowProps {
   isSaved: boolean;
   isSelected: boolean;
   isLiveMover?: boolean;
+  nowMs?: number;
   onSelect: (item: PredictionItem) => void;
   onToggleSave: (item: PredictionItem) => void;
 }
@@ -57,6 +59,7 @@ export function FeedItemRow({
   isSaved,
   isSelected,
   isLiveMover,
+  nowMs,
   onSelect,
   onToggleSave,
 }: FeedItemRowProps) {
@@ -71,10 +74,37 @@ export function FeedItemRow({
         eventState: item.status?.state,
       })
     : null;
+  const isExpiredOrLive =
+    Boolean(item.audit?.isExpiredOrLive) ||
+    Boolean(item.audit?.refusalGates?.includes('LIVE_OR_EXPIRED')) ||
+    isPregameCutoffExpired({
+      startTs: item.startTs,
+      start: item.start,
+      statusState: item.status?.state,
+      domain: item.domain,
+      nowMs,
+    });
+  const isSignMismatch =
+    Boolean(item.audit?.refusalGates?.includes('SIGN_MISMATCH')) ||
+    Boolean(item.odds?.signMismatch);
+  const auditBlocksBet = Boolean(
+    item.audit && (item.audit.auditedStatus !== 'qualifies' || item.audit.refusalGates.length > 0)
+  );
   const isFlagged = Boolean(!activeMarket || guard?.flagged_for_review);
-  const v = isFlagged
-    ? { label: 'REVIEW', className: 'text-amber-700 dark:text-amber-400 font-semibold' }
-    : verdictStyle(activeMarket?.verdict || item.prediction.verdict);
+  const rawVerdict = activeMarket?.verdict || item.prediction.verdict;
+  const gatedVerdict =
+    rawVerdict === 'bet' && (auditBlocksBet || isExpiredOrLive || isSignMismatch)
+      ? item.audit?.auditedStatus === 'lean' && !isExpiredOrLive && !isSignMismatch
+        ? 'lean'
+        : 'pass'
+      : rawVerdict;
+  const v = isExpiredOrLive
+    ? { label: 'LIVE / EXPIRED', className: 'text-stone-500 dark:text-zinc-400 font-semibold' }
+    : isSignMismatch
+      ? { label: 'SIGN MISMATCH', className: 'text-rose-700 dark:text-rose-400 font-semibold' }
+      : isFlagged
+        ? { label: 'REVIEW', className: 'text-amber-700 dark:text-amber-400 font-semibold' }
+        : verdictStyle(gatedVerdict);
   const pickLine = activeMarket?.selection || selectedPick.selection;
   const when = formatRelativeStart(item.start, item.startTs);
   const leadSummary = activeMarket?.rationale[0] || item.headline || '';
@@ -85,7 +115,14 @@ export function FeedItemRow({
       : activeMarket.edge_pct
     : null;
   const confidenceVal = activeMarket?.confidence ?? item.prediction.confidence;
-  const bandLabel = isFlagged ? 'Flagged for review' : activeMarket?.band || item.prediction.band;
+  const bandLabel = isExpiredOrLive
+    ? 'Live / Expired'
+    : isSignMismatch
+      ? 'Quarantined'
+      : isFlagged
+        ? 'Flagged for review'
+        : activeMarket?.band || item.prediction.band;
+  const suppressPositiveTone = isFlagged || isExpiredOrLive || isSignMismatch || auditBlocksBet;
 
   return (
     <article
@@ -192,9 +229,11 @@ export function FeedItemRow({
             {edgeVal != null && (
               <span
                 className={`font-mono tabular-nums text-xs font-medium ${
-                  edgeVal > 0
+                  edgeVal > 0 && !suppressPositiveTone
                     ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-rose-700 dark:text-rose-400'
+                    : edgeVal < 0
+                      ? 'text-rose-700 dark:text-rose-400'
+                      : 'text-stone-500 dark:text-zinc-400'
                 }`}
               >
                 Edge {formatMarketEdge(activeMarket, 1, item.sport || item.league || item.domain)}
@@ -203,7 +242,7 @@ export function FeedItemRow({
             {activeMarket?.ev_pct != null && (
               <span
                 className={`font-mono tabular-nums text-xs ${
-                  activeMarket.ev_pct > 0 && !isFlagged
+                  activeMarket.ev_pct > 0 && !suppressPositiveTone
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-stone-500 dark:text-zinc-400'
                 }`}
@@ -212,10 +251,28 @@ export function FeedItemRow({
               </span>
             )}
             <span className="ml-auto font-mono tabular-nums text-xs">
-              <span className={`font-semibold ${isFlagged ? 'text-amber-700 dark:text-amber-400' : confidenceTone(confidenceVal)}`}>
+              <span
+                className={`font-semibold ${
+                  isSignMismatch
+                    ? 'text-rose-700 dark:text-rose-400'
+                    : isExpiredOrLive
+                      ? 'text-stone-500 dark:text-zinc-400'
+                      : isFlagged
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : confidenceTone(confidenceVal)
+                }`}
+              >
                 {confidenceVal}/100
               </span>{' '}
-              <span className={isFlagged ? 'text-amber-700 dark:text-amber-400 font-medium' : 'text-stone-500 dark:text-zinc-400 capitalize'}>
+              <span
+                className={
+                  isSignMismatch
+                    ? 'text-rose-700 dark:text-rose-400 font-medium'
+                    : isFlagged
+                      ? 'text-amber-700 dark:text-amber-400 font-medium'
+                      : 'text-stone-500 dark:text-zinc-400 capitalize'
+                }
+              >
                 {bandLabel}
               </span>
             </span>

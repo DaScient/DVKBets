@@ -195,7 +195,7 @@ test('Sharp consensus never grades a book against itself and prioritizes Pinnacl
   });
   assert.equal(singleBookAnalysis.sharpEdges.length, 0, 'Single retail book must never self-reference');
 
-  // Multi-book without Pinnacle: DraftKings graded strictly against peer books (FanDuel/BetMGM)
+  // Multi-book without Pinnacle/SGO Fair: retail books MUST NOT grade each other as sharp anchor
   const multiNoPinny = analyzeCrossBookEfficiency({
     eventId: 'evt-multi',
     eventName: 'Arizona State @ Arizona',
@@ -226,16 +226,16 @@ test('Sharp consensus never grades a book against itself and prioritizes Pinnacl
     ],
   });
 
-  const dkEdges = multiNoPinny.sharpEdges.filter((e) => e.retailBook === 'draftkings');
-  assert.ok(dkEdges.length > 0, 'Expected DraftKings edges graded against peer books');
-  for (const e of dkEdges) {
-    assert.notEqual(e.sharpAnchorBook, 'draftkings', 'DraftKings must never be graded against DraftKings');
-    assert.equal(e.league, 'NCAA Football');
-    assert.ok(
-      !String(e.sharpSourceLabel || '').toLowerCase().includes('draftkings'),
-      'Source label must not reference DraftKings'
-    );
-  }
+  assert.equal(
+    multiNoPinny.sharpBenchmark?.verifiedSharp,
+    false,
+    'Retail-only consensus must be flagged verifiedSharp=false'
+  );
+  assert.equal(
+    multiNoPinny.sharpEdges.length,
+    0,
+    'Soft retail books must never serve as the sharp anchor against each other'
+  );
 
   // Multi-book WITH Pinnacle: Pinnacle takes strict priority and Pinnacle itself is not graded as retail
   const withPinny = analyzeCrossBookEfficiency({
@@ -262,12 +262,47 @@ test('Sharp consensus never grades a book against itself and prioritizes Pinnacl
     ],
   });
 
+  assert.equal(withPinny.sharpBenchmark?.verifiedSharp, true);
   assert.ok(withPinny.sharpEdges.length > 0);
   for (const e of withPinny.sharpEdges) {
     assert.equal(e.sharpAnchorBook, 'pinnacle_mirror');
     assert.equal(e.sharpSourceLabel, 'Pinnacle');
     assert.notEqual(e.retailBook, 'pinnacle_mirror');
   }
+
+  // Multi-book WITH SGO Fair: SGO Fair is a verified sharp anchor for +EV, never an executable arb/middle leg
+  const withSgoFair = analyzeCrossBookEfficiency({
+    eventId: 'evt-sgo-fair',
+    eventName: 'Team A @ Team B',
+    domain: 'nba',
+    league: 'NBA',
+    start: '2026-11-29T23:00:00Z',
+    homeName: 'Team B',
+    awayName: 'Team A',
+    quotes: [
+      {
+        book: 'sgo_fair',
+        providerLabel: 'SGO Fair',
+        moneyline: { homePrice: -160, awayPrice: 150 },
+        updatedAt: 1_700_000_000_000,
+      },
+      {
+        book: 'draftkings',
+        providerLabel: 'DraftKings',
+        moneyline: { homePrice: -120, awayPrice: 100 },
+        updatedAt: 1_700_000_000_000,
+      },
+    ],
+  });
+
+  assert.equal(withSgoFair.sharpBenchmark?.verifiedSharp, true);
+  assert.equal(withSgoFair.sharpBenchmark?.anchorBook, 'sgo_fair');
+  assert.ok(withSgoFair.sharpEdges.length > 0, 'SGO Fair must produce verified +EV edges against retail');
+  assert.equal(
+    withSgoFair.arbs.filter((a) => a.bookA === 'sgo_fair' || a.bookB === 'sgo_fair').length,
+    0,
+    'SGO Fair must never appear as an executable arb leg'
+  );
 
   // League normalization never leaks "ALL"
   assert.equal(resolveDisplayLeague('ncaaf', 'ALL'), 'NCAA Football');

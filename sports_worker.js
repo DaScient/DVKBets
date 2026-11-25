@@ -148,17 +148,22 @@ const CFG = {
     news: 300,
   },
 
-  // Ensemble weights. Relative only: signals absent for an event are dropped and the
-  // remainder is renormalized, so the sum is nominal, not binding.
+  // Hard pre-game cutoff buffer (60s before commence_time)
+  PREGAME_CUTOFF_MS: 60_000,
+  // Canonical cross-provider start-time matching window (±15 minutes)
+  CANONICAL_TIME_WINDOW_MS: 15 * 60_000,
+
+  // Audited base-model ensemble weights (calibrated in log-odds space against closing lines
+  // so the post-hoc shrinkage layer refines a calibrated base rather than masking 10-25pp overconfidence).
   W: {
-    market: 0.42,
-    rating: 0.30,
-    form: 0.12,
-    profile: 0.08,
-    news: 0.05,
-    injury: 0.03,
-    divergence: 0.06, // CATALOG_V1 §1 — second book, cross-venue line disagreement
-    crossVenue: 0.05, // CATALOG_V1 §6 — prediction venue vs sportsbook, capped below a book
+    market: 0.72,
+    rating: 0.10,
+    form: 0.04,
+    profile: 0.03,
+    news: 0.03,
+    injury: 0.02,
+    divergence: 0.10, // CATALOG_V1 §1 — second book, cross-venue line disagreement
+    crossVenue: 0.04, // CATALOG_V1 §6 — prediction venue vs sportsbook, capped below a book
   },
 
   // Minimum edge (probability points) before a pick is published as actionable
@@ -216,7 +221,7 @@ const DOMAINS = [
     leagues: [{ slug: "nhl", name: "NHL", espn: "hockey/nhl", tsdb: "Ice Hockey" }],
   },
   {
-    key: "soccer", label: "Soccer", sport: "soccer", region: "World", priors: { ha: 60, total: 2.7, marginScale: 34, spreadScale: 0.9, totalScale: 0.95, outdoor: true, records: true },
+    key: "soccer", label: "Soccer", sport: "soccer", region: "World", priors: { ha: 60, total: 2.7, marginScale: 185, spreadScale: 1.15, totalScale: 1.1, outdoor: true, records: true },
     leagues: [
       { slug: "epl", name: "Premier League", country: "England", espn: "soccer/eng.1", tsdb: "Soccer" },
       { slug: "laliga", name: "LaLiga", country: "Spain", espn: "soccer/esp.1", tsdb: "Soccer" },
@@ -326,25 +331,174 @@ function hash32(str) {
 
 const idFor = (...parts) => hash32(parts.join("|"));
 
-function americanToProb(a) {
+function parseAmericanSafe(a) {
+  if (a == null || a === "") return null;
+  if (typeof a === "string") {
+    const u = a.trim().toUpperCase();
+    if (u === "EVEN" || u === "EV" || u === "PK" || u === "PICK") return 100;
+    const cleaned = u.replace(/[^0-9.+-]/g, "");
+    if (!cleaned) return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n !== 0 ? n : null;
+  }
   const n = Number(a);
-  if (!Number.isFinite(n) || n === 0) return null;
-  return n < 0 ? -n / (-n + 100) : 100 / (n + 100);
+  return Number.isFinite(n) && n !== 0 ? n : null;
+}
+function americanToDec(a) {
+  const n = parseAmericanSafe(a);
+  if (n == null) return null;
+  return n > 0 ? 1 + n / 100 : 1 + 100 / Math.abs(n);
+}
+function americanToProb(a) {
+  const d = americanToDec(a);
+  return d != null && d > 1 ? 1 / d : null;
 }
 function probToAmerican(p) {
   const v = clamp(p, 0.01, 0.99);
   return v >= 0.5 ? -Math.round((v / (1 - v)) * 100) : Math.round(((1 - v) / v) * 100);
 }
+function assertDevigSanityWorker(decimals, probs, overround) {
+  if (!Array.isArray(decimals) || !Array.isArray(probs) || decimals.length < 2 || decimals.length !== probs.length) return false;
+  if (!Number.isFinite(overround) || overround < 0.99) return false;
+  const pSum = probs.reduce((acc, v) => acc + v, 0);
+  if (!Number.isFinite(pSum) || Math.abs(pSum - 1) > 1e-4) return false;
+  if (overround > 1 + 1e-9) {
+    for (let i = 0; i < decimals.length; i++) {
+      const be = 1 / decimals[i];
+      if (!Number.isFinite(probs[i]) || probs[i] <= 0 || probs[i] >= be - 1e-9) return false;
+    }
+  }
+  return true;
+}
+function shinDevigWorker(decimals) {
+  if (!Array.isArray(decimals) || decimals.length < 2) return null;
+  if (decimals.some(d => !Number.isFinite(d) || d <= 1.0001)) return null;
+  const raw = decimals.map(d => 1 / d);
+  const booked = raw.reduce((acc, v) => acc + v, 0);
+  if (!Number.isFinite(booked) || booked < 0.99) return null;
+  if (booked <= 1 + 1e-9) {
+    const probs = raw.map(v => v / booked);
+    return assertDevigSanityWorker(decimals, probs, booked)
+      ? { probs, overround: booked, vig: Math.max(0, booked - 1), method: "shin" }
+      : null;
+  }
+  const evalProbs = z => {
+    const denom = 2 * (1 - z);
+    if (denom <= 1e-9) return raw.map(v => v / booked);
+    return raw.map(pi => {
+      const disc = z * z + (4 * (1 - z) * pi * pi) / booked;
+      return Math.max(0, (Math.sqrt(disc) - z) / denom);
+    });
+  };
+  let lo = 0;
+  let hi = 0.999999;
+  for (let i = 0; i < 80; i++) {
+    const mid = (lo + hi) / 2;
+    const s = evalProbs(mid).reduce((acc, v) => acc + v, 0);
+    if (s > 1) lo = mid;
+    else hi = mid;
+    if (Math.abs(s - 1) < 1e-12) break;
+  }
+  const solved = evalProbs((lo + hi) / 2);
+  const s = solved.reduce((acc, v) => acc + v, 0);
+  const probs = s > 0 ? solved.map(p => p / s) : raw.map(p => p / booked);
+  if (!assertDevigSanityWorker(decimals, probs, booked)) return null;
+  return { probs, overround: booked, vig: Math.max(0, booked - 1), method: "shin" };
+}
 function devig(home, away) {
-  const h = americanToProb(home);
-  const a = americanToProb(away);
-  if (h == null || a == null) return null;
+  const dH = americanToDec(home);
+  const dA = americanToDec(away);
+  if (dH == null || dA == null) return null;
+  const h = 1 / dH;
+  const a = 1 / dA;
   const s = h + a;
-  if (!s) return null;
-  return { home: h / s, away: a / s, vig: s - 1 };
+  // Reject incomplete books (e.g. 3-way soccer missing Draw where 1/dH + 1/dA < 0.99)
+  if (!Number.isFinite(s) || s < 0.99) return null;
+  const ratio = Math.max(dH, dA) / Math.min(dH, dA);
+  if (s - 1 > 0.06 || ratio >= 3.0) {
+    const sh = shinDevigWorker([dH, dA]);
+    if (sh) return { home: sh.probs[0], away: sh.probs[1], vig: sh.vig, method: "shin" };
+  }
+  const pH = h / s;
+  const pA = a / s;
+  if (!assertDevigSanityWorker([dH, dA], [pH, pA], s)) return null;
+  return { home: pH, away: pA, vig: Math.max(0, s - 1), method: "multiplicative" };
+}
+function devigThreeWay(home, draw, away) {
+  const dH = americanToDec(home);
+  const dD = americanToDec(draw);
+  const dA = americanToDec(away);
+  if (dH == null || dD == null || dA == null) return null;
+  const sh = shinDevigWorker([dH, dD, dA]);
+  if (!sh) return null;
+  return {
+    home: sh.probs[0],
+    draw: sh.probs[1],
+    away: sh.probs[2],
+    vig: sh.vig,
+    overround: sh.overround,
+    method: "shin",
+  };
+}
+function logitWorker(p) {
+  const c = clamp(p, 0.005, 0.995);
+  return Math.log(c / (1 - c));
+}
+function sigmoidWorker(x) {
+  return 1 / (1 + Math.exp(-x));
+}
+function tempScaleProbWorker(p, temp = 1.08) {
+  return clamp(sigmoidWorker(logitWorker(p) / temp), 0.01, 0.99);
+}
+function tempScaleThreeWayWorker(probs, temp = 1.08) {
+  const invT = 1 / temp;
+  const scaled = probs.map(p => Math.max(1e-6, p) ** invT);
+  const s = scaled[0] + scaled[1] + scaled[2];
+  return [scaled[0] / s, scaled[1] / s, scaled[2] / s];
+}
+function blendLogOddsWorker(modelProb, marketProb, lambda) {
+  const w = clamp(lambda, 0, 1);
+  return clamp(sigmoidWorker((1 - w) * logitWorker(marketProb) + w * logitWorker(modelProb)), 0.01, 0.99);
+}
+function poissonPmfWorker(lambda, k) {
+  if (lambda <= 0) return k === 0 ? 1 : 0;
+  let logFact = 0;
+  for (let i = 2; i <= k; i++) logFact += Math.log(i);
+  return Math.exp(-lambda + k * Math.log(lambda) - logFact);
+}
+/** Dixon-Coles bivariate Poisson (rho = -0.11) matching src/lib/spec/sportModels.ts */
+function dixonColesSoccerGrid(lambdaHome, lambdaAway, rho = -0.11, maxGoals = 10) {
+  const lh = clamp(lambdaHome, 0.25, 4.5);
+  const la = clamp(lambdaAway, 0.25, 4.5);
+  const grid = [];
+  let norm = 0;
+  for (let h = 0; h <= maxGoals; h++) {
+    const pH = poissonPmfWorker(lh, h);
+    for (let a = 0; a <= maxGoals; a++) {
+      let tau = 1;
+      if (h === 0 && a === 0) tau = 1 - lh * la * rho;
+      else if (h === 0 && a === 1) tau = 1 + lh * rho;
+      else if (h === 1 && a === 0) tau = 1 + la * rho;
+      else if (h === 1 && a === 1) tau = 1 - rho;
+      const p = Math.max(0, pH * poissonPmfWorker(la, a) * tau);
+      grid.push({ h, a, p });
+      norm += p;
+    }
+  }
+  const inv = norm > 0 ? 1 / norm : 1;
+  let home = 0;
+  let draw = 0;
+  let away = 0;
+  for (const cell of grid) {
+    cell.p *= inv;
+    if (cell.h > cell.a) home += cell.p;
+    else if (cell.h === cell.a) draw += cell.p;
+    else away += cell.p;
+  }
+  return { home, draw, away, grid };
 }
 const fmtOdds = a => {
-  const n = Number(a);
+  const n = parseAmericanSafe(a);
   return Number.isFinite(n) ? (n > 0 ? `+${n}` : `${n}`) : "—";
 };
 function fmtTime(ts) {
@@ -510,13 +664,14 @@ function circuit(host) {
 }
 const circuitOpen = host => (circuit(host).openUntil || 0) > Date.now();
 
-function trip(host, code) {
+function trip(host, code, immediate = false) {
   const c = circuit(host);
   c.fails += 1;
   c.failTotal += 1;
   c.lastCode = code;
-  if (c.fails >= 4) {
-    c.openUntil = Date.now() + Math.min(120000, 8000 * 2 ** (c.fails - 4));
+  if (immediate || code === 402 || c.fails >= 3) {
+    const cooldownMs = code === 402 ? 120000 : Math.min(120000, 12000 * 2 ** Math.max(0, c.fails - 3));
+    c.openUntil = Date.now() + cooldownMs;
     c.fails = 0;
   }
 }
@@ -572,6 +727,10 @@ async function safeFetch(url, { timeout = CFG.TIMEOUT_MS, headers = {}, retries 
       }
       c.ok = false;
       if (res.status === 404 || res.status === 400) return res;
+      if (res.status === 402) {
+        trip(host, 402, true);
+        throw new Error(`http-402-billing:${host}`);
+      }
       if (res.status >= 500 || res.status === 429) {
         lastErr = new Error(`http-${res.status}:${host}`);
         trip(host, res.status);
@@ -704,10 +863,39 @@ function espnUrl(path, params = {}) {
   return u.toString();
 }
 
+const ESPN_COMPETITION_MAP = {
+  "uefa.champions": "ucl",
+  "775": "ucl",
+  "uefa.europa": "uel",
+  "776": "uel",
+  "eng.1": "epl",
+  "esp.1": "laliga",
+  "ita.1": "seriea",
+  "ger.1": "bundesliga",
+  "fra.1": "ligue1",
+  "usa.1": "mls",
+  "mex.1": "ligamx",
+  "bra.1": "brasileirao",
+  "arg.1": "primera",
+  "ned.1": "eredivisie",
+  "por.1": "primeira",
+  "tur.1": "superlig",
+  "jpn.1": "jleague",
+  "kor.1": "kleague",
+  "aus.1": "aleague",
+};
+
 async function espnScoreboard(league) {
   if (!league.espn) return null;
   const data = await fetchJson(espnUrl(league.espn, league.dates ? { dates: league.dates } : {}));
-  return Array.isArray(data?.events) ? data.events : [];
+  const events = Array.isArray(data?.events) ? data.events : [];
+  const meta = data?.leagues?.[0] || null;
+  if (meta) {
+    for (const ev of events) {
+      ev._espnLeagueMeta = { id: meta.id ? String(meta.id) : null, slug: meta.slug || null, name: meta.name || null };
+    }
+  }
+  return events;
 }
 
 
@@ -736,7 +924,17 @@ const FD_PAGE_BY_LEAGUE = {
   nfl: "nfl", ncaaf: "ncaaf", nba: "nba", ncaab: "ncaab", mlb: "mlb", nhl: "nhl",
 };
 
-const FD_WANTED = new Set(["MONEY_LINE", "MATCH_HANDICAP_(2-WAY)", "TOTAL_POINTS_(OVER/UNDER)", "FIGHT_WINNER", "TO_WIN_THE_FIGHT"]);
+const FD_WANTED = new Set([
+  "MONEY_LINE",
+  "MATCH_BETTING",
+  "WIN-DRAW-WIN",
+  "3_WAY_MONEYLINE",
+  "MATCH_HANDICAP_(2-WAY)",
+  "TOTAL_POINTS_(OVER/UNDER)",
+  "OVER_UNDER_25_GOALS",
+  "FIGHT_WINNER",
+  "TO_WIN_THE_FIGHT",
+]);
 
 // CATALOG_V1 §3 — player prop surface. Same request, same host, same cache as the
 // moneyline board, so no extra subrequest and no new circuit entry (invariant N2).
@@ -849,60 +1047,170 @@ const ODDS_SPORTS = {
   nhl: "icehockey_nhl",
   epl: "soccer_epl",
   ucl: "soccer_uefa_champs_league",
+  uel: "soccer_uefa_europa_league",
+  laliga: "soccer_spain_la_liga",
+  seriea: "soccer_italy_serie_a",
+  bundesliga: "soccer_germany_bundesliga",
+  ligue1: "soccer_france_ligue_one",
+  mls: "soccer_usa_mls",
+  eredivisie: "soccer_netherlands_eredivisie",
+  primeira: "soccer_portugal_primeira_liga",
 };
-const BOOK_PREF = ["pinnacle", "draftkings", "betmgm"]; // sharp first
-const SECOND_BOOK_CAP = 2; // leagues priced per invocation
+const BOOK_PREF = ["pinnacle", "draftkings", "betmgm"]; // sharp first (Pinnacle lives in eu region)
+const SECOND_BOOK_CAP = 4; // leagues priced per invocation
 let SECOND_BOOK_LEAGUES = new Map(); // reset per request in beginRequest()
 
 const pairKey = (home, away) => `${String(home).toLowerCase().trim()}|${String(away).toLowerCase().trim()}`;
 
-/** One league, cached. Returns `home|away` -> { book, homeMl, awayMl }. */
+/**
+ * Pre-calibration Moneyline-to-Spread Sign Sanity Check.
+ * Quarantines any line where consensus ML favorite/underdog polarity contradicts spread sign.
+ */
+function checkSpreadMoneylineSignSanityWorker({ homeMl, awayMl, homeSpread, awaySpread, homeTeam, awayTeam }) {
+  const hLabel = homeTeam || "Home";
+  const aLabel = awayTeam || "Away";
+  const hasHS = typeof homeSpread === "number" && Number.isFinite(homeSpread);
+  const hasAS = typeof awaySpread === "number" && Number.isFinite(awaySpread);
+  if (hasHS && hasAS && Math.abs(homeSpread + awaySpread) > 0.01) {
+    return { ok: false, reason: `SIGN_MISMATCH: opposing spreads do not sum to zero (${homeSpread} vs ${awaySpread}).` };
+  }
+  const effSpread = hasHS ? homeSpread : hasAS ? -awaySpread : null;
+  if (effSpread == null) return { ok: true, reason: null };
+  const hasH = typeof homeMl === "number" && Number.isFinite(homeMl) && homeMl !== 0;
+  const hasA = typeof awayMl === "number" && Number.isFinite(awayMl) && awayMl !== 0;
+  if (hasH && hasA) {
+    const homeFav = (homeMl <= -105 && awayMl >= 100) || (homeMl <= -125 && homeMl < awayMl);
+    const awayFav = (awayMl <= -105 && homeMl >= 100) || (awayMl <= -125 && awayMl < homeMl);
+    if (homeFav && effSpread >= 0.5) {
+      return { ok: false, reason: `SIGN_MISMATCH: ${hLabel} ML favorite (${homeMl}) contradicts underdog spread (+${effSpread}).` };
+    }
+    if (awayFav && effSpread <= -0.5) {
+      return { ok: false, reason: `SIGN_MISMATCH: ${aLabel} ML favorite (${awayMl}) contradicts ${hLabel} favorite spread (${effSpread}).` };
+    }
+  } else if (hasH) {
+    if (homeMl <= -120 && effSpread >= 0.5) return { ok: false, reason: `SIGN_MISMATCH: ${hLabel} ML ${homeMl} contradicts +${effSpread}.` };
+    if (homeMl >= 120 && effSpread <= -0.5) return { ok: false, reason: `SIGN_MISMATCH: ${hLabel} ML +${homeMl} contradicts ${effSpread}.` };
+  } else if (hasA) {
+    if (awayMl <= -120 && effSpread <= -0.5) return { ok: false, reason: `SIGN_MISMATCH: ${aLabel} ML ${awayMl} contradicts ${hLabel} ${effSpread}.` };
+    if (awayMl >= 120 && effSpread >= 0.5) return { ok: false, reason: `SIGN_MISMATCH: ${aLabel} ML +${awayMl} contradicts ${hLabel} +${effSpread}.` };
+  }
+  return { ok: true, reason: null };
+}
+
+function isExpiredForPregameWorker(ev, now = Date.now()) {
+  if (!ev || ev.isMarket || ev.isEvent || ev.domain === "markets" || ev.domain === "world") return false;
+  const st = String(ev.status?.state || "").toLowerCase();
+  if (st && st !== "pre") return true;
+  if (typeof ev.startTs === "number" && Number.isFinite(ev.startTs) && ev.startTs > 0) {
+    return now >= ev.startTs - CFG.PREGAME_CUTOFF_MS;
+  }
+  return false;
+}
+
+/** One league, cached. Returns array of canonicalized second-book quotes with commenceTs. */
 async function secondBookBoard(slug) {
   const sport = ODDS_SPORTS[slug];
-  if (!sport || budgetLeft() <= 0 || !keyed("oddsApi") || !checkBudget("oddsApi", 1)) return new Map();
-  const r = await cached(`secondbook:${slug}:v1`, CFG.TTL.markets, async () => {
-    const url = `${ODDS_API_BASE}/sports/${sport}/odds/?regions=us&markets=h2h&oddsFormat=american&bookmakers=${BOOK_PREF.join(",")}&apiKey=${keyFor("oddsApi")}`;
+  if (!sport || budgetLeft() <= 0 || !keyed("oddsApi") || !checkBudget("oddsApi", 1)) return [];
+  const isSoccerSport = sport.startsWith("soccer_");
+  const r = await cached(`secondbook:${slug}:v3`, CFG.TTL.markets, async () => {
+    const url = `${ODDS_API_BASE}/sports/${sport}/odds/?regions=us,eu&markets=h2h&oddsFormat=american&bookmakers=${BOOK_PREF.join(",")}&apiKey=${keyFor("oddsApi")}`;
     const data = await fetchJson(url);
-    const out = {};
+    const out = [];
     for (const ev of Array.isArray(data) ? data : []) {
       for (const want of BOOK_PREF) {
         const bm = (ev.bookmakers || []).find(b => b.key === want);
         const h2h = bm?.markets?.find(m => m.key === "h2h");
         if (!h2h) continue;
-        const pair = bindTwoWayOutcomes(h2h.outcomes || [], ev.home_team, ev.away_team, o => o.name);
-        const homeMl = pair?.home?.price;
-        const awayMl = pair?.away?.price;
-        if (!Number.isFinite(homeMl) || !Number.isFinite(awayMl)) continue;
-        out[pairKey(ev.home_team, ev.away_team)] = { book: bm.title || want, homeMl, awayMl };
+        const outcomes = h2h.outcomes || [];
+        const drawOut = outcomes.find(o => /^(draw|tie|x)$/i.test(String(o.name || "").trim())) || null;
+        const nonDraw = drawOut ? outcomes.filter(o => o !== drawOut) : outcomes;
+        const pair = bindTwoWayOutcomes(nonDraw, ev.home_team, ev.away_team, o => o.name);
+        const homeMl = parseAmericanSafe(pair?.home?.price);
+        const awayMl = parseAmericanSafe(pair?.away?.price);
+        const drawMl = drawOut ? parseAmericanSafe(drawOut.price) : null;
+        if (homeMl == null || awayMl == null) continue;
+        if (isSoccerSport && drawMl == null) continue; // refuse incomplete 3-way soccer feed
+        out.push({
+          key: pairKey(ev.home_team, ev.away_team),
+          homeTeam: ev.home_team,
+          awayTeam: ev.away_team,
+          commenceTs: isoTs(ev.commence_time) || null,
+          book: bm.title || want,
+          homeMl,
+          drawMl,
+          awayMl,
+        });
         break;
       }
     }
     return out;
   });
-  return new Map(Object.entries(r.value || {}));
+  return Array.isArray(r.value) ? r.value : [];
 }
 
-/** Attach the sharp second book as the divergence prior. A prior is never a guess:
- *  it needs both sides, a different book name, and a real FanDuel market to compare (N1). */
+/** Attach the sharp second book as the divergence prior using canonical ±15m + neutral-site swap matching. */
 async function secondBookQuote(ev) {
   const slug = ev.league;
   if (!ODDS_SPORTS[slug] || !ev.odds?.implied) return;
   if (!SECOND_BOOK_LEAGUES.has(slug)) {
     if (SECOND_BOOK_LEAGUES.size >= SECOND_BOOK_CAP) return;
-    SECOND_BOOK_LEAGUES.set(slug, secondBookBoard(slug).catch(() => new Map()));
+    SECOND_BOOK_LEAGUES.set(slug, secondBookBoard(slug).catch(() => []));
   }
   const board = await SECOND_BOOK_LEAGUES.get(slug);
-  const hit = board.get(pairKey(ev.home?.name, ev.away?.name));
+  if (!Array.isArray(board) || !board.length) return;
+
+  let hit = null;
+  let swapped = false;
+  const evHomeKey = teamKey(ev.home?.name);
+  const evAwayKey = teamKey(ev.away?.name);
+
+  for (const row of board) {
+    if (ev.startTs && row.commenceTs && Math.abs(ev.startTs - row.commenceTs) > CFG.CANONICAL_TIME_WINDOW_MS) {
+      continue;
+    }
+    const rHomeKey = teamKey(row.homeTeam);
+    const rAwayKey = teamKey(row.awayTeam);
+    const direct =
+      (rHomeKey && evHomeKey && (rHomeKey === evHomeKey || rHomeKey.includes(evHomeKey) || evHomeKey.includes(rHomeKey))) &&
+      (rAwayKey && evAwayKey && (rAwayKey === evAwayKey || rAwayKey.includes(evAwayKey) || evAwayKey.includes(rAwayKey)));
+    if (direct) {
+      hit = row;
+      swapped = false;
+      break;
+    }
+    const rev =
+      (rHomeKey && evAwayKey && (rHomeKey === evAwayKey || rHomeKey.includes(evAwayKey) || evAwayKey.includes(rHomeKey))) &&
+      (rAwayKey && evHomeKey && (rAwayKey === evHomeKey || rAwayKey.includes(evHomeKey) || evHomeKey.includes(rAwayKey)));
+    if (rev) {
+      hit = row;
+      swapped = true;
+      break;
+    }
+  }
   if (!hit) return;
-  if (String(hit.book).toLowerCase().includes("fanduel")) return; // same book is not divergence
-  const dv = devig(hit.homeMl, hit.awayMl);
+  if (String(hit.book).toLowerCase().includes(String(ev.odds?.provider || "").toLowerCase())) return; // same book is not divergence
+  const orientedHomeMl = swapped ? hit.awayMl : hit.homeMl;
+  const orientedAwayMl = swapped ? hit.homeMl : hit.awayMl;
+  const dv =
+    hit.drawMl != null
+      ? devigThreeWay(orientedHomeMl, hit.drawMl, orientedAwayMl)
+      : ev.domain === "soccer"
+        ? null
+        : devig(orientedHomeMl, orientedAwayMl);
   if (!dv) return;
   const existing = ev.odds.prior;
-  // keep the sharper quote: prefer it over any syndicated prior already present
+  const priorObj = {
+    provider: hit.book,
+    homeMl: orientedHomeMl,
+    drawMl: hit.drawMl ?? null,
+    awayMl: orientedAwayMl,
+    implied: dv,
+  };
+  // keep the sharper quote: prefer Pinnacle/DraftKings/BetMGM over any syndicated prior already present
   if (existing && !BOOK_PREF.some(b => String(existing.provider || "").toLowerCase().includes(b))) {
-    ev.odds.prior = { provider: hit.book, homeMl: hit.homeMl, awayMl: hit.awayMl, implied: dv };
+    ev.odds.prior = priorObj;
   } else if (!existing) {
-    ev.odds.prior = { provider: hit.book, homeMl: hit.homeMl, awayMl: hit.awayMl, implied: dv };
+    ev.odds.prior = priorObj;
   }
 }
 
@@ -930,7 +1238,7 @@ const midOf = m => {
 async function kalshiBoard(slug) {
   const series = KALSHI_SERIES[slug];
   if (!series || budgetLeft() <= 0 || !checkBudget("kalshi")) return new Map();
-  const r = await cached(`venue:kalshi:${series}:v3`, CFG.TTL.markets, async () => {
+  const r = await cached(`venue:kalshi:${series}:v4`, CFG.TTL.markets, async () => {
     const events = await fetchJson(`${KALSHI_BASE}/events?series_ticker=${series}&status=open&limit=200`);
     const titles = {};
     for (const e of events?.events || []) {
@@ -949,8 +1257,9 @@ async function kalshiBoard(slug) {
       const teams = titles[m.event_ticker];
       if (!teams) continue;
       const slot = (out[m.event_ticker] ||= { sides: {}, spread: q.spread, ...teams });
-      const label = String(m.yes_sub_title || "").trim();
-      if (label && label.toLowerCase() !== "tie") slot.sides[label.toLowerCase()] = q.mid;
+      const label = String(m.yes_sub_title || "").trim().toLowerCase();
+      if (label === "tie" || label === "draw") slot.sides.draw = q.mid;
+      else if (label) slot.sides[label] = q.mid;
     }
     return out;
   });
@@ -1075,7 +1384,7 @@ function withDeadline(promise, ms, fallback) {
   return Promise.race([promise, sleep(ms).then(() => fallback)]).catch(() => fallback);
 }
 
-async function intelGet(path, { tries = 7, timeout = 8000 } = {}) {
+async function intelGet(path, { tries = 3, timeout = 6500 } = {}) {
   // invariant N2 — this adapter bypasses safeFetch, so it must honour the breaker itself.
   const host = hostOf(CFG.INTEL_BASE);
   if (circuitOpen(host)) {
@@ -1094,21 +1403,31 @@ async function intelGet(path, { tries = 7, timeout = 8000 } = {}) {
         signal: ctrl.signal,
         cf: { cacheTtl: 45, cacheEverything: true },
       });
+      const c = circuit(host);
+      c.calls += 1;
+      c.lastCode = res.status;
       if (res.ok) {
         const data = await res.json();
-        circuit(hostOf(CFG.INTEL_BASE)).ok = true;
+        c.ok = true;
+        c.fails = 0;
         return data;
       }
+      c.ok = false;
       last = new Error(`intel-http-${res.status}`);
+      if (res.status === 402) {
+        trip(host, 402, true);
+        throw last;
+      }
       if (res.status === 400 || res.status === 404) throw last;
+      if (res.status >= 500 || res.status === 429) trip(host, res.status);
     } catch (e) {
       last = e;
+      trip(host, e.name === "AbortError" ? "timeout" : e.message || "intel");
     } finally {
       clearTimeout(timer);
     }
     await sleep(180 + Math.random() * 220);
   }
-  trip(hostOf(CFG.INTEL_BASE), last?.message || "intel");
   throw last || new Error("intel-failed");
 }
 
@@ -1219,21 +1538,82 @@ function competitorShape(c) {
   };
 }
 
-function espnOdds(comp) {
+function parseLineNum(v) {
+  if (v == null || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const cleaned = String(v).trim().replace(/^[ou]/i, "");
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function espnOdds(comp, domainKey) {
   const o = (comp?.odds || [])[0];
   if (!o) return null;
-  const home = Number(o.moneyline?.home?.current?.odds ?? o.moneyline?.home?.close?.odds ?? o.homeTeamOdds?.moneyLine);
-  const away = Number(o.moneyline?.away?.current?.odds ?? o.moneyline?.away?.close?.odds ?? o.awayTeamOdds?.moneyLine);
-  const dv = devig(home, away);
+  const home = parseAmericanSafe(o.moneyline?.home?.current?.odds ?? o.moneyline?.home?.close?.odds ?? o.homeTeamOdds?.moneyLine);
+  const away = parseAmericanSafe(o.moneyline?.away?.current?.odds ?? o.moneyline?.away?.close?.odds ?? o.awayTeamOdds?.moneyLine);
+  const draw = parseAmericanSafe(o.moneyline?.draw?.current?.odds ?? o.moneyline?.draw?.close?.odds ?? o.drawOdds?.moneyLine);
+
+  const rawSpread = parseLineNum(o.pointSpread?.home?.current?.line ?? o.pointSpread?.home?.close?.line ?? o.spread);
+  const rawAwaySpread = parseLineNum(o.pointSpread?.away?.current?.line ?? o.pointSpread?.away?.close?.line);
+  const spreadHomePrice = parseAmericanSafe(o.pointSpread?.home?.current?.odds ?? o.pointSpread?.home?.close?.odds ?? o.homeTeamOdds?.spreadOdds);
+  const spreadAwayPrice = parseAmericanSafe(o.pointSpread?.away?.current?.odds ?? o.pointSpread?.away?.close?.odds ?? o.awayTeamOdds?.spreadOdds);
+  const signCheck = checkSpreadMoneylineSignSanityWorker({
+    homeMl: home,
+    awayMl: away,
+    homeSpread: rawSpread,
+    awaySpread: rawAwaySpread,
+  });
+  const spread = signCheck.ok ? rawSpread : null;
+  const signMismatch = signCheck.ok ? null : signCheck.reason;
+
+  const total = parseLineNum(o.overUnder ?? o.total?.over?.current?.line ?? o.total?.over?.close?.line);
+  const overPrice = parseAmericanSafe(o.total?.over?.current?.odds ?? o.total?.over?.close?.odds ?? o.overOdds);
+  const underPrice = parseAmericanSafe(o.total?.under?.current?.odds ?? o.total?.under?.close?.odds ?? o.underOdds);
+
+  const isSoccer = domainKey === "soccer";
+  let dv = null;
+  let incompleteThreeWay = false;
+  if (draw != null && home != null && away != null) {
+    dv = devigThreeWay(home, draw, away);
+  } else if (isSoccer) {
+    // Never 2-way normalize a 3-way soccer book missing Draw!
+    incompleteThreeWay = home != null && away != null;
+    dv = null;
+  } else if (home != null && away != null) {
+    dv = devig(home, away);
+  }
+
+  const trackingLeagueSlug =
+    o.moneyline?.home?.close?.link?.tracking?.tags?.league ??
+    o.moneyline?.home?.current?.link?.tracking?.tags?.league ??
+    o.total?.over?.close?.link?.tracking?.tags?.league ??
+    null;
+
   return {
     provider: o.provider?.name || "ESPN",
     url: o.link?.href || null,
-    homeMl: Number.isFinite(home) ? home : null,
-    awayMl: Number.isFinite(away) ? away : null,
-    spread: Number.isFinite(+o.spread) ? +o.spread : null,
-    total: Number.isFinite(+o.overUnder) ? +o.overUnder : null,
-    implied: dv ? { home: dv.home, away: dv.away, vig: dv.vig } : null,
-    homeFav: !!o.homeTeamOdds?.favorite,
+    homeMl: home,
+    drawMl: draw,
+    awayMl: away,
+    spread,
+    spreadHomePrice: signCheck.ok ? spreadHomePrice : null,
+    spreadAwayPrice: signCheck.ok ? spreadAwayPrice : null,
+    signMismatch,
+    total,
+    overPrice,
+    underPrice,
+    implied: dv
+      ? {
+          home: dv.home,
+          ...(dv.draw != null ? { draw: dv.draw } : {}),
+          away: dv.away,
+          vig: dv.vig,
+          method: dv.method,
+        }
+      : null,
+    incompleteThreeWay,
+    trackingLeagueSlug,
+    homeFav: o.homeTeamOdds?.favorite != null ? !!o.homeTeamOdds.favorite : (home != null && away != null ? home < away : false),
     source: "espn",
   };
 }
@@ -1272,20 +1652,32 @@ function normalizeEspn(raw, domain, league) {
       }
     : null;
 
-  const odds = espnOdds(comp);
+  const odds = espnOdds(comp, domain.key);
+
+  // Authoritative competition ID verification (prevents UCL <-> UEL cross-labeling)
+  const metaSlug =
+    odds?.trackingLeagueSlug ||
+    raw?._espnLeagueMeta?.slug ||
+    raw?._espnLeagueMeta?.id ||
+    null;
+  const mappedSlug = metaSlug ? ESPN_COMPETITION_MAP[String(metaSlug).toLowerCase()] : null;
+  const resolvedLeague = (mappedSlug && LEAGUE_BY_SLUG.get(mappedSlug)) || league;
+
   const sources = [
     { name: "ESPN", url: raw.links?.[0]?.href || comp.links?.[0]?.href || null, type: "fixture" },
   ];
   if (odds) sources.push({ name: `${odds.provider} (via ESPN)`, url: odds.url, type: "market" });
 
+  const neutralSite = Boolean(comp.neutralSite);
   return {
-    id: idFor("espn", domain.key, league.slug, home.name, away.name, new Date(startTs || 0).toISOString().slice(0, 10)),
+    id: idFor("espn", domain.key, resolvedLeague.slug, home.name, away.name, new Date(startTs || 0).toISOString().slice(0, 10)),
     domain: domain.key,
     sport: domain.sport,
-    league: league.slug,
-    leagueName: league.name,
-    region: league.country || domain.region,
-    name: `${away.name} @ ${home.name}`,
+    league: resolvedLeague.slug,
+    leagueName: resolvedLeague.name,
+    region: resolvedLeague.country || domain.region,
+    name: neutralSite ? `${away.name} vs ${home.name}` : `${away.name} @ ${home.name}`,
+    neutralSite,
     home,
     away,
     startTs,
@@ -1334,17 +1726,56 @@ function normalizeTsdb(raw, domain, league) {
 
 
 function applyFdOdds(ev, fdEntry) {
-  const ml = fdEntry.markets?.MONEY_LINE?.runners || [];
-  const mlPair = bindTwoWayOutcomes(ml, ev.home.name, ev.away.name, r => r.name, r => r.side);
+  const mlRaw =
+    fdEntry.markets?.MATCH_BETTING?.runners ||
+    fdEntry.markets?.["WIN-DRAW-WIN"]?.runners ||
+    fdEntry.markets?.["3_WAY_MONEYLINE"]?.runners ||
+    fdEntry.markets?.MONEY_LINE?.runners ||
+    [];
+  const drawR = mlRaw.find(r => /^(draw|tie|x)$/i.test(String(r.name || "").trim()) || String(r.side || "").toUpperCase() === "DRAW") || null;
+  const mlNonDraw = drawR ? mlRaw.filter(r => r !== drawR) : mlRaw;
+  const mlPair = bindTwoWayOutcomes(mlNonDraw, ev.home.name, ev.away.name, r => r.name, r => r.side);
   const homeR = mlPair?.home || null;
   const awayR = mlPair?.away || null;
   if (!homeR && !awayR) return;
 
   const spreadR = fdEntry.markets?.["MATCH_HANDICAP_(2-WAY)"]?.runners || [];
-  const totalR = fdEntry.markets?.["TOTAL_POINTS_(OVER/UNDER)"]?.runners || [];
-  const dv = devig(homeR?.american, awayR?.american);
+  const totalR =
+    fdEntry.markets?.["TOTAL_POINTS_(OVER/UNDER)"]?.runners ||
+    fdEntry.markets?.OVER_UNDER_25_GOALS?.runners ||
+    [];
 
-  const homeSpread = spreadR.find(r => r.side === "HOME") || null;
+  const homeMl = parseAmericanSafe(homeR?.american);
+  const drawMl = parseAmericanSafe(drawR?.american);
+  const awayMl = parseAmericanSafe(awayR?.american);
+
+  let dv = null;
+  let incompleteThreeWay = false;
+  if (drawMl != null && homeMl != null && awayMl != null) {
+    dv = devigThreeWay(homeMl, drawMl, awayMl);
+  } else if (ev.domain === "soccer") {
+    incompleteThreeWay = homeMl != null && awayMl != null;
+    dv = null;
+  } else {
+    dv = devig(homeMl, awayMl);
+  }
+
+  // CRITICAL: Bind spread runners strictly by canonical outcome.name (NEVER positional r.side === "HOME"/"AWAY"),
+  // preventing favorite/underdog inversions on neutral-site events where FanDuel swaps home/away vs ESPN.
+  const spreadPair = bindTwoWayOutcomes(spreadR, ev.home.name, ev.away.name, r => r.name);
+  const homeSpreadR = spreadPair?.home || null;
+  const awaySpreadR = spreadPair?.away || null;
+  const rawHomeSpread = parseLineNum(homeSpreadR?.handicap);
+  const rawAwaySpread = parseLineNum(awaySpreadR?.handicap);
+  const fdSignCheck = checkSpreadMoneylineSignSanityWorker({
+    homeMl,
+    awayMl,
+    homeSpread: rawHomeSpread,
+    awaySpread: rawAwaySpread,
+    homeTeam: ev.home.name,
+    awayTeam: ev.away.name,
+  });
+
   const overR = totalR.find(r => (r.name || "").toLowerCase().startsWith("o") || (r.side || "").toLowerCase() === "over") || null;
   const underR = totalR.find(r => (r.name || "").toLowerCase().startsWith("u") || (r.side || "").toLowerCase() === "under") || null;
 
@@ -1354,21 +1785,40 @@ function applyFdOdds(ev, fdEntry) {
   const prev = ev.odds;
   const sameBook = String(prev?.provider || "").toLowerCase().includes("fanduel");
   const keep = prev?.implied && !sameBook ? prev : prev?.prior && !String(prev.prior.provider || "").toLowerCase().includes("fanduel") ? prev.prior : null;
-  const prior = keep ? { provider: keep.provider, homeMl: keep.homeMl, awayMl: keep.awayMl, implied: keep.implied } : null;
+  const prior = keep
+    ? {
+        provider: keep.provider,
+        homeMl: keep.homeMl,
+        drawMl: keep.drawMl ?? null,
+        awayMl: keep.awayMl,
+        implied: keep.implied,
+      }
+    : null;
 
   ev.odds = {
     provider: "FanDuel",
     url: fdEntry.url,
-    homeMl: homeR?.american ?? null,
-    awayMl: awayR?.american ?? null,
-    implied: dv ? { home: dv.home, away: dv.away, vig: dv.vig } : null,
-    spread: homeSpread?.handicap ?? null,
-    spreadHomePrice: homeSpread?.american ?? null,
-    spreadAwayPrice: spreadR.find(r => r.side === "AWAY")?.american ?? null,
+    homeMl,
+    drawMl,
+    awayMl,
+    implied: dv
+      ? {
+          home: dv.home,
+          ...(dv.draw != null ? { draw: dv.draw } : {}),
+          away: dv.away,
+          vig: dv.vig,
+          method: dv.method,
+        }
+      : null,
+    incompleteThreeWay,
+    spread: fdSignCheck.ok ? rawHomeSpread : null,
+    spreadHomePrice: fdSignCheck.ok ? parseAmericanSafe(homeSpreadR?.american) : null,
+    spreadAwayPrice: fdSignCheck.ok ? parseAmericanSafe(awaySpreadR?.american) : null,
+    signMismatch: fdSignCheck.ok ? null : fdSignCheck.reason,
     total: overR?.handicap ?? underR?.handicap ?? null,
-    overPrice: overR?.american ?? null,
-    underPrice: underR?.american ?? null,
-    homeFav: (homeR?.american ?? 0) < (awayR?.american ?? 0),
+    overPrice: parseAmericanSafe(overR?.american),
+    underPrice: parseAmericanSafe(underR?.american),
+    homeFav: (homeMl ?? 0) < (awayMl ?? 0),
     source: "fanduel",
     prior,
   };
@@ -1783,7 +2233,8 @@ function baseEventPrediction(ev) {
 
   const homeStrength = strengthOf(ev.home, priors, "home");
   const awayStrength = strengthOf(ev.away, priors, "away");
-  const ha = priors.ha || 50;
+  const isNeutral = Boolean(ev.neutralSite);
+  const ha = isNeutral ? 0 : (priors.ha || 50);
 
   const eloP = 1 / (1 + 10 ** (-(homeStrength.rating + ha - awayStrength.rating) / 400));
   signals.push({
@@ -1793,9 +2244,13 @@ function baseEventPrediction(ev) {
     weight: SIGNAL_BASE_WEIGHT.rating,
     quality: (homeStrength.known + awayStrength.known) / 2,
     agree: eloP >= 0.5 ? "home" : "away",
-    detail: `Home ${Math.round(homeStrength.rating)} vs ${Math.round(awayStrength.rating)} (+${ha} home adj). Records ${
-      ev.home.record || "n/a"
-    } / ${ev.away.record || "n/a"}.`,
+    detail: isNeutral
+      ? `Neutral site ${Math.round(homeStrength.rating)} vs ${Math.round(awayStrength.rating)} (0 home adj). Records ${
+          ev.home.record || "n/a"
+        } / ${ev.away.record || "n/a"}.`
+      : `Home ${Math.round(homeStrength.rating)} vs ${Math.round(awayStrength.rating)} (+${ha} home adj). Records ${
+          ev.home.record || "n/a"
+        } / ${ev.away.record || "n/a"}.`,
   });
   if (homeStrength.known + awayStrength.known > 0.2) dataPoints++;
 
@@ -1877,17 +2332,22 @@ function baseEventPrediction(ev) {
   }
 
   const market = ev.odds?.implied || null;
+  const isThreeWaySoccer = ev.domain === "soccer" || ev.odds?.drawMl != null;
   if (market) {
+    const is3w = market.draw != null;
+    const marketAgree = is3w
+      ? (market.home >= market.away && market.home >= market.draw ? "home" : market.away >= market.draw ? "away" : "draw")
+      : (market.home >= 0.5 ? "home" : "away");
     signals.push({
       key: "market",
-      label: `Market consensus (${ev.odds.provider})`,
-      prob: market.home,
+      label: `Market consensus (${ev.odds.provider}${is3w ? ", Shin 3-way" : ""})`,
+      prob: is3w ? clamp(market.home / Math.max(0.05, market.home + market.away), 0.04, 0.96) : market.home,
       weight: SIGNAL_BASE_WEIGHT.market,
-      quality: clamp(1 - (market.vig || 0) * 6, 0.35, 1),
-      agree: market.home >= 0.5 ? "home" : "away",
-      detail: `De-vigged ${pct(market.home)} / ${pct(market.away)} (vig ${round((market.vig || 0) * 100, 1)}%) · ML ${fmtOdds(
-        ev.odds.homeMl
-      )} / ${fmtOdds(ev.odds.awayMl)}.`,
+      quality: clamp(1 - (market.vig || 0) * 5, 0.35, 1),
+      agree: marketAgree,
+      detail: is3w
+        ? `Shin 3-way de-vig ${pct(market.home)} / ${pct(market.draw)} / ${pct(market.away)} (vig ${round((market.vig || 0) * 100, 1)}%) · 1X2 ${fmtOdds(ev.odds.homeMl)} / ${fmtOdds(ev.odds.drawMl)} / ${fmtOdds(ev.odds.awayMl)}.`
+        : `De-vigged ${pct(market.home)} / ${pct(market.away)} (vig ${round((market.vig || 0) * 100, 1)}%) · ML ${fmtOdds(ev.odds.homeMl)} / ${fmtOdds(ev.odds.awayMl)}.`,
     });
     dataPoints++;
   }
@@ -1904,14 +2364,14 @@ function baseEventPrediction(ev) {
       signals.push({
         key: "divergence",
         label: `Second book (${ev.odds.prior.provider})`,
-        prob: clamp(prior.home, 0.04, 0.96),
+        prob: prior.draw != null ? clamp(prior.home / Math.max(0.05, prior.home + prior.away), 0.04, 0.96) : clamp(prior.home, 0.04, 0.96),
         weight: SIGNAL_BASE_WEIGHT.divergence,
         quality: clamp(1 - divergenceGap * 5, 0.2, 1),
-        agree: prior.home >= 0.5 ? "home" : "away",
-        detail: `${ev.odds.prior.provider} de-vig ${pct(prior.home)} vs FanDuel ${pct(market.home)} (gap ${round(
+        agree: prior.home >= prior.away ? "home" : "away",
+        detail: `${ev.odds.prior.provider} de-vig ${pct(prior.home)}${prior.draw != null ? ` / ${pct(prior.draw)} / ${pct(prior.away)}` : ""} vs ${ev.odds.provider} ${pct(market.home)} (gap ${round(
           divergenceGap * 100,
           1
-        )} pts) · ML ${fmtOdds(ev.odds.prior.homeMl)} / ${fmtOdds(ev.odds.prior.awayMl)}.`,
+        )} pts) · ${fmtOdds(ev.odds.prior.homeMl)}${ev.odds.prior.drawMl != null ? ` / ${fmtOdds(ev.odds.prior.drawMl)}` : ""} / ${fmtOdds(ev.odds.prior.awayMl)}.`,
         samples: [],
       });
       dataPoints++;
@@ -1953,18 +2413,47 @@ function baseEventPrediction(ev) {
     }
   }
 
-  // ---- ensemble ----
+  // ---- ensemble (calibrated log-odds pooling) ----
+  // Pool signals in log-odds space rather than linear probability space so heavy favorites
+  // are not systematically compressed toward 0.50 (which previously created 10-25pp phantom edges
+  // on heavy underdogs). When dataQuality < 1 and a market prior exists, shrink toward the
+  // de-vigged market prior instead of shrinking toward 0.50.
   const usable = signals.filter(s => s.prob != null && s.weight > 0);
   const wsum = sum(usable.map(s => s.weight * (0.35 + 0.65 * (s.quality ?? 0.5))));
-  let model = 0.5;
-  if (wsum > 0) model = sum(usable.map(s => s.prob * s.weight * (0.35 + 0.65 * (s.quality ?? 0.5)))) / wsum;
+  let model = market ? clamp(market.home, 0.04, 0.96) : 0.5;
+  if (wsum > 0) {
+    const weightedLogOdds =
+      sum(usable.map(s => logitWorker(clamp(s.prob, 0.03, 0.97)) * s.weight * (0.35 + 0.65 * (s.quality ?? 0.5)))) / wsum;
+    model = clamp(sigmoidWorker(weightedLogOdds), 0.03, 0.97);
+  }
 
+  // Honest signal-completeness Data Quality score:
+  // Complete primary odds (+0.30) + totals/spread anchor (+0.18) + season strength (+0.18)
+  // + recent form/profile (+0.14) + sharp 2nd book / venue (+0.12) + lineup/injury/news/wx (+0.08)
+  const hasCompletePrimaryOdds = Boolean(market && (!isThreeWaySoccer || market.draw != null));
+  const hasTotalsOrSpreadAnchor = Boolean(ev.odds?.total != null || ev.odds?.spread != null);
+  const hasStrengthRecords = homeStrength.known + awayStrength.known > 0.2;
+  const hasFormData = homeForm != null && awayForm != null;
+  const hasSecondBookOrVenue = Boolean(prior || venue);
+  const hasContextFeed = Boolean(tone.samples.length || inj.delta || wx.note);
+  const dqScore =
+    (hasCompletePrimaryOdds ? 0.30 : 0) +
+    (hasTotalsOrSpreadAnchor ? 0.18 : 0) +
+    (hasStrengthRecords ? 0.18 : 0) +
+    (hasFormData ? 0.14 : 0) +
+    (hasSecondBookOrVenue ? 0.12 : 0) +
+    (hasContextFeed ? 0.08 : 0);
   const coverage = clamp(dataPoints / 5, 0, 1);
-  // League-wide headlines that never mention either side are not coverage; only
-  // team-matched samples earn the quality bump.
-  const dataQuality = clamp(coverage * 0.6 + (market ? 0.3 : 0) + (tone.samples.length ? 0.1 : 0), 0.05, 1);
+  const dataQuality = clamp(round(dqScore, 2), 0.05, 1);
   const shrink = 1 - (1 - dataQuality) * 0.42;
-  model = clamp(0.5 + (model - 0.5) * shrink, 0.04, 0.96);
+  if (market && Number.isFinite(market.home)) {
+    const marketAnchor = market.draw != null
+      ? clamp(market.home / Math.max(0.05, market.home + market.away), 0.04, 0.96)
+      : clamp(market.home, 0.04, 0.96);
+    model = blendLogOddsWorker(model, marketAnchor, shrink);
+  } else {
+    model = clamp(0.5 + (model - 0.5) * shrink, 0.04, 0.96);
+  }
 
   // ---- agreement / conflict ----
   const pickSide = model >= 0.5 ? "home" : "away";
@@ -2020,10 +2509,18 @@ function baseEventPrediction(ev) {
   const validateMarketEntry = (entry) => {
     const reasons = [];
     const pushProb = entry.push_prob != null && Number.isFinite(entry.push_prob) && entry.push_prob > 0 ? Math.min(0.45, entry.push_prob) : 0;
-    const dec = entry.odds != null && entry.odds !== 0
-      ? (entry.odds > 0 ? 1 + entry.odds / 100 : 1 + 100 / Math.abs(entry.odds))
-      : null;
+    const dec = americanToDec(entry.odds);
     const breakEven = dec != null && dec > 1 ? (1 - pushProb) / dec : null;
+    if (
+      pushProb === 0 &&
+      breakEven != null &&
+      entry.market_devigged_prob != null &&
+      entry.market_devigged_prob >= breakEven - 1e-6
+    ) {
+      reasons.push(
+        `De-vig invariant violation: devig_prob (${(entry.market_devigged_prob * 100).toFixed(2)}%) >= break-even (${(breakEven * 100).toFixed(2)}%) — market feed rejected.`
+      );
+    }
     if (breakEven != null && entry.ev_pct != null) {
       if (entry.ev_pct > 0 && entry.model_prob <= breakEven + 1e-6) {
         reasons.push(
@@ -2082,106 +2579,306 @@ function baseEventPrediction(ev) {
   // ---- market-scoped quotes & self-contained market dictionary ----
   const quotes = [];
   const markets = {};
+  let soccerDc = null;
 
-  // 1) Moneyline market (strictly Elo, win rates/form, de-vigged ML odds, cross-book/venue ML)
-  const mlBaseSignals = signals
-    .filter(s => s.key !== "weather")
-    .map(s => normalizeSig(s, "moneyline"));
-  const mlProb = pickSide === "home" ? model : 1 - model;
-  const mlPrice = ev.odds?.homeMl && ev.odds?.awayMl ? (pickSide === "home" ? ev.odds.homeMl : ev.odds.awayMl) : null;
-  const mlImplied = market ? (pickSide === "home" ? market.home : market.away) : null;
-  const mlEdge = mlImplied != null ? mlProb - mlImplied : null;
-  const mlEv = mlPrice != null ? expectedValue(mlProb, mlPrice, 0) : null;
-  const mlConfidence = round(confidence);
-  let mlVerdict = "pass";
-  if (mlEv != null && mlEv > 0.02 && mlConfidence >= CFG.MIN_CONFIDENCE) mlVerdict = "bet";
-  else if (mlEv != null && mlEv > -0.01) mlVerdict = "lean";
-  const mlBand = bandFor(mlConfidence);
-  const mlStake = mlPrice != null && mlVerdict === "bet" && ev.status?.state === "pre" ? stakeUnits(mlProb, mlPrice, mlConfidence, 0) : 0;
-  const mlSelection = pickSide === "home" ? ev.home.name : ev.away.name;
-  const mlRationale = [
-    `${mlSelection} rated ${pct(mlProb)} to win by the moneyline ensemble (${agree} independent signal${agree === 1 ? "" : "s"} aligned, ${dissent} dissenting).`,
-  ];
-  if (mlImplied != null) {
-    mlRationale.push(
-      `De-vigged moneyline says ${pct(mlImplied)} — model ${mlEdge >= 0 ? "disagrees upward" : "is more cautious"} by ${round(Math.abs(mlEdge) * 100, 1)}%` +
-        (mlEv != null ? ` (EV ${mlEv > 0 ? "+" : ""}${round(mlEv * 100, 1)}%).` : ".")
+  if (isThreeWaySoccer) {
+    // 1) Soccer 3-way 1x2 market via Dixon-Coles Bivariate Poisson (rho = -0.11).
+    // Strictly outputs Win / Draw / Loss summing to 1.0000 and evaluates against 3-way Shin de-vig.
+    const totalAnchor = ev.odds?.total != null && ev.odds.total > 0.5 && ev.odds.total < 7.5 ? ev.odds.total : (priors.total || 2.7);
+    const muTotal = clamp(totalAnchor * (1 + (wx.totalAdj || 0) + (inj.totalAdj || 0)), 1.4, 5.2);
+    // Calibrated expected goal share mapping conditional strength onto Poisson goal intensities
+    const homeGoalShare = clamp(0.5 + (model - 0.5) * 0.68, 0.22, 0.78);
+    const lambdaHome = muTotal * homeGoalShare;
+    const lambdaAway = muTotal * (1 - homeGoalShare);
+    const dc = dixonColesSoccerGrid(lambdaHome, lambdaAway, -0.11, 10);
+    soccerDc = { ...dc, lambdaHome, lambdaAway, muTotal };
+    const p3 = {
+      home: round(dc.home, 4),
+      draw: round(dc.draw, 4),
+      away: round(Math.max(0.0001, 1 - round(dc.home, 4) - round(dc.draw, 4)), 4),
+    };
+
+    const hasComplete3w = Boolean(
+      ev.odds?.homeMl != null &&
+      ev.odds?.drawMl != null &&
+      ev.odds?.awayMl != null &&
+      market &&
+      market.draw != null
     );
-  } else {
-    mlRationale.push("No live sportsbook moneyline was reachable: this is a model-only, lower-confidence read.");
-  }
-  mlRationale.push(`Rest profile: ${restText}. Lineup uncertainty ${inj.home.length || inj.away.length ? "monitored" : "not published"}.`);
-  if (dissent) mlRationale.push(`Conflict: ${dissent} moneyline signal(s) point the other way — size down.`);
 
-  markets.moneyline = validateMarketEntry({
-    market_type: "moneyline",
-    sport_key: ev.domain || ev.sport || "unknown",
-    period: "full_game",
-    scoring_unit: sportUnit,
-    selection: mlSelection,
-    selection_side: pickSide,
-    pick: pickSide,
-    odds: mlPrice,
-    american: mlPrice != null ? fmtOdds(mlPrice) : null,
-    model_prob: round(mlProb, 4),
-    push_prob: 0,
-    market_devigged_prob: mlImplied != null ? round(mlImplied, 4) : null,
-    edge_pct: mlEdge != null ? round(mlEdge * 100, 1) : null,
-    ev_pct: mlEv != null ? round(mlEv * 100, 1) : null,
-    stake_units: mlStake,
-    confidence: mlConfidence,
-    band: mlBand.label,
-    band_note: mlBand.note,
-    verdict: mlVerdict,
-    conflicts: dissent,
-    data_quality: round(dataQuality, 2),
-    signals: mlBaseSignals,
-    rationale: mlRationale,
-  });
-
-  if (mlPrice != null) {
-    quotes.push({
-      market: "moneyline",
-      pick: pickSide,
-      line: null,
-      price: mlPrice,
-      prob: mlProb,
-      pushProb: 0,
-      implied: mlImplied,
-      ev: mlEv,
+    const sides3w = [
+      {
+        side: "home",
+        selection: ev.home.name,
+        prob: p3.home,
+        price: ev.odds?.homeMl ?? null,
+        implied: hasComplete3w ? market.home : null,
+      },
+      {
+        side: "draw",
+        selection: "Draw (90m)",
+        prob: p3.draw,
+        price: ev.odds?.drawMl ?? null,
+        implied: hasComplete3w ? market.draw : null,
+      },
+      {
+        side: "away",
+        selection: ev.away.name,
+        prob: p3.away,
+        price: ev.odds?.awayMl ?? null,
+        implied: hasComplete3w ? market.away : null,
+      },
+    ].map(s => {
+      const evVal = hasComplete3w && s.price != null ? expectedValue(s.prob, s.price, 0) : null;
+      const edgeVal = s.implied != null ? s.prob - s.implied : null;
+      return { ...s, ev: evVal, edge: edgeVal };
     });
+
+    // Pick highest EV outcome when complete 3-way odds exist, otherwise highest probability outcome
+    const best3w = hasComplete3w
+      ? [...sides3w].sort((a, b) => (b.ev ?? -99) - (a.ev ?? -99))[0]
+      : [...sides3w].sort((a, b) => b.prob - a.prob)[0];
+
+    const mlBaseSignals = signals
+      .filter(s => s.key !== "weather")
+      .map(s => normalizeSig(s, "1x2"));
+    const c1x2 = round(confidence);
+    const is1x2PregameActive = !isExpiredForPregameWorker(ev);
+    let verdict1x2 = "pass";
+    if (is1x2PregameActive && hasComplete3w && best3w.ev != null && best3w.ev > 0.02 && dataQuality >= 0.80 && c1x2 >= CFG.MIN_CONFIDENCE) {
+      verdict1x2 = "bet";
+    } else if (is1x2PregameActive && hasComplete3w && best3w.ev != null && best3w.ev > -0.01) {
+      verdict1x2 = "lean";
+    }
+    const band1x2 = bandFor(c1x2);
+    const stake1x2 =
+      is1x2PregameActive && hasComplete3w && best3w.price != null && verdict1x2 === "bet"
+        ? stakeUnits(best3w.prob, best3w.price, c1x2, 0)
+        : 0;
+
+    const rationale1x2 = [
+      `Dixon-Coles 90m 3-way model (λH=${round(muTotal * homeGoalShare, 2)}, λA=${round(muTotal * (1 - homeGoalShare), 2)} goals): Home ${pct(p3.home)} · Draw ${pct(p3.draw)} · Away ${pct(p3.away)}.`,
+    ];
+    if (hasComplete3w && best3w.implied != null) {
+      rationale1x2.push(
+        `Shin 3-way de-vig implies ${pct(best3w.implied)} for ${best3w.selection} at ${fmtOdds(best3w.price)} — edge ${best3w.edge >= 0 ? "+" : ""}${round(best3w.edge * 100, 1)}%` +
+          (best3w.ev != null ? ` (EV ${best3w.ev > 0 ? "+" : ""}${round(best3w.ev * 100, 1)}%).` : ".")
+      );
+    } else if (ev.odds?.incompleteThreeWay) {
+      rationale1x2.push("3-way market feed missing Draw price: 2-way normalization refused to prevent devig_prob >= break-even distortion.");
+    } else {
+      rationale1x2.push("No complete 3-way 1x2 sportsbook odds reachable: model-only projection.");
+    }
+    rationale1x2.push(`Rest profile: ${restText}. Lineup uncertainty ${inj.home.length || inj.away.length ? "monitored" : "not published"}.`);
+
+    markets["1x2"] = validateMarketEntry({
+      market_type: "1x2",
+      sport_key: ev.domain || ev.sport || "soccer",
+      period: "regulation_90m",
+      scoring_unit: sportUnit,
+      selection: best3w.selection,
+      selection_side: best3w.side,
+      pick: best3w.side,
+      odds: hasComplete3w ? best3w.price : null,
+      american: hasComplete3w && best3w.price != null ? fmtOdds(best3w.price) : null,
+      model_prob: round(best3w.prob, 4),
+      three_way_probs: p3,
+      push_prob: 0,
+      market_devigged_prob: best3w.implied != null ? round(best3w.implied, 4) : null,
+      edge_pct: best3w.edge != null ? round(best3w.edge * 100, 1) : null,
+      ev_pct: best3w.ev != null ? round(best3w.ev * 100, 1) : null,
+      stake_units: stake1x2,
+      confidence: c1x2,
+      band: band1x2.label,
+      band_note: band1x2.note,
+      verdict: verdict1x2,
+      conflicts: dissent,
+      data_quality: round(dataQuality, 2),
+      signals: mlBaseSignals,
+      rationale: rationale1x2,
+    });
+
+    if (hasComplete3w && best3w.price != null && best3w.ev != null) {
+      quotes.push({
+        market: "1x2",
+        pick: best3w.side,
+        line: null,
+        price: best3w.price,
+        prob: best3w.prob,
+        pushProb: 0,
+        implied: best3w.implied,
+        ev: best3w.ev,
+      });
+    }
+  } else {
+    // 1) 2-way Moneyline market (strictly Elo, win rates/form, de-vigged ML odds, cross-book/venue ML)
+    const mlBaseSignals = signals
+      .filter(s => s.key !== "weather")
+      .map(s => normalizeSig(s, "moneyline"));
+    const mlProb = pickSide === "home" ? model : 1 - model;
+    const mlPrice = ev.odds?.homeMl && ev.odds?.awayMl ? (pickSide === "home" ? ev.odds.homeMl : ev.odds.awayMl) : null;
+    const mlImplied = market ? (pickSide === "home" ? market.home : market.away) : null;
+    const mlEdge = mlImplied != null ? mlProb - mlImplied : null;
+    const mlEv = mlPrice != null ? expectedValue(mlProb, mlPrice, 0) : null;
+    const mlConfidence = round(confidence);
+    const isMlPregameActive = !isExpiredForPregameWorker(ev);
+    let mlVerdict = "pass";
+    if (isMlPregameActive && mlEv != null && mlEv > 0.02 && dataQuality >= 0.80 && mlConfidence >= CFG.MIN_CONFIDENCE) mlVerdict = "bet";
+    else if (isMlPregameActive && mlEv != null && mlEv > -0.01) mlVerdict = "lean";
+    const mlBand = bandFor(mlConfidence);
+    const mlStake = isMlPregameActive && mlPrice != null && mlVerdict === "bet" ? stakeUnits(mlProb, mlPrice, mlConfidence, 0) : 0;
+    const mlSelection = pickSide === "home" ? ev.home.name : ev.away.name;
+    const mlRationale = [
+      `${mlSelection} rated ${pct(mlProb)} to win by the moneyline ensemble (${agree} independent signal${agree === 1 ? "" : "s"} aligned, ${dissent} dissenting).`,
+    ];
+    if (mlImplied != null) {
+      mlRationale.push(
+        `De-vigged moneyline says ${pct(mlImplied)} — model ${mlEdge >= 0 ? "disagrees upward" : "is more cautious"} by ${round(Math.abs(mlEdge) * 100, 1)}%` +
+          (mlEv != null ? ` (EV ${mlEv > 0 ? "+" : ""}${round(mlEv * 100, 1)}%).` : ".")
+      );
+    } else {
+      mlRationale.push("No live sportsbook moneyline was reachable: this is a model-only, lower-confidence read.");
+    }
+    mlRationale.push(`Rest profile: ${restText}. Lineup uncertainty ${inj.home.length || inj.away.length ? "monitored" : "not published"}.`);
+    if (dissent) mlRationale.push(`Conflict: ${dissent} moneyline signal(s) point the other way — size down.`);
+
+    markets.moneyline = validateMarketEntry({
+      market_type: "moneyline",
+      sport_key: ev.domain || ev.sport || "unknown",
+      period: "full_game",
+      scoring_unit: sportUnit,
+      selection: mlSelection,
+      selection_side: pickSide,
+      pick: pickSide,
+      odds: mlPrice,
+      american: mlPrice != null ? fmtOdds(mlPrice) : null,
+      model_prob: round(mlProb, 4),
+      push_prob: 0,
+      market_devigged_prob: mlImplied != null ? round(mlImplied, 4) : null,
+      edge_pct: mlEdge != null ? round(mlEdge * 100, 1) : null,
+      ev_pct: mlEv != null ? round(mlEv * 100, 1) : null,
+      stake_units: mlStake,
+      confidence: mlConfidence,
+      band: mlBand.label,
+      band_note: mlBand.note,
+      verdict: mlVerdict,
+      conflicts: dissent,
+      data_quality: round(dataQuality, 2),
+      signals: mlBaseSignals,
+      rationale: mlRationale,
+    });
+
+    if (mlPrice != null) {
+      quotes.push({
+        market: "moneyline",
+        pick: pickSide,
+        line: null,
+        price: mlPrice,
+        prob: mlProb,
+        pushProb: 0,
+        implied: mlImplied,
+        ev: mlEv,
+      });
+    }
   }
 
   // 2) Spread market (strictly margin projection, posted spread, spread de-vig, side margin drivers)
+  // Base-model calibration fix (Item 5): raw W-L% Elo compresses toward 0 on double-digit
+  // blowouts and early-season records (trust = games/15). Only apply the Elo/record residual
+  // when both teams have >= 10 games played, tighten slope (0.10 * DQ) and cap (±0.25 * sigma),
+  // and further damp inward pull toward zero on blowout spreads (|marketMargin| >= 1.25 * sigma).
   const marginScale = priors.marginScale || 30;
-  const modelMargin = (homeStrength.rating + ha - awayStrength.rating) / marginScale + (homeForm != null && awayForm != null ? (homeForm - awayForm) * 0.8 : 0);
-  if (ev.odds?.spread != null) {
+  const spreadSigma = priors.spreadScale || Math.max(2.2, (priors.total || 45) * 0.16);
+  const rawStrengthMargin =
+    (homeStrength.rating + ha - awayStrength.rating) / marginScale +
+    (homeForm != null && awayForm != null ? (homeForm - awayForm) * 0.8 : 0) +
+    (inj.delta ? inj.delta * spreadSigma * 1.4 : 0);
+  const marketAnchorMargin =
+    ev.odds?.spread != null && !ev.odds?.signMismatch
+      ? -ev.odds.spread
+      : market && Number.isFinite(market.home)
+        ? logitWorker(clamp(market.home, 0.04, 0.96)) * spreadSigma * 0.58
+        : null;
+  const hasReliableRecordSample = homeStrength.games >= 10 && awayStrength.games >= 10;
+  const isBlowoutInwardPull =
+    marketAnchorMargin != null &&
+    Math.abs(marketAnchorMargin) >= 1.25 * spreadSigma &&
+    Math.abs(rawStrengthMargin) < Math.abs(marketAnchorMargin);
+  const residualSlope = isBlowoutInwardPull ? 0.05 * dataQuality : 0.10 * dataQuality;
+  const boundedResidual =
+    marketAnchorMargin != null && hasReliableRecordSample
+      ? clamp((rawStrengthMargin - marketAnchorMargin) * residualSlope, -0.25 * spreadSigma, 0.25 * spreadSigma)
+      : marketAnchorMargin != null && inj.delta
+        ? clamp(inj.delta * spreadSigma * 0.65, -0.20 * spreadSigma, 0.20 * spreadSigma)
+        : 0;
+  const modelMargin = soccerDc
+    ? soccerDc.lambdaHome - soccerDc.lambdaAway
+    : marketAnchorMargin != null
+      ? marketAnchorMargin + boundedResidual
+      : rawStrengthMargin;
+
+  const spreadSignCheck = checkSpreadMoneylineSignSanityWorker({
+    homeMl: ev.odds?.homeMl,
+    awayMl: ev.odds?.awayMl,
+    homeSpread: ev.odds?.spread,
+    homeTeam: ev.home?.name,
+    awayTeam: ev.away?.name,
+  });
+  if (ev.odds?.spread != null && !ev.odds?.signMismatch && spreadSignCheck.ok) {
     const homeSpread = ev.odds.spread;
     const rawHomeEdgePts = modelMargin + homeSpread; // positive => home covers
-    const sigma = priors.spreadScale || Math.max(2.2, (priors.total || 45) * 0.16);
-    const spreadPushProb = estimateIntegerPushProb(ev.domain || ev.sport, -homeSpread, modelMargin, sigma, "spread");
-    const rawHomeCover = clamp(logistic(rawHomeEdgePts / sigma), 0.05, 0.95);
-    const homeWinCover = rawHomeCover * (1 - spreadPushProb);
-    const awayWinCover = (1 - rawHomeCover) * (1 - spreadPushProb);
-    const side = rawHomeEdgePts >= 0 ? "home" : "away";
+    let spreadPushProb = 0;
+    let homeWinCover = 0.5;
+    let awayWinCover = 0.5;
+    if (soccerDc) {
+      let hw = 0, aw = 0, pu = 0;
+      for (const cell of soccerDc.grid) {
+        const diff = cell.h - cell.a + homeSpread;
+        if (diff > 1e-9) hw += cell.p;
+        else if (diff < -1e-9) aw += cell.p;
+        else pu += cell.p;
+      }
+      homeWinCover = clamp(hw, 0.02, 0.96);
+      awayWinCover = clamp(aw, 0.02, 0.96);
+      spreadPushProb = clamp(pu, 0, 0.35);
+    } else {
+      const sigma = spreadSigma;
+      spreadPushProb = estimateIntegerPushProb(ev.domain || ev.sport, -homeSpread, modelMargin, sigma, "spread");
+      const rawHomeCover = clamp(logistic(rawHomeEdgePts / sigma), 0.05, 0.95);
+      homeWinCover = rawHomeCover * (1 - spreadPushProb);
+      awayWinCover = (1 - rawHomeCover) * (1 - spreadPushProb);
+    }
+    const side = homeWinCover >= awayWinCover ? "home" : "away";
     const price = side === "home" ? ev.odds.spreadHomePrice : ev.odds.spreadAwayPrice;
     const spreadDv = devig(ev.odds.spreadHomePrice, ev.odds.spreadAwayPrice);
     if (price) {
       const p = side === "home" ? homeWinCover : awayWinCover;
       const spreadLine = side === "home" ? homeSpread : -homeSpread;
+      // Standardized UI copy convention: projected margin is ALWAYS expressed from the
+      // selected team's perspective (-X.X = projected loss by X.X, +X.X = projected win by X.X),
+      // guaranteeing selectedProjectedMargin + postedLine === spreadEdgePts for both Home & Away.
+      const selectedMargin = round(side === "home" ? modelMargin : -modelMargin, 1);
       const spreadImplied = spreadDv ? (side === "home" ? spreadDv.home : spreadDv.away) : null;
       const spreadEv = expectedValue(p, price, spreadPushProb);
-      const spreadEdgePts = round(side === "home" ? rawHomeEdgePts : -rawHomeEdgePts, 1);
+      const spreadEdgePts = round(selectedMargin + spreadLine, 1);
       const spreadEdgePct = spreadImplied != null ? round((p / Math.max(0.01, 1 - spreadPushProb) - spreadImplied) * 100, 1) : null;
       const spreadConfidence = round(confidence);
+      const isPregameActive = !isExpiredForPregameWorker(ev);
       let spreadVerdict = "pass";
-      if (spreadEv > 0.02 && spreadConfidence >= CFG.MIN_CONFIDENCE) spreadVerdict = "bet";
-      else if (spreadEv > -0.01) spreadVerdict = "lean";
+      if (isPregameActive && spreadEv > 0.02 && spreadConfidence >= CFG.MIN_CONFIDENCE) spreadVerdict = "bet";
+      else if (isPregameActive && spreadEv > -0.01) spreadVerdict = "lean";
       const spreadBand = bandFor(spreadConfidence);
-      const spreadStake = spreadVerdict === "bet" && ev.status?.state === "pre" ? stakeUnits(p, price, spreadConfidence, spreadPushProb) : 0;
+      const spreadStake = spreadVerdict === "bet" && isPregameActive ? stakeUnits(p, price, spreadConfidence, spreadPushProb) : 0;
       const spreadTeam = side === "home" ? ev.home.name : ev.away.name;
       const spreadSignedLine = spreadLine > 0 ? `+${spreadLine}` : `${spreadLine}`;
       const spreadSelection = `${spreadTeam} ${spreadSignedLine}`;
+      const marginSigned = `${selectedMargin > 0 ? "+" : ""}${selectedMargin}`;
+      const marginDesc =
+        selectedMargin < 0
+          ? `projected loss by ${Math.abs(selectedMargin).toFixed(1)} ${sportUnit}`
+          : selectedMargin > 0
+            ? `projected win by ${selectedMargin.toFixed(1)} ${sportUnit}`
+            : `projected pick'em`;
 
       const spreadSignals = [];
       if (spreadDv) {
@@ -2203,7 +2900,7 @@ function baseEventPrediction(ev) {
         weight: 0.35,
         quality: round(dataQuality, 2),
         agree: side,
-        detail: `Projected margin ${modelMargin > 0 ? "+" : ""}${round(modelMargin, 1)} ${sportUnit} (home) vs line ${spreadSignedLine} (${spreadEdgePts > 0 ? "+" : ""}${spreadEdgePts} ${sportUnit} cushion${spreadPushProb > 0 ? `, push ${(spreadPushProb * 100).toFixed(1)}%` : ""}).`,
+        detail: `${spreadTeam} projected margin ${marginSigned} ${sportUnit} (${marginDesc}) vs line ${spreadSignedLine} (${spreadEdgePts > 0 ? "+" : ""}${spreadEdgePts} ${sportUnit} cushion${spreadPushProb > 0 ? `, push ${(spreadPushProb * 100).toFixed(1)}%` : ""}).`,
         samples: [],
       }, "spread"));
       for (const s of signals) {
@@ -2213,7 +2910,7 @@ function baseEventPrediction(ev) {
       }
 
       const spreadRationale = [
-        `Projected margin ${modelMargin > 0 ? "+" : ""}${round(modelMargin, 1)} ${sportUnit} vs posted ${spreadSelection} (${spreadEdgePts > 0 ? "+" : ""}${spreadEdgePts} ${sportUnit} differential${spreadPushProb > 0 ? `, push ${(spreadPushProb * 100).toFixed(1)}%` : ""}).`,
+        `${spreadTeam} projected margin ${marginSigned} ${sportUnit} (${marginDesc}) vs posted ${spreadSelection} (${spreadEdgePts > 0 ? "+" : ""}${spreadEdgePts} ${sportUnit} cushion${spreadPushProb > 0 ? `, push ${(spreadPushProb * 100).toFixed(1)}%` : ""}).`,
       ];
       if (spreadImplied != null) {
         spreadRationale.push(
@@ -2233,7 +2930,7 @@ function baseEventPrediction(ev) {
         pick: side,
         odds: price,
         american: fmtOdds(price),
-        projected_value: round(modelMargin, 1),
+        projected_value: selectedMargin,
         posted_line: spreadLine,
         model_prob: round(p, 4),
         push_prob: round(spreadPushProb, 4),
@@ -2271,14 +2968,30 @@ function baseEventPrediction(ev) {
     // Win% is not an offensive rate: it says who wins, not how much is scored, so the
     // posted total is the anchor and only weather/injury load + a damped prior move it.
     const anchorTotal = ev.odds.total * 0.88 + priors.total * 0.12;
-    const modelTotal = anchorTotal * (1 + wx.totalAdj + (inj.totalAdj || 0));
+    const modelTotal = soccerDc ? soccerDc.muTotal : anchorTotal * (1 + wx.totalAdj + (inj.totalAdj || 0));
     const rawOverEdgePts = modelTotal - ev.odds.total;
-    const sigma = priors.totalScale || Math.max(0.9, (priors.total || 45) * 0.165);
-    const totalPushProb = estimateIntegerPushProb(ev.domain || ev.sport, ev.odds.total, modelTotal, sigma, "total");
-    const rawOverProb = clamp(logistic(rawOverEdgePts / sigma), 0.1, 0.9);
-    const overWinProb = rawOverProb * (1 - totalPushProb);
-    const underWinProb = (1 - rawOverProb) * (1 - totalPushProb);
-    const side = rawOverEdgePts >= 0 ? "over" : "under";
+    let totalPushProb = 0;
+    let overWinProb = 0.5;
+    let underWinProb = 0.5;
+    if (soccerDc) {
+      let ov = 0, un = 0, pu = 0;
+      for (const cell of soccerDc.grid) {
+        const tot = cell.h + cell.a;
+        if (tot > ev.odds.total + 1e-9) ov += cell.p;
+        else if (tot < ev.odds.total - 1e-9) un += cell.p;
+        else pu += cell.p;
+      }
+      overWinProb = clamp(ov, 0.04, 0.94);
+      underWinProb = clamp(un, 0.04, 0.94);
+      totalPushProb = clamp(pu, 0, 0.35);
+    } else {
+      const sigma = priors.totalScale || Math.max(0.9, (priors.total || 45) * 0.165);
+      totalPushProb = estimateIntegerPushProb(ev.domain || ev.sport, ev.odds.total, modelTotal, sigma, "total");
+      const rawOverProb = clamp(logistic(rawOverEdgePts / sigma), 0.1, 0.9);
+      overWinProb = rawOverProb * (1 - totalPushProb);
+      underWinProb = (1 - rawOverProb) * (1 - totalPushProb);
+    }
+    const side = overWinProb >= underWinProb ? "over" : "under";
     const price = side === "over" ? ev.odds.overPrice : ev.odds.underPrice;
     const totalDv = devig(ev.odds.overPrice, ev.odds.underPrice);
     if (price) {
@@ -2342,11 +3055,12 @@ function baseEventPrediction(ev) {
       const totalVoters = totalSignals.filter(s => s.key !== "totalAnchor" && s.prob != null);
       const totalConflicts = totalVoters.filter(s => s.agree && s.agree !== side).length;
       const totalConfidence = round(Math.min(confidence, 55));
+      const isTotalPregameActive = !isExpiredForPregameWorker(ev);
       let totalVerdict = "pass";
-      if (totalEv > 0.02 && totalConfidence >= CFG.MIN_CONFIDENCE) totalVerdict = "bet";
-      else if (totalEv > -0.01) totalVerdict = "lean";
+      if (isTotalPregameActive && totalEv > 0.02 && totalConfidence >= CFG.MIN_CONFIDENCE) totalVerdict = "bet";
+      else if (isTotalPregameActive && totalEv > -0.01) totalVerdict = "lean";
       const totalBand = bandFor(totalConfidence);
-      const totalStake = totalVerdict === "bet" && ev.status?.state === "pre" ? stakeUnits(p, price, totalConfidence, totalPushProb) : 0;
+      const totalStake = isTotalPregameActive && totalVerdict === "bet" ? stakeUnits(p, price, totalConfidence, totalPushProb) : 0;
 
       const totalRationale = [
         `Projected total ${projectedTotal} ${sportUnit} vs posted ${postedTotal} (${totalEdgePts > 0 ? "+" : ""}${totalEdgePts} ${sportUnit} toward ${side === "over" ? "Over" : "Under"}${totalPushProb > 0 ? `, push ${(totalPushProb * 100).toFixed(1)}%` : ""}).`,
@@ -2412,12 +3126,13 @@ function baseEventPrediction(ev) {
 
   const ranked = quotes.sort((a, b) => b.ev - a.ev);
   const best = ranked[0] || null;
-  const selectedMarketType = best?.market || "moneyline";
-  const activeMarket = markets[selectedMarketType] || markets.moneyline;
+  const fallbackPrimary = isThreeWaySoccer ? "1x2" : "moneyline";
+  const selectedMarketType = best?.market || fallbackPrimary;
+  const activeMarket = markets[selectedMarketType] || markets[fallbackPrimary] || markets.moneyline;
   const selected_pick = {
     market_type: selectedMarketType,
     selection: activeMarket.selection,
-    period: activeMarket.period || "full_game",
+    period: activeMarket.period || (selectedMarketType === "1x2" ? "regulation_90m" : "full_game"),
     line_value: activeMarket.posted_line ?? null,
     selection_side: activeMarket.selection_side || activeMarket.pick,
   };
@@ -2435,12 +3150,13 @@ function baseEventPrediction(ev) {
       pickName:
         activeMarket.pick === "over" ? "Over" :
         activeMarket.pick === "under" ? "Under" :
+        activeMarket.pick === "draw" ? "Draw (90m)" :
         activeMarket.pick === "home" ? ev.home.name : ev.away.name,
       line: activeMarket.posted_line ?? null,
       price: activeMarket.odds,
       american: activeMarket.american,
       prob: activeMarket.model_prob,
-      modelHomeProb: model,
+      modelHomeProb: isThreeWaySoccer && markets["1x2"]?.three_way_probs ? markets["1x2"].three_way_probs.home : model,
       impliedProb: activeMarket.market_devigged_prob,
       edge: chosenEdgeProb,
       edgePts: activeMarket.edge_pts ?? null,
@@ -2455,8 +3171,8 @@ function baseEventPrediction(ev) {
       marketSignals: selectedMarketType === "total" ? activeMarket.signals.map(s => s.key) : null,
       reasoning: activeMarket.rationale,
       conflicts: activeMarket.conflicts,
-      divergencePts: selectedMarketType === "moneyline" && divergenceGap != null ? round(divergenceGap * 100, 1) : null,
-      crossVenuePts: selectedMarketType === "moneyline" && crossGap != null ? round(crossGap * 100, 1) : null,
+      divergencePts: (selectedMarketType === "moneyline" || selectedMarketType === "1x2") && divergenceGap != null ? round(divergenceGap * 100, 1) : null,
+      crossVenuePts: (selectedMarketType === "moneyline" || selectedMarketType === "1x2") && crossGap != null ? round(crossGap * 100, 1) : null,
       dataQuality: activeMarket.data_quality,
       modelMargin: round(modelMargin, 1),
       alternatives: ranked.slice(1, 3).map(q => ({ market: q.market, pick: q.pick, line: q.line, price: q.price, implied: q.implied ?? null, ev: round(q.ev, 3) })),
@@ -2751,13 +3467,24 @@ async function fixturesForLeague(domain, league) {
   const tsdbAdapter = async () => {
     if (!league.tsdb) throw new Error("no-tsdb-sport");
     const out = [];
+    const targetLeagueLow = String(league.name || "").toLowerCase();
     for (const d of utcDates(2)) {
       try {
         const raws = await tsdbEvents(league.tsdb, d);
         for (const r of raws) {
-          if (league.country && r.strCountry && !/world|international/i.test(league.country)) {
-            const c = String(r.strCountry || "").toLowerCase();
-            if (c && !c.includes(league.country.toLowerCase())) continue;
+          // Strict competition ID / league-name guard so UCL and UEL never cross-contaminate on TSDB fallback
+          const strLg = String(r.strLeague || "").toLowerCase();
+          if (league.slug === "ucl") {
+            if (!strLg.includes("champions league") || strLg.includes("europa")) continue;
+          } else if (league.slug === "uel") {
+            if (!strLg.includes("europa league") || strLg.includes("champions") || strLg.includes("conference")) continue;
+          } else if (strLg && targetLeagueLow && !strLg.includes(targetLeagueLow) && !targetLeagueLow.includes(strLg)) {
+            if (league.country && r.strCountry && !/world|international/i.test(league.country)) {
+              const c = String(r.strCountry || "").toLowerCase();
+              if (!c.includes(league.country.toLowerCase())) continue;
+            } else {
+              continue;
+            }
           }
           const n = normalizeTsdb(r, domain, league);
           if (n) out.push(n);
@@ -2790,24 +3517,30 @@ function matchFdBoard(ev, board) {
   if (!board) return;
   const homeT = teamKey(ev.home.name);
   const awayT = teamKey(ev.away.name);
+  let fallbackEntry = null;
   for (const entry of board.values()) {
     const n = teamKey(entry.event.name);
-    const dateOk = Math.abs((entry.event.startTs || 0) - (ev.startTs || 0)) < 48 * 3600e3;
-    if (!dateOk) continue;
+    const diffMs = Math.abs((entry.event.startTs || 0) - (ev.startTs || 0));
+    if (diffMs >= 48 * 3600e3) continue;
     const homeHit = n.includes(homeT.slice(0, 8)) || homeT.includes(n.split("|")[0]?.slice(0, 8) || "~");
     const awayHit = n.includes(awayT.slice(0, 8)) || awayT.includes(n.slice(0, 8));
-    // CATALOG_V1 §3 — props attach even when no moneyline cleared applyFdOdds.
-    if (homeHit && awayHit) {
+    // Prefer canonical ±15-minute start-time match with both teams matched
+    if (homeHit && awayHit && diffMs <= CFG.CANONICAL_TIME_WINDOW_MS) {
       applyFdOdds(ev, entry);
       return applyFdProps(ev, entry);
     }
-    if (homeHit || awayHit) {
+    if (homeHit && awayHit && !fallbackEntry) {
+      fallbackEntry = entry;
+    } else if ((homeHit || awayHit) && !fallbackEntry) {
       const words = entry.event.name.toLowerCase().split(/\s+/);
       if (words.some(w => w.length > 4 && homeT.includes(w))) {
-        applyFdOdds(ev, entry);
-        return applyFdProps(ev, entry);
+        fallbackEntry = entry;
       }
     }
+  }
+  if (fallbackEntry) {
+    applyFdOdds(ev, fallbackEntry);
+    return applyFdProps(ev, fallbackEntry);
   }
 }
 
@@ -3055,10 +3788,15 @@ function replayEvent(raw, fallbackLeague) {
 /** Score one row. moneyline only: it is the market every fixture can carry, and the only
  *  one that grades from a final score without a second authority (invariant N4). */
 function replayRow(ev, actual) {
-  const p = baseEventPrediction(ev);
+  const res = baseEventPrediction(ev);
+  const p = res?.prediction || res;
   const pickHome = p.pick === "home";
   const homeWon = actual ? Number(actual.homeScore) > Number(actual.awayScore) : null;
-  const probHome = clamp(pickHome ? p.prob : 1 - p.prob, 0.001, 0.999);
+  const probHome = clamp(
+    Number.isFinite(p.modelHomeProb) ? p.modelHomeProb : pickHome ? p.prob : 1 - p.prob,
+    0.001,
+    0.999
+  );
   return {
     event: ev.name,
     league: ev.league,
@@ -3612,9 +4350,50 @@ async function assemble(params = {}) {
 const FEED_CACHE_KEY = p =>
   `feed:${p.domain || "all"}:${p.league || "-"}:${p.q || "-"}:${p.minConfidence || 0}:${p.market || "-"}:${p.verdict || "-"}`;
 
+function enforceStartTimeCutoffOnItems(items, now = Date.now()) {
+  if (!Array.isArray(items)) return [];
+  return items.map(ev => {
+    if (!isExpiredForPregameWorker(ev, now)) return ev;
+    const nextStatus =
+      ev.status?.state === "pre"
+        ? { ...ev.status, state: "in", detail: "LIVE / EXPIRED (cutoff reached)" }
+        : ev.status;
+    let nextMarkets = ev.markets;
+    if (ev.markets && typeof ev.markets === "object") {
+      nextMarkets = {};
+      for (const [k, m] of Object.entries(ev.markets)) {
+        nextMarkets[k] = m ? { ...m, verdict: "pass", stake_units: 0 } : m;
+      }
+    }
+    return {
+      ...ev,
+      status: nextStatus,
+      ...(nextMarkets ? { markets: nextMarkets } : {}),
+      prediction: ev.prediction
+        ? {
+            ...ev.prediction,
+            verdict: "pass",
+            stakeUnits: 0,
+          }
+        : ev.prediction,
+    };
+  });
+}
+
 async function getFeed(params) {
   const key = FEED_CACHE_KEY(params);
   const r = await cached(key, CFG.TTL.feed, () => assemble(params));
+  // Enforce hard 60s start-time cutoff even on cached responses (prevents 120s/600s TTL leakage)
+  if (r?.value?.items) {
+    let items = enforceStartTimeCutoffOnItems(r.value.items, Date.now());
+    if (params?.verdict) {
+      items = items.filter(ev => ev.prediction?.verdict === params.verdict);
+    }
+    r.value = {
+      ...r.value,
+      items,
+    };
+  }
   return r;
 }
 
@@ -3772,6 +4551,7 @@ ${outlines}
 function itemView(ev) {
   return {
     id: ev.id,
+    event_id: ev.event_id || ev.id,
     domain: ev.domain,
     domainLabel: DOMAIN_BY_KEY.get(ev.domain)?.label || ev.domain,
     sport: ev.sport,
@@ -3800,6 +4580,8 @@ function itemView(ev) {
     },
     // CATALOG_V1 §3 — additive; absent on every non-FanDuel fixture (invariant N1)
     props: ev.props || null,
+    selected_pick: ev.selected_pick || null,
+    markets: ev.markets || null,
     prediction: ev.prediction,
     sources: ev.sources,
     updated: new Date(ev.updated || Date.now()).toISOString(),
@@ -4276,6 +5058,11 @@ nav a{margin-right:12px;font-size:12.5px}
 function healthPayload() {
   const health = sourceHealth();
   const open = Object.values(health).filter(h => h.state === "open").length;
+  const contextFeedKeys = ["tsdb", "intel", "gozaddy"];
+  const degradedContextFeeds = contextFeedKeys.filter(k => {
+    const st = health[k]?.state;
+    return st === "open" || st === "failing";
+  });
   return {
     ok: open < 3,
     version: VERSION,
@@ -4285,6 +5072,8 @@ function healthPayload() {
     domains: DOMAINS.length,
     leagues: ALL_LEAGUES.length,
     warmCacheKeys: MEM.size,
+    contextCircuitOpen: degradedContextFeeds.length > 0,
+    degradedContextFeeds,
     // invariant N9 — presence only; the values never leave the worker
     keys: Object.fromEntries(Object.keys(KEYS).map(k => [k, keyed(k)])),
     subrequests: {
@@ -4386,21 +5175,36 @@ function sseStream(ctx, origin) {
         const tick = async () => {
           if (closed) return;
           try {
-            const { value, stale } = await getFeed({ limit: 20 });
-            send({
-              event: "movers",
-              data: {
-                ts: Date.now(),
-                stale,
-                items: (value.items || []).slice(0, 8).map(i => ({
+            const { value, stale } = await getFeed({ limit: 30 });
+            const now = Date.now();
+            const calibratedMovers = (value.items || [])
+              .filter(i => !isExpiredForPregameWorker(i, now))
+              .slice(0, 8)
+              .map(i => {
+                const c = calibrate(i);
+                return {
                   id: i.id,
                   name: i.name,
                   league: i.league,
                   confidence: i.prediction.confidence,
                   pick: i.prediction.pickName,
-                  prob: round(i.prediction.prob, 3),
-                  verdict: i.prediction.verdict,
-                })),
+                  prob: round(c.probCal, 3),
+                  ev: c.evCal,
+                  edge: c.edgeCal,
+                  market: c.market,
+                  american: c.american,
+                  startTs: i.startTs ?? null,
+                  verdict: c.actionable && c.refused.length === 0 ? "bet" : "pass",
+                  auditedStatus: c.actionable && c.refused.length === 0 ? "qualifies" : "pass",
+                  refusalGates: c.refused,
+                };
+              });
+            send({
+              event: "movers",
+              data: {
+                ts: now,
+                stale,
+                items: calibratedMovers,
               },
             });
             beat++;
@@ -4736,14 +5540,17 @@ const CAL = {
   // from the price than a heuristic total that has no scoring-rate feed behind it.
   LAMBDA_BY_MARKET: {
     moneyline: { fanduel: 0.55, espn: 0.45, none: 0.3 },
+    "1x2": { fanduel: 0.5, espn: 0.4, none: 0.28 },
+    draw_no_bet: { fanduel: 0.5, espn: 0.4, none: 0.28 },
     spread: { fanduel: 0.45, espn: 0.35, none: 0.25 },
     total: { fanduel: 0.3, espn: 0.25, none: 0.2 },
   },
+  MODEL_TEMP: 1.02, // calibrated standalone out-of-sample temperature scaling (Item 5)
   MAX_PLAUSIBLE_EDGE: 0.085, // >8.5 pts calibrated edge -> palp/model-error flag
   MAX_PLAUSIBLE_EV: 0.12, // >12% calibrated EV on the main line -> refuse/flag
   LAMBDA: { fanduel: 0.75, espn: 0.6, none: 0.4 },
   EDGE_GATE: { fanduel: 0.025, espn: 0.035 },
-  MIN_DATA_QUALITY: 0.35,
+  MIN_DATA_QUALITY: 0.80,
   PARLAY_HAIRCUT: 0.03,
   PARLAY_MARGIN: 0.96,
   PARLAY_KELLY: 0.15,
@@ -4760,7 +5567,7 @@ const DOMAIN_WORDS = {
   wnba: /\bwnba\b/i,
   mlb: /\bmlb\b|baseball/i,
   nhl: /\bnhl\b|hockey/i,
-  soccer: /\bsoccer\b|\bepl\b|premier league|champions league|la liga|serie a|bundesliga|ligue 1|\bmls\b|world cup/i,
+  soccer: /\bsoccer\b|\bepl\b|premier league|champions league|europa league|la liga|serie a|bundesliga|ligue 1|\bmls\b|world cup/i,
   mma: /\bufc\b|\bmma\b|mixed martial/i,
   boxing: /\bboxing\b|\bboxer\b/i,
   tennis: /\btennis\b|\batp\b|\bwta\b/i,
@@ -4772,28 +5579,76 @@ const DOMAIN_WORDS = {
   world: /geopolitic|world event|conflict|election result/i,
 };
 
-const americanToDecimal = a => (a == null ? null : a > 0 ? 1 + a / 100 : 1 + 100 / Math.abs(a));
+const americanToDecimal = a => americanToDec(a);
 
 function calibrate(ev) {
   const p = ev.prediction;
   const source = ev.odds?.source === "fanduel" ? "fanduel" : ev.odds?.source === "espn" ? "espn" : null;
-  const lambda = CAL.LAMBDA_BY_MARKET[p.market]?.[source || "none"] ?? CAL.LAMBDA[source || "none"];
+  const rawMarket = String(p.market || "").trim().toLowerCase();
+  const isOverUnderMisclassified =
+    ev.domain !== "markets" &&
+    ev.domain !== "world" &&
+    (rawMarket === "market" || /^(totals?|over[/_ -]?under|o\/u|game_total|total_points)$/i.test(rawMarket)) &&
+    (p.pick === "over" || p.pick === "under" || /\b(over|under|o\/u|total)\b/i.test(String(p.pickName || "")) || /^(totals?|over[/_ -]?under|o\/u|game_total|total_points)$/i.test(rawMarket));
+  const normalizedMarket = isOverUnderMisclassified ? "total" : rawMarket || p.market;
+  const isThreeWayTarget = normalizedMarket === "1x2" || (normalizedMarket === "moneyline" && (ev.domain === "soccer" || ev.odds?.drawMl != null));
+  const marketKey = isThreeWayTarget ? "1x2" : normalizedMarket;
+  const lambda = CAL.LAMBDA_BY_MARKET[marketKey]?.[source || "none"] ?? CAL.LAMBDA[source || "none"];
   const implied = p.impliedProb ?? null;
-  const probCal = implied != null ? clamp(implied + lambda * (p.prob - implied), 0.01, 0.99) : clamp(p.prob, 0.01, 0.99);
   const decimal = p.price != null ? americanToDecimal(p.price) : null;
-  const evCal = decimal ? probCal * (decimal - 1) - (1 - probCal) : null;
-  const edgeCal = implied != null ? probCal - implied : null;
+  const breakEven = decimal && decimal > 1 ? 1 / decimal : null;
+
+  // Hard sanity check: devig_prob MUST be strictly below break-even on a positive-vig book
+  const devigInvalid =
+    (isThreeWayTarget && ev.odds?.drawMl == null) ||
+    (implied != null && breakEven != null && implied >= breakEven - 1e-6);
+
+  // Step 1: Standalone out-of-sample temperature calibration
+  const rawThreeWay = ev.markets?.["1x2"]?.three_way_probs || null;
+  let tempCalProb = tempScaleProbWorker(p.prob, CAL.MODEL_TEMP);
+  let modelSpaceInvalid = false;
+  if (isThreeWayTarget) {
+    if (
+      rawThreeWay &&
+      Math.abs(rawThreeWay.home + rawThreeWay.draw + rawThreeWay.away - 1) <= 0.005
+    ) {
+      const [ch, cd, ca] = tempScaleThreeWayWorker([rawThreeWay.home, rawThreeWay.draw, rawThreeWay.away], CAL.MODEL_TEMP);
+      tempCalProb = p.pick === "home" ? ch : p.pick === "draw" ? cd : ca;
+    } else {
+      modelSpaceInvalid = true;
+    }
+  }
+
+  // Step 2: Log-odds pooling ONLY after verified matched probability space & devig < BE
+  const probCal =
+    implied != null && !devigInvalid && !modelSpaceInvalid
+      ? blendLogOddsWorker(tempCalProb, implied, lambda)
+      : tempCalProb;
+  const evCal = decimal && !devigInvalid && !modelSpaceInvalid ? probCal * (decimal - 1) - (1 - probCal) : null;
+  const edgeCal = implied != null && !devigInvalid ? probCal - implied : null;
 
   // Totals are not a side question: compare over/under and count only total-scoped
   // voters. Side signals, and the ML-shaped modelHomeProb, must not grade them.
-  const isTotal = p.market === "total";
-  const pickSide = isTotal ? p.pick : p.modelHomeProb >= 0.5 ? "home" : "away";
-  const nonMarket = (p.signals || []).filter(s => s.key !== "market" && s.prob != null && (!isTotal || s.scope === "total"));
+  const isTotal = marketKey === "total" || marketKey === "team_total";
+  const pickSide = isTotal ? p.pick : p.pick || (p.modelHomeProb >= 0.5 ? "home" : "away");
+  const nonMarket = (p.signals || []).filter(s => s.key !== "market" && s.prob != null && (!isTotal || s.scope === "total" || s.scope === "team_total"));
   const aligned = nonMarket.filter(s => s.agree === pickSide).length;
   const dissent = isTotal ? nonMarket.filter(s => s.agree && s.agree !== pickSide).length : p.conflicts || nonMarket.filter(s => s.agree && s.agree !== pickSide).length;
   const netAgreement = nonMarket.length ? round((aligned - dissent) / nonMarket.length, 2) : null;
 
+  const signCheck = checkSpreadMoneylineSignSanityWorker({
+    homeMl: ev.odds?.homeMl,
+    awayMl: ev.odds?.awayMl,
+    homeSpread: ev.odds?.spread,
+    homeTeam: ev.home?.name,
+    awayTeam: ev.away?.name,
+  });
+
   const refused = [];
+  if (ev.odds?.signMismatch || !signCheck.ok) refused.push("sign-mismatch");
+  if (devigInvalid) refused.push("devig-invariant-violation");
+  if (modelSpaceInvalid) refused.push("model-space-mismatch");
+  if (evCal != null && evCal > 0 && edgeCal != null && edgeCal <= 0) refused.push("devig-invariant-violation");
   if (!source) refused.push("model-only");
   if ((p.dataQuality ?? 0) < CAL.MIN_DATA_QUALITY) refused.push("thin-data");
   if (isTotal && nonMarket.length === 0) refused.push("no-total-signals");
@@ -4803,7 +5658,7 @@ function calibrate(ev) {
   if ((edgeCal != null && edgeCal > CAL.MAX_PLAUSIBLE_EDGE) || (evCal != null && evCal > CAL.MAX_PLAUSIBLE_EV)) {
     refused.push("palp-or-model-outlier");
   }
-  if (ev.startTs < Date.now() && ev.status?.state !== "pre") refused.push("already-started");
+  if (isExpiredForPregameWorker(ev)) refused.push("live-or-expired");
   if (sourceHealth().fanduel?.state === "open") refused.push("market-circuit-open");
 
   return {
@@ -4812,20 +5667,20 @@ function calibrate(ev) {
     league: ev.leagueName,
     startTs: ev.startTs,
     pick: p.pickName,
-    market: p.market,
+    market: marketKey,
     line: p.line,
     american: p.american,
     decimal: decimal ? round(decimal, 3) : null,
     prob: round(p.prob, 3),
     probCal: round(probCal, 3),
-    impliedProb: implied != null ? round(implied, 3) : null,
+    impliedProb: implied != null && !devigInvalid ? round(implied, 3) : null,
     edgeCal: edgeCal != null ? round(edgeCal, 4) : null,
     ev: p.ev,
     evCal: evCal != null ? round(evCal, 4) : null,
     confidence: p.confidence,
     band: p.band,
-    verdict: p.verdict,
-    stakeUnits: p.stakeUnits,
+    verdict: refused.length === 0 ? p.verdict : "pass",
+    stakeUnits: refused.length === 0 ? p.stakeUnits : 0,
     dataQuality: p.dataQuality,
     aligned,
     dissent,
@@ -5259,6 +6114,7 @@ export const __internals = {
   skyIdFor,
   skyNews, settleEvent, propBucket, propThreshold, COST,
   baseEventPrediction, matchesEventTeam, teamTokens, enrichEvent, calibrate,
+  enforceStartTimeCutoffOnItems, isExpiredForPregameWorker,
   midOf, nameMatch, tickerPair, venueFor, kalshiBoard, venueAttach, VENUE_LEAGUES,
   KEYS, keyFor, keyed, secondBookBoard, replayRun, replayMetrics, replayEvent, REPLAY_FIXTURES, bookPref: BOOK_PREF, secondBookQuote, pairKey, SECOND_BOOK_LEAGUES,
   setVenueLeagues(m) { VENUE_LEAGUES = m; },

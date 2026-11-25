@@ -333,6 +333,203 @@ export function matchTwoWayOutcomes<T>(
 }
 
 // ============================================================================
+// PRE-CALIBRATION MONEYLINE-TO-SPREAD SIGN SANITY CHECK
+// ============================================================================
+
+export interface SpreadMoneylineSignCheckInput {
+  homeMl?: number | null;
+  awayMl?: number | null;
+  homeSpread?: number | null;
+  awaySpread?: number | null;
+  homeTeam?: string | null;
+  awayTeam?: string | null;
+}
+
+export interface SpreadMoneylineSignCheckResult {
+  ok: boolean;
+  code: 'SIGN_MISMATCH' | null;
+  reason: string | null;
+}
+
+/**
+ * Pre-calibration Moneyline-to-Spread Sign Sanity Check.
+ * Quarantines any line where consensus moneyline favorite/underdog polarity contradicts
+ * the ingested spread sign (commonly caused by neutral-site home/away swaps across feeds).
+ */
+export function checkMoneylineSpreadSignSanity(
+  input: SpreadMoneylineSignCheckInput
+): SpreadMoneylineSignCheckResult {
+  const { homeMl, awayMl, homeSpread, awaySpread, homeTeam, awayTeam } = input;
+  const hLabel = homeTeam || 'Home';
+  const aLabel = awayTeam || 'Away';
+
+  const hasHomeSpread = typeof homeSpread === 'number' && Number.isFinite(homeSpread);
+  const hasAwaySpread = typeof awaySpread === 'number' && Number.isFinite(awaySpread);
+
+  // Opposite-side spreads must be exact negatives of each other
+  if (hasHomeSpread && hasAwaySpread && Math.abs(homeSpread + awaySpread) > 0.01) {
+    return {
+      ok: false,
+      code: 'SIGN_MISMATCH',
+      reason: `SIGN_MISMATCH: opposing spreads do not sum to zero (${hLabel} ${homeSpread > 0 ? '+' : ''}${homeSpread}, ${aLabel} ${awaySpread > 0 ? '+' : ''}${awaySpread}).`,
+    };
+  }
+
+  const effectiveHomeSpread = hasHomeSpread
+    ? homeSpread
+    : hasAwaySpread
+      ? -awaySpread
+      : null;
+
+  if (effectiveHomeSpread == null) {
+    return { ok: true, code: null, reason: null };
+  }
+
+  const hasHomeMl = typeof homeMl === 'number' && Number.isFinite(homeMl) && homeMl !== 0;
+  const hasAwayMl = typeof awayMl === 'number' && Number.isFinite(awayMl) && awayMl !== 0;
+
+  if (hasHomeMl && hasAwayMl) {
+    // Any negative ML favorite paired with a positive ML underdog (or strictly stronger ML favorite <= -125)
+    // must never carry a positive underdog spread (>= +0.5), and vice versa.
+    const homeClearlyFav = (homeMl <= -105 && awayMl >= 100) || (homeMl <= -125 && homeMl < awayMl);
+    const awayClearlyFav = (awayMl <= -105 && homeMl >= 100) || (awayMl <= -125 && awayMl < homeMl);
+
+    if (homeClearlyFav && effectiveHomeSpread >= 0.5) {
+      return {
+        ok: false,
+        code: 'SIGN_MISMATCH',
+        reason: `SIGN_MISMATCH: ${hLabel} is moneyline favorite (${homeMl}) vs ${aLabel} (${awayMl > 0 ? `+${awayMl}` : awayMl}), but ingested spread prices ${hLabel} as underdog (+${effectiveHomeSpread}).`,
+      };
+    }
+
+    if (awayClearlyFav && effectiveHomeSpread <= -0.5) {
+      return {
+        ok: false,
+        code: 'SIGN_MISMATCH',
+        reason: `SIGN_MISMATCH: ${aLabel} is moneyline favorite (${awayMl}) vs ${hLabel} (${homeMl > 0 ? `+${homeMl}` : homeMl}), but ingested spread prices ${hLabel} as favorite (${effectiveHomeSpread}).`,
+      };
+    }
+  } else if (hasHomeMl) {
+    if (homeMl <= -120 && effectiveHomeSpread >= 0.5) {
+      return {
+        ok: false,
+        code: 'SIGN_MISMATCH',
+        reason: `SIGN_MISMATCH: ${hLabel} ML ${homeMl} (favorite) contradicts underdog spread +${effectiveHomeSpread}.`,
+      };
+    }
+    if (homeMl >= 120 && effectiveHomeSpread <= -0.5) {
+      return {
+        ok: false,
+        code: 'SIGN_MISMATCH',
+        reason: `SIGN_MISMATCH: ${hLabel} ML +${homeMl} (underdog) contradicts favorite spread ${effectiveHomeSpread}.`,
+      };
+    }
+  } else if (hasAwayMl) {
+    if (awayMl <= -120 && effectiveHomeSpread <= -0.5) {
+      return {
+        ok: false,
+        code: 'SIGN_MISMATCH',
+        reason: `SIGN_MISMATCH: ${aLabel} ML ${awayMl} (favorite) contradicts ${hLabel} favorite spread ${effectiveHomeSpread}.`,
+      };
+    }
+    if (awayMl >= 120 && effectiveHomeSpread >= 0.5) {
+      return {
+        ok: false,
+        code: 'SIGN_MISMATCH',
+        reason: `SIGN_MISMATCH: ${aLabel} ML +${awayMl} (underdog) contradicts ${hLabel} underdog spread +${effectiveHomeSpread}.`,
+      };
+    }
+  }
+
+  return { ok: true, code: null, reason: null };
+}
+
+// ============================================================================
+// CANONICAL CROSS-PROVIDER EVENT MATCHING (±15m WINDOW + NEUTRAL-SITE SWAPS)
+// ============================================================================
+
+export const CANONICAL_TIME_WINDOW_MS = 15 * 60_000;
+
+export interface CanonicalEventDescriptor {
+  homeTeam: string;
+  awayTeam: string;
+  homeTeamId?: string | null;
+  awayTeamId?: string | null;
+  start?: string | null;
+  startTs?: number | null;
+}
+
+export interface CanonicalEventMatchResult {
+  matched: boolean;
+  swapped: boolean;
+  timeDiffMs: number | null;
+  matchMethod: 'team_id' | 'team_name' | 'none';
+}
+
+function parseEventStartMs(desc: CanonicalEventDescriptor): number | null {
+  if (typeof desc.startTs === 'number' && Number.isFinite(desc.startTs) && desc.startTs > 0) {
+    return desc.startTs;
+  }
+  if (desc.start) {
+    const parsed = Date.parse(desc.start);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
+function normalizeTeamId(id: string | null | undefined): string {
+  return String(id || '').trim().toLowerCase();
+}
+
+/**
+ * Standardizes cross-provider event joins by matching on canonical team_id (preferred)
+ * or strict normalized team names — handling neutral-site home/away swaps — within
+ * a ±15-minute commence_time window when timestamps are available.
+ */
+export function matchCanonicalEvent(
+  a: CanonicalEventDescriptor,
+  b: CanonicalEventDescriptor,
+  opts?: { maxTimeDiffMs?: number }
+): CanonicalEventMatchResult {
+  const maxTimeDiffMs = opts?.maxTimeDiffMs ?? CANONICAL_TIME_WINDOW_MS;
+  const aMs = parseEventStartMs(a);
+  const bMs = parseEventStartMs(b);
+  const timeDiffMs = aMs != null && bMs != null ? Math.abs(aMs - bMs) : null;
+
+  if (timeDiffMs != null && timeDiffMs > maxTimeDiffMs) {
+    return { matched: false, swapped: false, timeDiffMs, matchMethod: 'none' };
+  }
+
+  // 1. Canonical team_id match (direct or neutral-site swapped)
+  const aHomeId = normalizeTeamId(a.homeTeamId);
+  const aAwayId = normalizeTeamId(a.awayTeamId);
+  const bHomeId = normalizeTeamId(b.homeTeamId);
+  const bAwayId = normalizeTeamId(b.awayTeamId);
+
+  if (aHomeId && aAwayId && bHomeId && bAwayId && aHomeId !== aAwayId && bHomeId !== bAwayId) {
+    if (aHomeId === bHomeId && aAwayId === bAwayId) {
+      return { matched: true, swapped: false, timeDiffMs, matchMethod: 'team_id' };
+    }
+    if (aHomeId === bAwayId && aAwayId === bHomeId) {
+      return { matched: true, swapped: true, timeDiffMs, matchMethod: 'team_id' };
+    }
+  }
+
+  // 2. Strict team name match (direct or neutral-site swapped)
+  const directMatch = teamsMatchStrict(a.homeTeam, b.homeTeam) && teamsMatchStrict(a.awayTeam, b.awayTeam);
+  if (directMatch) {
+    return { matched: true, swapped: false, timeDiffMs, matchMethod: 'team_name' };
+  }
+
+  const swappedMatch = teamsMatchStrict(a.homeTeam, b.awayTeam) && teamsMatchStrict(a.awayTeam, b.homeTeam);
+  if (swappedMatch) {
+    return { matched: true, swapped: true, timeDiffMs, matchMethod: 'team_name' };
+  }
+
+  return { matched: false, swapped: false, timeDiffMs, matchMethod: 'none' };
+}
+
+// ============================================================================
 // MAIN-LINE MARKET FILTERS (REJECT ALT / PERIOD / PROP CONTAMINATION)
 // ============================================================================
 
@@ -410,6 +607,9 @@ const FINAL_STATUS_SET = new Set([
 ]);
 const PREGAME_STATUS_SET = new Set(['pre', 'scheduled', 'not_started', 'upcoming', 'not-started']);
 
+/** Hard pre-game cutoff buffer: pre-game picks expire 60 seconds before commence_time */
+export const PREGAME_CUTOFF_BUFFER_MS = 60_000;
+
 export function normalizeEventLifecycleStatus(
   status?: string | null,
   start?: string | null,
@@ -428,7 +628,7 @@ export function normalizeEventLifecycleStatus(
         : NaN;
 
   if (Number.isFinite(commenceMs)) {
-    if (commenceMs > nowMs) return 'scheduled';
+    if (commenceMs - nowMs > PREGAME_CUTOFF_BUFFER_MS) return 'scheduled';
     // Started more than 5 hours ago with no explicit live marker -> treat as final
     if (nowMs - commenceMs > 5 * 3_600_000) return 'final';
     return 'in_progress';
@@ -440,15 +640,17 @@ export function normalizeEventLifecycleStatus(
 
 /**
  * Strict pre-game gate: requires pre-game status (scheduled / not_started / pre)
- * AND commenceTimeMs strictly in the future (> nowMs).
+ * AND commence_time strictly beyond the 60-second pre-start cutoff (now < commence_time - 60s).
  */
 export function isPregameEvent(input: {
   status?: string | null;
   start?: string | null;
   startTs?: number | null;
   nowMs?: number;
+  cutoffBufferMs?: number;
 }): boolean {
   const nowMs = input.nowMs ?? Date.now();
+  const bufferMs = input.cutoffBufferMs ?? PREGAME_CUTOFF_BUFFER_MS;
   const s = String(input.status || '').trim().toLowerCase();
   if (s && !PREGAME_STATUS_SET.has(s)) return false;
 
@@ -460,7 +662,7 @@ export function isPregameEvent(input: {
         : NaN;
 
   if (!Number.isFinite(commenceMs)) return false;
-  return commenceMs > nowMs;
+  return commenceMs - nowMs > bufferMs;
 }
 
 export function isLiveInProgressEvent(input: {
@@ -572,6 +774,7 @@ const DISPLAY_LEAGUE_BY_DOMAIN: Record<string, string> = {
   soccer: 'Soccer',
   epl: 'Premier League',
   ucl: 'UEFA Champions League',
+  uel: 'UEFA Europa League',
   mls: 'MLS',
   mma: 'UFC / MMA',
   ufc: 'UFC / MMA',
@@ -593,6 +796,8 @@ export function resolveDisplayLeague(domain?: string | null, rawLeague?: string 
     if (rawLow === 'basketball_nba') return 'NBA';
     if (rawLow === 'icehockey_nhl') return 'NHL';
     if (rawLow === 'baseball_mlb') return 'MLB';
+    if (rawLow === 'ucl' || rawLow === 'uefa.champions' || rawLow === 'soccer_uefa_champs_league') return 'UEFA Champions League';
+    if (rawLow === 'uel' || rawLow === 'uefa.europa' || rawLow === 'soccer_uefa_europa_league') return 'UEFA Europa League';
     return cleanedRaw;
   }
   const domLow = String(domain || '').trim().toLowerCase();

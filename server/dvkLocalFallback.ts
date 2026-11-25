@@ -5,10 +5,10 @@ import type {
   PredictionItem,
   PredictionSignal,
 } from '../src/types/prediction.ts';
-import { enforceMarketIsolationOnItem } from '../src/lib/marketIsolation.ts';
+import { enforceMarketIsolationOnItem, isPregameCutoffExpired } from '../src/lib/marketIsolation.ts';
 import { evaluateSportMarketDistribution, scoringUnitForSport } from '../src/lib/spec/sportModels.ts';
 import { americanToDecimal, multiplicativeDevigTwoWay } from './dvkMath.ts';
-import { matchTwoWayOutcomes, teamsMatchStrict } from './teamMatching.ts';
+import { checkMoneylineSpreadSignSanity, matchTwoWayOutcomes, teamsMatchStrict } from './teamMatching.ts';
 
 /**
  * Faithful Node.js fallback implementation of bets_worker.js's ESPN + FanDuel pipeline.
@@ -106,8 +106,38 @@ export const SUPPORTED_FALLBACK_SPORTS: Record<string, SportConfig> = {
 const domainCache = new Map<string, { items: PredictionItem[]; expiresAt: number }>();
 const localEventStore = new Map<string, PredictionItem>();
 
+function applyFallbackCutoff(item: PredictionItem, nowMs = Date.now()): PredictionItem {
+  if (
+    !isPregameCutoffExpired({
+      startTs: item.startTs,
+      start: item.start,
+      statusState: item.status?.state,
+      domain: item.domain,
+      nowMs,
+    })
+  ) {
+    return item;
+  }
+  let nextMarkets = item.markets;
+  if (item.markets) {
+    nextMarkets = Object.fromEntries(
+      Object.entries(item.markets).map(([k, m]) => [k, m ? { ...m, verdict: 'pass' as const, stake_units: 0 } : m])
+    );
+  }
+  return {
+    ...item,
+    status:
+      item.status?.state === 'pre'
+        ? { ...item.status, state: 'in', detail: 'LIVE / EXPIRED (cutoff reached)' }
+        : item.status,
+    ...(nextMarkets ? { markets: nextMarkets } : {}),
+    prediction: { ...item.prediction, verdict: 'pass', stakeUnits: 0 },
+  };
+}
+
 export function getLocalFallbackEventById(id: string): PredictionItem | null {
-  return localEventStore.get(id) ?? null;
+  const item = localEventStore.get(id);
+  return item ? applyFallbackCutoff(item, Date.now()) : null;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -344,12 +374,21 @@ function buildFdOdds(homeName: string, awayName: string, fdEntry: FdBoardEntry):
   const totalR = fdEntry.markets['TOTAL_POINTS_(OVER/UNDER)'] || [];
 
   const dv = multiplicativeDevigTwoWay(homeR?.american, awayR?.american);
+  // CRITICAL: Bind spread runners strictly by canonical team name (no positional side hints)
   const spreadMatched = matchTwoWayOutcomes(spreadR, homeName, awayName, {
     getLabel: (r) => r.name || '',
-    getSideHint: (r) => (r.side === 'HOME' ? 'home' : r.side === 'AWAY' ? 'away' : null),
   });
   const homeSpread = spreadMatched?.home ?? null;
   const awaySpread = spreadMatched?.away ?? null;
+
+  const signCheck = checkMoneylineSpreadSignSanity({
+    homeMl: homeR?.american ?? null,
+    awayMl: awayR?.american ?? null,
+    homeSpread: homeSpread?.handicap ?? null,
+    awaySpread: awaySpread?.handicap ?? null,
+    homeTeam: homeName,
+    awayTeam: awayName,
+  });
 
   const overR =
     totalR.find((r) => r.name.toLowerCase().startsWith('o') || r.side?.toLowerCase() === 'over') ||
@@ -364,9 +403,10 @@ function buildFdOdds(homeName: string, awayName: string, fdEntry: FdBoardEntry):
     homeMl: homeR?.american ?? null,
     awayMl: awayR?.american ?? null,
     implied: dv ? { home: dv.probA, away: dv.probB, vig: dv.vig } : null,
-    spread: homeSpread?.handicap ?? null,
-    spreadHomePrice: homeSpread?.american ?? null,
-    spreadAwayPrice: awaySpread?.american ?? null,
+    spread: signCheck.ok ? (homeSpread?.handicap ?? null) : null,
+    spreadHomePrice: signCheck.ok ? (homeSpread?.american ?? null) : null,
+    spreadAwayPrice: signCheck.ok ? (awaySpread?.american ?? null) : null,
+    signMismatch: signCheck.ok ? null : signCheck.reason,
     total: overR?.handicap ?? underR?.handicap ?? null,
     overPrice: overR?.american ?? null,
     underPrice: underR?.american ?? null,
@@ -382,7 +422,13 @@ function buildEspnEmbeddedOdds(rawOdds: Record<string, unknown> | undefined): Ev
   const homeMl = typeof homeTeamOdds?.moneyLine === 'number' ? homeTeamOdds.moneyLine : null;
   const awayMl = typeof awayTeamOdds?.moneyLine === 'number' ? awayTeamOdds.moneyLine : null;
   const dv = multiplicativeDevigTwoWay(homeMl, awayMl);
-  const spread = typeof rawOdds.spread === 'number' ? rawOdds.spread : null;
+  const rawSpread = typeof rawOdds.spread === 'number' ? rawOdds.spread : null;
+  const signCheck = checkMoneylineSpreadSignSanity({
+    homeMl,
+    awayMl,
+    homeSpread: rawSpread,
+  });
+  const spread = signCheck.ok ? rawSpread : null;
   const total = typeof rawOdds.overUnder === 'number' ? rawOdds.overUnder : null;
   const overPrice = typeof rawOdds.overOdds === 'number' ? rawOdds.overOdds : total != null ? -110 : null;
   const underPrice = typeof rawOdds.underOdds === 'number' ? rawOdds.underOdds : total != null ? -110 : null;
@@ -397,8 +443,13 @@ function buildEspnEmbeddedOdds(rawOdds: Record<string, unknown> | undefined): Ev
     awayMl,
     implied: dv ? { home: dv.probA, away: dv.probB, vig: dv.vig } : null,
     spread,
-    spreadHomePrice: typeof homeTeamOdds?.spreadOdds === 'number' ? homeTeamOdds.spreadOdds : spread != null ? -110 : null,
-    spreadAwayPrice: typeof awayTeamOdds?.spreadOdds === 'number' ? awayTeamOdds.spreadOdds : spread != null ? -110 : null,
+    spreadHomePrice: signCheck.ok
+      ? (typeof homeTeamOdds?.spreadOdds === 'number' ? homeTeamOdds.spreadOdds : spread != null ? -110 : null)
+      : null,
+    spreadAwayPrice: signCheck.ok
+      ? (typeof awayTeamOdds?.spreadOdds === 'number' ? awayTeamOdds.spreadOdds : spread != null ? -110 : null)
+      : null,
+    signMismatch: signCheck.ok ? null : signCheck.reason,
     total,
     overPrice,
     underPrice,
@@ -426,14 +477,15 @@ function runWorkerEnsemble(
   awayRecStr: string | null,
   odds: EventOdds | null,
   statusState: string,
-  teamInjuries: InjuryContextItem[] = []
+  teamInjuries: InjuryContextItem[] = [],
+  neutralSite = false
 ): PredictionItem['prediction'] {
   const hRec = parseRecord(homeRecStr);
   const aRec = parseRecord(awayRecStr);
 
   const homeRating = 1500 + ((hRec.pct ?? 0.5) - 0.5) * 420 * Math.min(1, hRec.games / 8);
   const awayRating = 1500 + ((aRec.pct ?? 0.5) - 0.5) * 420 * Math.min(1, aRec.games / 8);
-  const ha = cfg.priors.ha;
+  const ha = neutralSite ? 0 : cfg.priors.ha;
 
   const eloHomeProb = 1 / (1 + Math.pow(10, -(homeRating + ha - awayRating) / 400));
   const ratingQuality = clamp(Math.min(hRec.games, aRec.games) / 10, 0.15, 0.9);
@@ -444,13 +496,17 @@ function runWorkerEnsemble(
   signals.push({
     key: 'rating',
     label: 'Season strength (Elo-class)',
-    weight: 0.3,
+    weight: 0.10,
     quality: round(ratingQuality, 2),
     prob: round(eloHomeProb, 3),
     agree: eloHomeProb >= 0.5 ? 'home' : 'away',
-    detail: `Home ${Math.round(homeRating)} vs ${Math.round(awayRating)} (+${ha} home adj). Records ${
-      homeRecStr || 'n/a'
-    } / ${awayRecStr || 'n/a'}.`,
+    detail: neutralSite
+      ? `Neutral site ${Math.round(homeRating)} vs ${Math.round(awayRating)} (0 home adj). Records ${
+          homeRecStr || 'n/a'
+        } / ${awayRecStr || 'n/a'}.`
+      : `Home ${Math.round(homeRating)} vs ${Math.round(awayRating)} (+${ha} home adj). Records ${
+          homeRecStr || 'n/a'
+        } / ${awayRecStr || 'n/a'}.`,
     samples: [],
   });
   if (hRec.games > 0 && aRec.games > 0) dataPoints++;
@@ -460,7 +516,7 @@ function runWorkerEnsemble(
     signals.push({
       key: 'form',
       label: 'Recent form',
-      weight: 0.12,
+      weight: 0.04,
       quality: 0.45,
       prob: round(formProb, 3),
       agree: formProb >= 0.5 ? 'home' : 'away',
@@ -473,7 +529,7 @@ function runWorkerEnsemble(
     signals.push({
       key: 'profile',
       label: 'Scoring profile',
-      weight: 0.08,
+      weight: 0.03,
       quality: 0.4,
       prob: round(profileProb, 3),
       agree: profileProb >= 0.5 ? 'home' : 'away',
@@ -490,7 +546,7 @@ function runWorkerEnsemble(
     signals.push({
       key: 'market',
       label: `Market consensus (${odds.provider})`,
-      weight: 0.42,
+      weight: 0.72,
       quality: round(clamp(1 - (market.vig || 0) * 6, 0.35, 1), 2),
       prob: round(market.home, 3),
       agree: market.home >= 0.5 ? 'home' : 'away',
@@ -503,20 +559,31 @@ function runWorkerEnsemble(
     dataPoints++;
   }
 
-  // Ensemble aggregation matching bets_worker.js lines 1372-1380
+  // Calibrated log-odds ensemble pooling (avoids linear probability compression toward 0.50)
+  const logit = (p: number) => {
+    const c = clamp(p, 0.03, 0.97);
+    return Math.log(c / (1 - c));
+  };
+  const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
   const usable = signals.filter((s) => s.prob != null && s.weight > 0);
   const wsum = usable.reduce((acc, s) => acc + s.weight * (0.35 + 0.65 * s.quality), 0);
-  let model = 0.5;
+  let model = market ? clamp(market.home, 0.04, 0.96) : 0.5;
   if (wsum > 0) {
-    model =
-      usable.reduce((acc, s) => acc + (s.prob as number) * s.weight * (0.35 + 0.65 * s.quality), 0) /
+    const weightedLogOdds =
+      usable.reduce((acc, s) => acc + logit(s.prob as number) * s.weight * (0.35 + 0.65 * s.quality), 0) /
       wsum;
+    model = clamp(sigmoid(weightedLogOdds), 0.03, 0.97);
   }
 
   const coverage = clamp(dataPoints / 5, 0, 1);
   const dataQuality = clamp(coverage * 0.6 + (market ? 0.3 : 0), 0.05, 1);
   const shrink = 1 - (1 - dataQuality) * 0.42;
-  model = clamp(0.5 + (model - 0.5) * shrink, 0.04, 0.96);
+  if (market && Number.isFinite(market.home)) {
+    const mAnchor = clamp(market.home, 0.04, 0.96);
+    model = clamp(sigmoid((1 - shrink) * logit(mAnchor) + shrink * logit(model)), 0.04, 0.96);
+  } else {
+    model = clamp(0.5 + (model - 0.5) * shrink, 0.04, 0.96);
+  }
 
   const pickSide: 'home' | 'away' = model >= 0.5 ? 'home' : 'away';
   const voters = usable.filter((s) => s.key !== 'market');
@@ -564,13 +631,28 @@ function runWorkerEnsemble(
   }
 
   const rawModelMargin = (homeRating + ha - awayRating) / cfg.priors.marginScale;
+  const spreadSigma = Math.max(2.2, cfg.priors.total * 0.16);
+  const marketAnchorMargin =
+    odds?.spread != null && !odds?.signMismatch
+      ? -odds.spread
+      : market && Number.isFinite(market.home)
+        ? logit(market.home) * spreadSigma * 0.58
+        : null;
+  const hasReliableRecordSample = hRec.games >= 10 && aRec.games >= 10;
+  const isBlowoutInwardPull =
+    marketAnchorMargin != null &&
+    Math.abs(marketAnchorMargin) >= 1.25 * spreadSigma &&
+    Math.abs(rawModelMargin) < Math.abs(marketAnchorMargin);
+  const residualSlope = isBlowoutInwardPull ? 0.05 * dataQuality : 0.10 * dataQuality;
+  const boundedMarginResidual =
+    marketAnchorMargin != null && hasReliableRecordSample
+      ? clamp((rawModelMargin - marketAnchorMargin) * residualSlope, -0.25 * spreadSigma, 0.25 * spreadSigma)
+      : 0;
   const modelMargin =
-    odds?.spread != null
-      ? rawModelMargin * 0.35 + -odds.spread * 0.65
-      : rawModelMargin;
+    marketAnchorMargin != null ? marketAnchorMargin + boundedMarginResidual : rawModelMargin;
 
   let spreadPushProb = 0;
-  if (odds?.spread != null) {
+  if (odds?.spread != null && !odds?.signMismatch) {
     const edgePts = modelMargin + odds.spread;
     const side = edgePts >= 0 ? 'home' : 'away';
     const spreadLine = side === 'home' ? odds.spread : -odds.spread;
@@ -714,13 +796,40 @@ function runWorkerEnsemble(
           ? homeName
           : awayName;
 
-  const reasoning: string[] = [
+  const isSpreadLike =
+    best?.market === 'spread' || best?.market === 'puck_line' || best?.market === 'run_line';
+
+  const selectedSpreadMargin = isSpreadLike
+    ? round(best?.pick === 'away' ? -modelMargin : modelMargin, 1)
+    : null;
+  const spreadEdgePts =
+    isSpreadLike && selectedSpreadMargin != null && best?.line != null
+      ? round(selectedSpreadMargin + best.line, 1)
+      : null;
+
+  const reasoning: string[] = [];
+  if (isSpreadLike && selectedSpreadMargin != null && best?.line != null) {
+    const marginSigned = `${selectedSpreadMargin > 0 ? '+' : ''}${selectedSpreadMargin}`;
+    const signedLine = `${best.line > 0 ? '+' : ''}${best.line}`;
+    const marginDesc =
+      selectedSpreadMargin < 0
+        ? `projected loss by ${Math.abs(selectedSpreadMargin).toFixed(1)} ${sportUnit}`
+        : selectedSpreadMargin > 0
+          ? `projected win by ${selectedSpreadMargin.toFixed(1)} ${sportUnit}`
+          : `projected pick'em`;
+    const cushionText =
+      spreadEdgePts != null ? ` (${spreadEdgePts > 0 ? '+' : ''}${spreadEdgePts} ${sportUnit} cushion)` : '';
+    reasoning.push(
+      `${pickName} projected margin ${marginSigned} ${sportUnit} (${marginDesc}) vs posted ${pickName} ${signedLine}${cushionText}.`
+    );
+  }
+  reasoning.push(
     `${pickSide === 'home' ? homeName : awayName} rated ${Math.round(
       probability * 100
     )}% to win by the side ensemble (${agree} independent signals aligned, ${dissent} dissenting)${
       best && best.market !== 'moneyline' ? ` — side read only, the pick is a ${best.market}` : ''
-    }.`,
-  ];
+    }.`
+  );
   if (market && edge != null) {
     reasoning.push(
       `Market says ${Math.round((implied ?? 0.5) * 100)}% — model ${
@@ -749,9 +858,6 @@ function runWorkerEnsemble(
     ev: round(q.ev, 3),
   }));
 
-  const isSpreadLike =
-    best?.market === 'spread' || best?.market === 'puck_line' || best?.market === 'run_line';
-
   return {
     market: best?.market || 'moneyline',
     pick: best?.pick || pickSide,
@@ -773,7 +879,7 @@ function runWorkerEnsemble(
       best?.market === 'total'
         ? best.modelTotal ?? null
         : isSpreadLike
-          ? round(modelMargin, 1)
+          ? round(best.pick === 'away' ? -modelMargin : modelMargin, 1)
           : null,
     ev: best?.ev ?? null,
     confidence: Math.round(confidence),
@@ -798,7 +904,8 @@ export async function fetchLocalFallbackDomain(domainKey: string): Promise<Predi
 
   const cached = domainCache.get(cfg.key);
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.items;
+    const now = Date.now();
+    return cached.items.map((item) => applyFallbackCutoff(item, now));
   }
 
   // Fetch ESPN scoreboard + FanDuel board + ESPN injuries in parallel
@@ -874,6 +981,7 @@ export async function fetchLocalFallbackDomain(domainKey: string): Promise<Predi
       ...(injuriesByTeam.get(teamKey(homeName)) || []).slice(0, 4),
     ];
 
+    const neutralSite = Boolean(comp.neutralSite);
     const prediction = runWorkerEnsemble(
       cfg,
       homeName,
@@ -882,7 +990,8 @@ export async function fetchLocalFallbackDomain(domainKey: string): Promise<Predi
       awayRec,
       odds,
       statusState,
-      teamInjuries
+      teamInjuries,
+      neutralSite
     );
 
     const venueRaw = comp.venue as { fullName?: string; address?: { city?: string; country?: string } } | undefined;
@@ -909,7 +1018,8 @@ export async function fetchLocalFallbackDomain(domainKey: string): Promise<Predi
       league: cfg.leagueSlug,
       leagueName: cfg.leagueName,
       region: 'US',
-      name: `${awayName} @ ${homeName}`,
+      name: neutralSite ? `${awayName} vs ${homeName}` : `${awayName} @ ${homeName}`,
+      neutralSite,
       start: startIso,
       startTs,
       venue: venueRaw?.fullName
@@ -962,7 +1072,7 @@ export async function fetchLocalFallbackDomain(domainKey: string): Promise<Predi
       updated: nowIso,
     };
 
-    const isolatedItem = enforceMarketIsolationOnItem(item);
+    const isolatedItem = applyFallbackCutoff(enforceMarketIsolationOnItem(item), Date.now());
     items.push(isolatedItem);
     localEventStore.set(isolatedItem.id, isolatedItem);
   }

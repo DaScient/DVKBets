@@ -648,7 +648,7 @@ export function LivePredictions({
                           <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
                             <th className="py-2.5 px-4 font-medium">Event</th>
                             <th className="py-2.5 px-3 font-medium">Books Quoted</th>
-                            <th className="py-2.5 px-3 font-medium text-right">Sharp No-Vig (Home)</th>
+                            <th className="py-2.5 px-3 font-medium text-right">Benchmark No-Vig (Side A)</th>
                             <th className="py-2.5 px-3 font-medium text-right">Consensus Spread / Total</th>
                             <th className="py-2.5 px-4 font-medium text-right">Matrix</th>
                           </tr>
@@ -662,15 +662,29 @@ export function LivePredictions({
                                 </div>
                                 <div className="text-[11px] text-stone-500 dark:text-zinc-400">
                                   {ev.league}
+                                  {ev.neutralSite ? ' · Neutral Site' : ''}
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 text-stone-600 dark:text-zinc-400">
                                 {ev.books.map((b) => BOOK_LABELS[b.book]).join(' · ') || 'None'}
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono tabular-nums text-stone-800 dark:text-zinc-200">
-                                {ev.sharpBenchmark?.homeNoVigProb != null
-                                  ? `${fmtPct(ev.sharpBenchmark.homeNoVigProb)} (${ev.sharpBenchmark.sourceType.replace('_', ' ')})`
-                                  : '—'}
+                                {ev.sharpBenchmark?.homeNoVigProb != null ? (
+                                  <>
+                                    {fmtPct(ev.sharpBenchmark.homeNoVigProb)}{' '}
+                                    <span className="text-[10px] text-stone-500 dark:text-zinc-400">
+                                      (
+                                      {ev.sharpBenchmark.verifiedSharp
+                                        ? ev.sharpBenchmark.anchorBook === 'pinnacle_mirror'
+                                          ? 'Pinnacle sharp'
+                                          : 'SGO Fair sharp'
+                                        : 'Retail ref — non-sharp'}
+                                      )
+                                    </span>
+                                  </>
+                                ) : (
+                                  '—'
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono tabular-nums text-stone-700 dark:text-zinc-300">
                                 {ev.sharpBenchmark?.spreadPoint != null
@@ -951,14 +965,19 @@ export function LivePredictions({
                   </select>
                   <input
                     type="number"
-                    value={leg.odds}
-                    onChange={(e) =>
+                    value={leg.odds ?? ''}
+                    placeholder="Unpriced"
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const parsed = raw === '' ? null : Number(raw);
                       setSgpLegs((prev) =>
                         prev.map((l, i) =>
-                          i === idx ? { ...l, odds: Number(e.target.value) || -110 } : l
+                          i === idx
+                            ? { ...l, odds: parsed != null && Number.isFinite(parsed) ? parsed : null }
+                            : l
                         )
-                      )
-                    }
+                      );
+                    }}
                     aria-label={`Leg ${idx + 1} American odds`}
                     className="sm:col-span-2 min-h-[36px] px-2.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs font-mono tabular-nums text-stone-900 dark:text-zinc-100"
                   />
@@ -977,6 +996,7 @@ export function LivePredictions({
                     className="sm:col-span-2 min-h-[36px] px-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs text-stone-800 dark:text-zinc-200"
                   >
                     <option value="ACTIVE">ACTIVE</option>
+                    <option value="PROBABLE">PROBABLE</option>
                     <option value="QUESTIONABLE">QUESTIONABLE</option>
                     <option value="DOUBTFUL">DOUBTFUL</option>
                     <option value="OUT">OUT</option>
@@ -1038,26 +1058,42 @@ export function LivePredictions({
                   <div>
                     <dt className="font-sans text-stone-500 dark:text-zinc-400">Uncorrelated Product</dt>
                     <dd className="font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
-                      {sgpResult.uncorrelatedCombinedDecimal}x ({sgpResult.uncorrelatedAmericanOdds})
+                      {sgpResult.uncorrelatedCombinedDecimal != null
+                        ? `${sgpResult.uncorrelatedCombinedDecimal}x (${sgpResult.uncorrelatedAmericanOdds ?? '—'})`
+                        : 'N/A (unpriced)'}
                     </dd>
                   </div>
                   <div>
                     <dt className="font-sans text-stone-500 dark:text-zinc-400">Quoted / Est. True Joint</dt>
                     <dd className="font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
                       {sgpResult.quotedSgpDecimal ? `${sgpResult.quotedSgpDecimal}x` : 'N/A'} /{' '}
-                      {sgpResult.estimatedTrueJointDecimal}x
+                      {sgpResult.estimatedTrueJointDecimal != null
+                        ? `${sgpResult.estimatedTrueJointDecimal}x`
+                        : 'N/A'}
                     </dd>
                   </div>
                   <div>
-                    <dt className="font-sans text-stone-500 dark:text-zinc-400">SGP Correlation Tax</dt>
+                    <dt className="font-sans text-stone-500 dark:text-zinc-400">
+                      SGP Correlation Tax (
+                      {sgpResult.taxMethod === 'live_book_vig'
+                        ? 'Live Book Vig'
+                        : sgpResult.taxMethod === 'heuristic_estimate'
+                          ? 'Heuristic Est.'
+                          : 'Suppressed'}
+                      )
+                    </dt>
                     <dd
                       className={`font-semibold mt-0.5 ${
-                        sgpResult.correlationTaxPct > 12
-                          ? 'text-rose-700 dark:text-rose-400'
-                          : 'text-emerald-700 dark:text-emerald-400'
+                        sgpResult.correlationTaxPct == null
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : sgpResult.correlationTaxPct > 12
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
-                      {sgpResult.correlationTaxPct}%
+                      {sgpResult.correlationTaxPct != null
+                        ? `${sgpResult.correlationTaxPct}%`
+                        : 'Suppressed (unpriced legs)'}
                     </dd>
                   </div>
                   <div>
@@ -1168,7 +1204,9 @@ export function LivePredictions({
                                 className={
                                   pr.injuryStatus === 'ACTIVE'
                                     ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-rose-700 dark:text-rose-400 font-semibold'
+                                    : pr.injuryStatus === 'PROBABLE'
+                                      ? 'text-sky-700 dark:text-sky-400'
+                                      : 'text-rose-700 dark:text-rose-400 font-semibold'
                                 }
                               >
                                 {pr.injuryStatus}
@@ -1180,7 +1218,10 @@ export function LivePredictions({
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-stone-700 dark:text-zinc-300">
-                              <div>{pr.marketType.replace(/_/g, ' ')}</div>
+                              <div>
+                                {pr.marketType.replace(/_/g, ' ')}
+                                {pr.isFallbackMainLine ? ' (Main-Line Fallback)' : ''}
+                              </div>
                               <div className="text-[11px] text-stone-500 dark:text-zinc-400">
                                 {BOOK_LABELS[pr.book] || pr.book}
                                 {pr.ladders && pr.ladders.length > 0

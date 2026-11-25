@@ -1,4 +1,4 @@
-import { ExternalLink, Moon, RefreshCw, Sun } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Moon, RefreshCw, Sun } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   fetchNewsCatalysts,
@@ -175,6 +175,35 @@ export function IntelCenter({
         </div>
       </div>
 
+      {(health?.groundingDegraded ||
+        engines?.grounding?.degradedMode ||
+        health?.contextCircuitOpen ||
+        Boolean(health?.marketCircuitWarning)) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>Degraded Context / Grounding Mode Active</span>
+          </div>
+          {(health?.groundingDegraded || engines?.grounding?.degradedMode) && (
+            <p>
+              {health?.groundingAlert ||
+                engines?.grounding?.alert ||
+                'Live web grounding degraded due to HTTP 402 billing/credit depletion. Falling back to free ESPN/RSS context feeds.'}
+            </p>
+          )}
+          {health?.contextCircuitOpen && (
+            <p>
+              {health.contextCircuitWarning ||
+                `Context feeds degraded (${(health.degradedContextFeeds || []).join(', ') || 'tsdb/intel/gozaddy'}).`}
+            </p>
+          )}
+          {health?.marketCircuitWarning && <p>{health.marketCircuitWarning}</p>}
+        </div>
+      )}
+
       {/* Sub-navigation tabs */}
       <div className="flex items-center gap-6 border-b border-stone-200 dark:border-zinc-800 overflow-x-auto no-scrollbar">
         {(
@@ -213,6 +242,37 @@ export function IntelCenter({
       {/* SUBTAB 1: STREAM TELEMETRY */}
       {subTab === 'telemetry' && (
         <div className="space-y-5">
+          {(() => {
+            const degradedContextRows = (report?.telemetry || []).filter(
+              (row) =>
+                (row.key === 'worker_tsdb' ||
+                  row.key === 'worker_intel' ||
+                  row.key === 'worker_gozaddy') &&
+                (row.status === 'open' || row.status === 'degraded')
+            );
+            const showContextAlert =
+              Boolean(health?.contextCircuitOpen) || degradedContextRows.length > 0;
+            if (!showContextAlert) return null;
+            const feedNames =
+              health?.degradedContextFeeds && health.degradedContextFeeds.length > 0
+                ? health.degradedContextFeeds.join(', ')
+                : degradedContextRows.map((r) => r.source).join(', ');
+            return (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
+              >
+                <div className="font-semibold">
+                  Context Feed Circuit Alert ({feedNames})
+                </div>
+                <p>
+                  {health?.contextCircuitWarning ||
+                    'One or more upstream injury/roster context feeds are failing or tripped. The refusal gate automatically blocks uncorroborated lines from qualifying so the engine does not grade blind to late scratches.'}
+                </p>
+              </div>
+            );
+          })()}
+
           {/* Unboxed metric summary strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">

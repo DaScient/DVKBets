@@ -1,0 +1,2555 @@
+%% Implement this into DVKBets.com
+flowchart TD
+
+subgraph group_market_sim["Market simulation"]
+  node_tennis_sim["Tennis simulator<br/>[tennisSimulator.py]"]
+  node_price_demo["Price simulations"]
+end
+
+subgraph group_trading["Trading environment"]
+  node_trade_env["Sports trading environment"]
+end
+
+subgraph group_agents["Agent experiments"]
+  node_training["RL training<br/>[training.py]"]
+  node_tb_callback["TensorBoard callback"]
+  node_random_demo["Random-action simulation"]
+  node_test_single["Single-event test"]
+  node_test_multiple["Multiple-event test"]
+  node_test_combinations["Parameter combinations"]
+  node_test_correlations["State-action correlations"]
+  node_test_engine["Evaluation engine<br/>[testing.py]"]
+  node_model_weights["Trained model weights"]
+end
+
+subgraph group_analysis["Data and reporting"]
+  node_data_processing["Data processing<br/>[data_processing.py]"]
+  node_price_files["Betfair price-file utilities<br/>[pricefileutils.py]"]
+  node_plotting["Plots and metrics<br/>[plotting.py]"]
+  node_setup["Reproducibility setup<br/>[setup.py]"]
+end
+
+node_engineer(("Researcher"))
+
+node_engineer -->|"runs training"| node_training
+node_engineer -->|"runs test"| node_test_single
+node_engineer -->|"runs test"| node_test_multiple
+node_engineer -->|"runs test"| node_test_combinations
+node_engineer -->|"runs test"| node_test_correlations
+node_engineer -->|"runs simulation"| node_price_demo
+node_engineer -->|"runs simulation"| node_random_demo
+node_training -->|"loads parameters"| node_setup
+node_training -->|"creates environment"| node_trade_env
+node_training -->|"configures callback"| node_tb_callback
+node_trade_env -->|"simulates match"| node_tennis_sim
+node_price_demo -->|"simulates matches"| node_tennis_sim
+node_random_demo -->|"runs actions"| node_trade_env
+node_test_engine -->|"evaluates agent"| node_trade_env
+node_test_engine -->|"plots results"| node_plotting
+node_engineer -->|"prepares data"| node_data_processing
+node_price_files -->|"reads price files"| node_price_files
+
+click node_tennis_sim "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/environments/tennis_simulator/tennisSimulator.py"
+click node_price_demo "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/prices_simulation.py"
+click node_trade_env "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/environments/gym_env/sportsTradingEnvironment.py"
+click node_training "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/training.py"
+click node_tb_callback "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/environments/gym_env/tensorboardCallback.py"
+click node_random_demo "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/random_actions_simulation.py"
+click node_test_single "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/test_single_event.py"
+click node_test_multiple "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/test_multiple_events.py"
+click node_test_combinations "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/test_all_combinations.py"
+click node_test_correlations "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/test_correlation_state_actions.py"
+click node_test_engine "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/testing/testing.py"
+click node_model_weights "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/tree/main/model_weights"
+click node_data_processing "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/src/data_processing.py"
+click node_price_files "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/utils/pricefileutils.py"
+click node_plotting "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/src/plotting.py"
+click node_setup "https://github.com/williamdevena/rl_for_market_making_in_sports_trading/blob/main/utils/setup.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_tennis_sim,node_price_demo toneBlue
+class node_trade_env toneAmber
+class node_training,node_tb_callback,node_random_demo,node_test_single,node_test_multiple,node_test_combinations,node_test_correlations,node_test_engine,node_model_weights toneMint
+class node_data_processing,node_price_files,node_plotting,node_setup toneRose
+class node_engineer toneIndigo
+
+
+Directory structure:
+└── williamdevena-rl_for_market_making_in_sports_trading/
+    ├── README.md
+    ├── __init__.py
+    ├── environment.yml
+    ├── prices_simulation.py
+    ├── random_actions_simulation.py
+    ├── requirements.txt
+    ├── test_all_combinations.py
+    ├── test_correlation_state_actions.py
+    ├── test_multiple_events.py
+    ├── test_single_event.py
+    ├── training.py
+    ├── environments/
+    │   ├── __init__.py
+    │   ├── gym_env/
+    │   │   ├── sportsTradingEnvironment.py
+    │   │   └── tensorboardCallback.py
+    │   └── tennis_simulator/
+    │       └── tennisSimulator.py
+    ├── src/
+    │   ├── __init__.py
+    │   ├── data_processing.py
+    │   └── plotting.py
+    ├── testing/
+    │   ├── __init__.py
+    │   └── testing.py
+    └── utils/
+        ├── __init__.py
+        ├── pricefileutils.py
+        └── setup.py
+
+================================================
+FILE: README.md
+================================================
+# Reinforcement Learning for Market Making in the Sports Trading market
+
+This repository contains part of the code written for the MSc Thesis titled "Reinforcement Learning for Market Making in Algorithmic Sports Trading". The other part of the code can be found in the repository called ["Betfair_historical_data_exploration_and_analysis"](https://github.com/williamdevena/Betfair_historical_data_exploration_and_analysis).
+
+## Thesis Overview
+
+The thesis explores the application of Reinforcement Learning (RL) techniques to market making in the sports trading domain, specifically focusing on tennis betting markets.
+
+The thesis is divided in three key experiments (correspondent to Chapter 4, 5 and 6):
+
+- **`In-depth analysis of sports exchange data`** ([other repo](https://github.com/williamdevena/Betfair_historical_data_exploration_and_analysis)): This experiment focuses on analysing the key features of sports exchange data like volumes, volatility, liquidity, and differences between pre-game and in-play data.
+
+- **`Implementation and testing of baseline models`**: It aims at evaluating baseline models to set a benchmark for market making in the sports market. A crucial part of this experiment includes the design of a novel framework for the simulation of a sports trading environment. In particular, the designed framework represents a version of the Avellaneda-Stoikov (AS) framework adapted to the sports trading market.
+
+- **`Development, training and testing of a novel RL agent`**: This last experiment has the objective of developing an agent, using state-of-the-art RL, with the aim of surpassing the performance of the baseline models. This experiments uses and evaluates three different RL algorithms (DQN, PPO and A2C) and evaluates the perfomance of the agents using several metrics, such as Profit and Loss (PnL), Sharpe Ratio, Sortino Ratio and others..
+
+
+<!-- It presents an in-depth analysis of betting exchange data ([other repo](https://github.com/williamdevena/Betfair_historical_data_exploration_and_analysis)); designs and develops a framework, inspired by the Avellaneda-Stoikov framework, that simulate a sports trading environment, to train and test RL agents; evaluates the performance of baselines models; and finally trains and tests RL agents using three different RL algorithms (DQN, PPO and A2C). The performance of the baseline models and RL agents is evaluated using several metrics, such as Profit and Loss (PnL), Sharpe Ratio, Sortino Ratio and others. -->
+
+
+<!-- develops and tests baseline market-making models, and further enhances these models using RL algorithms. The project involves the creation of a custom simulation environment that combines a Tennis Markov model for price simulation with a modified Avellaneda-Stoikov framework to mimic the sports trading mechanics. Various RL algorithms are trained and tested within this environment, and their performance is evaluated based on several metrics including Profit and Loss (PnL), Sharpe Ratio, and Sortino Ratio. -->
+
+
+
+
+
+## Structure
+
+The repository is organized into several directories:
+
+- **`main directory`**: contains various modules designed to be run by the user to execute experiments, like training, testing and others (more details in section "Usage").
+
+- **`environments`**: This directory contains two subdirectories, `gym_env` and `tennis_markov`.
+
+    <!-- - **`avellaneda_stoikov`**: Contains modules to simulate a variation of Avellaneda-Stoikov (AS) framework, adapted to the sport trading environment (the original one was designed to simulate a stocks trading environment). Used to test the baseline models. -->
+
+    - **`gym_env`**. Contains modules that regard the custom Gymnasium environment designed to train and test both the baseline models and the RL agents, including the variation of the AS framework.
+    <!-- It includes the code which implements the framework that simulates the sports trading environemnt. -->
+
+    - **`tennis_markov`**: Contains modules to calculate the probabilities in tennis matches, sets, games, and tiebreaks, using a Markov chain model. These modules are used to simulate the price time series of a tennis bet. The price time series that it simulates is then used by the Gymnasium environment.
+
+- **`src`**: This directory contains a module for data processing and plotting. The `data_processing.py` module involves cleaning, transforming, or otherwise preparing data for use in the project, while the `plotting.py` module contains functions to plot the data generated in other modules.
+
+- **`utils`**: This directory contains the `pricefileutils.py` module, which handles Betfair price files (used as datasets in this project), and a `setup.py` module used to setup environment variables and random seeds.
+
+- **`testing`**: This directory contains modules for testing functionalities.
+
+
+<!-- In addition, the repository contains two central modules: `training.py` and `testing.py`. These two modules execute the training and testing of different RL agents. -->
+
+## Installation
+Use the following commands to clone the repository and install the necessary requirements using pip:
+<pre>
+git clone https://github.com/williamdevena/RL_for_Market_making_in_Sports_Trading.git
+cd RL_for_Market_making_in_Sports_Trading
+pip install -r requirements.txt
+</pre>
+Alternatively, if you prefer conda you can recreate the same environment used by the authors:
+<pre>
+git clone https://github.com/williamdevena/RL_for_Market_making_in_Sports_Trading.git
+cd RL_for_Market_making_in_Sports_Trading
+conda env create -f environment.yml
+conda activate RL_MM
+</pre>
+
+
+## Usage
+
+All the modules can be run with minimal to no modifications.
+
+
+### Training RL agents
+
+To execute the training stage of the RL agents run the following command:
+<pre>
+python training.py
+</pre>
+
+To decide which type of agent to train (which RL algorithm), modify the `model_name` variable in the `training` function (choose between 'DQN', 'PPO' and 'A2C').
+
+#### Hyperparameters
+
+To ensure reproducibility, in addition to setting all the random seeds, the hyperparameters of the training have been recorder and are loaded by the **setup_training_hyperparameters** function in the **setup.py** module.
+
+These hyperparameters are laoded and used when the **training.py** is executed. To modify them just modfy their values in the **setup.py** module.
+
+#### Tensorboard logging
+
+The training function automatically logs the hyperparameters and useful metrics in Tensorboard. To visualize the Tensorboard UI during or after the training run the following command in your terminal:
+<pre>
+tensorboard --logdir PATH_TO_LOG_DIR
+</pre>
+where PATH_TO_LOG_DIR is specified (and can be changed) in the variable `log_dir` in the main function.
+
+
+### Testing RL agents
+
+To test the RL agents, execute one of these modules:
+
+- **`test_single_event.py`**: Executes a single event simulation with fixed environment parameters using a given trained RL agent, and plots relevant graphs.
+
+- **`test_multiple_events.py`**: Conducts multiple simulations (multiple matches) using a given trained RL agent and save plots of the distributions of risk and performance metrics like PnL, Sharpe ratio, etc.
+
+- **`test_all_combinations.py`**: Runs simulations on all possible combinations of environment parameters using a trained RL agent and save plots of the distributions of various risk and performance metrics.
+
+- **`test_correlation_state_actions.py`**: Runs simulations on all possible combinations of environment parameters with a given trained RL agent, and calculates and saves plots of the mean correlation matrix between state variables and actions.
+
+
+### Other useful modules to execute
+
+The following are additional modules that could be useful to execute:
+
+- **`prices_simulation.py`**: Runs multiple simulations of a tennis match and plots the probability and odds time series for each match.
+
+- **`random_action_simulation.py`**: Runs a single event simulation (one tennis match), with fixed environment parameters, using a random agent and plots various graphs, including state variables and PnL.
+
+
+
+<!-- to execute parts of the experiments explained in the [thesis](<LINK TO YOUR THESIS>). -->
+
+
+
+<!--
+## Installation
+
+To install this project, you will need to...
+
+## Contributing
+
+Contributions are welcome! Please read the contributing guidelines before getting started.
+
+## License
+
+This project is licensed under the terms of the [MIT License](LICENSE).
+
+## Contact
+
+If you have any questions, feel free to reach out to me at... -->
+
+
+================================================
+FILE: __init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: environment.yml
+================================================
+name: RL_MM
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - _tflow_select=2.2.0=eigen
+  - abseil-cpp=20211102.0=he9d5cce_0
+  - absl-py=1.4.0=py310hecd8cb5_0
+  - aiohttp=3.8.5=py310h6729b98_0
+  - aiosignal=1.3.1=pyhd8ed1ab_0
+  - altair=4.1.0=py_1
+  - appdirs=1.4.4=pyh9f0ad1d_0
+  - appnope=0.1.2=py310hecd8cb5_1001
+  - argon2-cffi=21.3.0=pyhd3eb1b0_0
+  - argon2-cffi-bindings=21.2.0=py310hca72f7f_0
+  - arrow-cpp=11.0.0=py310hfdcd655_0
+  - asttokens=2.0.5=pyhd3eb1b0_0
+  - astunparse=1.6.3=py_0
+  - async-timeout=4.0.2=pyhd8ed1ab_0
+  - attrs=22.1.0=py310hecd8cb5_0
+  - aws-c-common=0.4.57=hb1e8313_1
+  - aws-c-event-stream=0.1.6=h23ab428_5
+  - aws-checksums=0.1.9=hb1e8313_0
+  - aws-sdk-cpp=1.8.185=he271ece_0
+  - backcall=0.2.0=pyhd3eb1b0_0
+  - beautifulsoup4=4.12.2=pyha770c72_0
+  - blas=1.0=openblas
+  - bleach=4.1.0=pyhd3eb1b0_0
+  - blinker=1.4=py310hecd8cb5_0
+  - boost-cpp=1.73.0=hca72f7f_12
+  - bottleneck=1.3.5=py310h4e76f89_0
+  - brotli=1.0.9=hca72f7f_7
+  - brotli-bin=1.0.9=hca72f7f_7
+  - brotlipy=0.7.0=py310hca72f7f_1002
+  - bzip2=1.0.8=h1de35cc_0
+  - c-ares=1.19.0=h6c40b1e_0
+  - ca-certificates=2023.7.22=h8857fd0_0
+  - cachetools=4.2.2=pyhd3eb1b0_0
+  - certifi=2023.7.22=pyhd8ed1ab_0
+  - cffi=1.15.1=py310h6c40b1e_3
+  - charset-normalizer=2.0.4=pyhd3eb1b0_0
+  - click=8.0.4=py310hecd8cb5_0
+  - cloudpickle=2.2.1=pyhd8ed1ab_0
+  - colorama=0.4.6=pyhd8ed1ab_0
+  - commonmark=0.9.1=pyhd3eb1b0_0
+  - cryptography=41.0.2=py310h2093b18_0
+  - cycler=0.11.0=pyhd8ed1ab_0
+  - dacite=1.8.0=pyhd8ed1ab_0
+  - dataclasses=0.8=pyhc8e2a94_3
+  - dataframe_image=0.1.1=py_0
+  - debugpy=1.6.7=py310hcec6c5f_0
+  - decorator=5.1.1=pyhd3eb1b0_0
+  - defusedxml=0.7.1=pyhd3eb1b0_0
+  - entrypoints=0.4=py310hecd8cb5_0
+  - executing=0.8.3=pyhd3eb1b0_0
+  - farama-notifications=0.0.4=pyhd8ed1ab_0
+  - flatbuffers=2.0.0=h23ab428_0
+  - fonttools=4.25.0=pyhd3eb1b0_0
+  - freetype=2.12.1=hd8bbffd_0
+  - frozendict=2.3.8=py310h6729b98_0
+  - frozenlist=1.4.0=py310h6729b98_0
+  - future=0.18.3=py310hecd8cb5_0
+  - gast=0.4.0=pyhd3eb1b0_0
+  - gettext=0.21.0=he85b6c0_1
+  - gflags=2.2.2=h0a44026_0
+  - giflib=5.2.1=h6c40b1e_3
+  - gitdb=4.0.7=pyhd3eb1b0_0
+  - gitpython=3.1.30=py310hecd8cb5_0
+  - glib=2.69.1=hfff2838_2
+  - glog=0.5.0=h23ab428_0
+  - google-auth=2.6.0=pyhd3eb1b0_0
+  - google-auth-oauthlib=0.4.4=pyhd3eb1b0_0
+  - google-pasta=0.2.0=pyhd3eb1b0_0
+  - grpc-cpp=1.46.1=h64d96ca_1
+  - grpcio=1.42.0=py310ha29bfda_0
+  - gst-plugins-base=1.14.1=hcec6c5f_1
+  - gstreamer=1.14.1=h6c40b1e_1
+  - gymnasium=0.28.1=py310ha188af9_0
+  - h5py=3.9.0=py310hf9d4033_0
+  - hdf5=1.12.1=h2b2ad87_2
+  - html5lib=1.1=pyh9f0ad1d_0
+  - htmlmin=0.1.12=py_1
+  - icu=58.2=h0a44026_3
+  - idna=3.4=py310hecd8cb5_0
+  - imagehash=4.3.1=pyhd8ed1ab_0
+  - importlib-metadata=6.0.0=py310hecd8cb5_0
+  - intel-openmp=2023.1.0=ha357a0b_43547
+  - ipykernel=6.9.1=py310hecd8cb5_0
+  - ipython=8.12.0=py310hecd8cb5_0
+  - ipython_genutils=0.2.0=pyhd3eb1b0_1
+  - ipywidgets=7.6.0=pyhd3eb1b0_1
+  - jax-jumpy=1.0.0=pyhd8ed1ab_0
+  - jedi=0.18.1=py310hecd8cb5_1
+  - joblib=1.3.0=pyhd8ed1ab_1
+  - jpeg=9e=h6c40b1e_1
+  - json5=0.9.6=pyhd3eb1b0_0
+  - jsonschema=4.17.3=py310hecd8cb5_0
+  - jupyter=1.0.0=py310hecd8cb5_7
+  - jupyter_client=7.4.9=py310hecd8cb5_0
+  - jupyter_console=6.4.4=py310hecd8cb5_0
+  - jupyter_core=5.3.0=py310hecd8cb5_0
+  - jupyterlab_pygments=0.1.2=py_0
+  - keras=2.10.0=py310hecd8cb5_0
+  - keras-preprocessing=1.1.2=pyhd3eb1b0_0
+  - kiwisolver=1.4.4=py310hcec6c5f_0
+  - krb5=1.19.4=hdba6334_0
+  - lcms2=2.12=hf1fd2bf_0
+  - lerc=3.0=he9d5cce_0
+  - libblas=3.9.0=1_h508aa58_netlib
+  - libboost=1.73.0=h3fa6bed_12
+  - libbrotlicommon=1.0.9=hca72f7f_7
+  - libbrotlidec=1.0.9=hca72f7f_7
+  - libbrotlienc=1.0.9=hca72f7f_7
+  - libcblas=3.9.0=5_h0661a58_netlib
+  - libclang=14.0.6=default_hd95374b_1
+  - libclang13=14.0.6=default_habbcc1a_1
+  - libcurl=8.1.1=ha585b31_0
+  - libcxx=14.0.6=h9765a3e_0
+  - libdeflate=1.17=hb664fd8_0
+  - libedit=3.1.20221030=h6c40b1e_0
+  - libev=4.33=h9ed2024_1
+  - libevent=2.1.12=h0a4fc7d_0
+  - libffi=3.4.4=hecd8cb5_0
+  - libgfortran=5.0.0=11_3_0_h97931a8_31
+  - libgfortran5=12.2.0=he409387_31
+  - libiconv=1.16=hca72f7f_2
+  - liblapack=3.9.0=5_h0661a58_netlib
+  - libllvm14=14.0.6=h91fad77_3
+  - libnghttp2=1.52.0=h1c88b7d_1
+  - libopenblas=0.3.21=h54e7dc3_0
+  - libpng=1.6.39=h6c40b1e_0
+  - libpq=12.9=h1c9f633_3
+  - libprotobuf=3.20.3=hfff2838_0
+  - libsodium=1.0.18=h1de35cc_0
+  - libssh2=1.10.0=hdb2fb19_2
+  - libthrift=0.15.0=h48f73ad_2
+  - libtiff=4.5.0=hcec6c5f_2
+  - libwebp=1.2.4=hf6ce154_1
+  - libwebp-base=1.2.4=h6c40b1e_1
+  - libxml2=2.10.3=h930c0e2_0
+  - libxslt=1.1.37=h6d1eb0e_0
+  - llvm-openmp=14.0.6=h0dcd299_0
+  - lxml=4.9.2=py310h6c40b1e_0
+  - lz4-c=1.9.4=hcec6c5f_0
+  - markdown=3.4.1=py310hecd8cb5_0
+  - matplotlib-base=3.5.3=py310hfb0c5b7_0
+  - matplotlib-inline=0.1.6=py310hecd8cb5_0
+  - mistune=0.8.4=py310hca72f7f_1000
+  - mkl=2023.1.0=h59209a4_43558
+  - mkl-service=2.4.0=py310h6c40b1e_1
+  - multidict=6.0.4=py310h90acd4f_0
+  - multimethod=1.4=py_0
+  - multitasking=0.0.9=pyhd8ed1ab_0
+  - munkres=1.1.4=pyh9f0ad1d_0
+  - nbconvert=5.5.0=py_0
+  - nbformat=5.1.3=pyhd3eb1b0_0
+  - ncurses=6.4=hcec6c5f_0
+  - nest-asyncio=1.5.6=py310hecd8cb5_0
+  - networkx=3.1=pyhd8ed1ab_0
+  - nomkl=3.0=0
+  - notebook=6.4.12=py310hecd8cb5_0
+  - nspr=4.35=hcec6c5f_0
+  - nss=3.89.1=hcec6c5f_0
+  - numexpr=2.8.4=py310he50c29a_1
+  - numpy=1.23.5=py310he50c29a_0
+  - numpy-base=1.23.5=py310h992e150_0
+  - oauthlib=3.2.2=py310hecd8cb5_0
+  - openssl=1.1.1v=h8a1eda9_0
+  - opt_einsum=3.3.0=pyhd3eb1b0_1
+  - orc=1.7.4=h995b336_1
+  - packaging=23.0=py310hecd8cb5_0
+  - pandas=1.5.3=py310h3ea8b11_0
+  - pandoc=2.12=hecd8cb5_3
+  - pandocfilters=1.5.0=pyhd3eb1b0_0
+  - parso=0.8.3=pyhd3eb1b0_0
+  - patsy=0.5.3=pyhd8ed1ab_0
+  - pcre=8.45=h23ab428_0
+  - pexpect=4.8.0=pyhd3eb1b0_3
+  - phik=0.12.3=py310ha357a0b_0
+  - pickleshare=0.7.5=pyhd3eb1b0_1003
+  - pillow=9.4.0=py310hcec6c5f_0
+  - pip=23.2.1=py310hecd8cb5_0
+  - platformdirs=2.5.2=py310hecd8cb5_0
+  - ply=3.11=py310hecd8cb5_0
+  - pooch=1.7.0=pyha770c72_3
+  - prometheus_client=0.14.1=py310hecd8cb5_0
+  - prompt-toolkit=3.0.36=py310hecd8cb5_0
+  - prompt_toolkit=3.0.36=hd3eb1b0_0
+  - protobuf=3.20.3=py310hcec6c5f_0
+  - ptyprocess=0.7.0=pyhd3eb1b0_2
+  - pure_eval=0.2.2=pyhd3eb1b0_0
+  - pyarrow=11.0.0=py310he65a03e_0
+  - pyasn1=0.4.8=pyhd3eb1b0_0
+  - pyasn1-modules=0.2.8=py_0
+  - pybind11-abi=4=hd8ed1ab_3
+  - pycparser=2.21=pyhd3eb1b0_0
+  - pydantic=1.10.8=py310h6c40b1e_0
+  - pydeck=0.7.1=py310hecd8cb5_0
+  - pygments=2.15.1=py310hecd8cb5_1
+  - pyjwt=2.4.0=py310hecd8cb5_0
+  - pympler=0.9=py_0
+  - pyopenssl=23.2.0=py310hecd8cb5_0
+  - pyparsing=3.1.0=pyhd8ed1ab_0
+  - pyqt=5.15.7=py310he9d5cce_0
+  - pyrsistent=0.18.0=py310hca72f7f_0
+  - pysocks=1.7.1=py310hecd8cb5_0
+  - python=3.10.12=h218abb5_0
+  - python-dateutil=2.8.2=pyhd3eb1b0_0
+  - python-dotenv=1.0.0=pyhd8ed1ab_0
+  - python-flatbuffers=2.0=pyhd3eb1b0_0
+  - python_abi=3.10=2_cp310
+  - pytz=2022.7=py310hecd8cb5_0
+  - pywavelets=1.4.1=py310h6c40b1e_0
+  - pyyaml=6.0=py310h6c40b1e_1
+  - pyzmq=23.2.0=py310he9d5cce_0
+  - qt-main=5.15.2=h51e0635_8
+  - qt-webengine=5.15.9=h90a370e_4
+  - qtconsole=4.6.0=py_1
+  - qtwebkit=5.212=hbfab81c_5
+  - re2=2022.04.01=he9d5cce_0
+  - readline=8.2=hca72f7f_0
+  - requests-oauthlib=1.3.0=py_0
+  - rich=12.5.1=py310hecd8cb5_0
+  - rsa=4.7.2=pyhd3eb1b0_1
+  - scipy=1.10.1=py310ha516a68_1
+  - seaborn=0.12.2=hd8ed1ab_0
+  - seaborn-base=0.12.2=pyhd8ed1ab_0
+  - semver=2.13.0=pyhd3eb1b0_0
+  - send2trash=1.8.0=pyhd3eb1b0_1
+  - sip=6.6.2=py310he9d5cce_0
+  - six=1.16.0=pyhd3eb1b0_1
+  - smmap=4.0.0=pyhd3eb1b0_0
+  - snappy=1.1.9=he9d5cce_0
+  - soupsieve=2.3.2.post1=pyhd8ed1ab_0
+  - sqlite=3.41.2=h6c40b1e_0
+  - stack_data=0.2.0=pyhd3eb1b0_0
+  - statsmodels=0.14.0=py310h7b7cdfe_0
+  - streamlit=1.24.1=py310hecd8cb5_0
+  - tangled-up-in-unicode=0.2.0=pyhd8ed1ab_0
+  - tbb=2021.8.0=ha357a0b_0
+  - tenacity=8.2.2=py310hecd8cb5_0
+  - tensorboard=2.10.0=py310hecd8cb5_0
+  - tensorboard-data-server=0.6.1=py310h7242b5c_0
+  - tensorboard-plugin-wit=1.6.0=py_0
+  - tensorflow=2.10.0=eigen_py310haa97f9e_0
+  - tensorflow-base=2.10.0=eigen_py310h61e1807_0
+  - tensorflow-estimator=2.10.0=py310hecd8cb5_0
+  - termcolor=2.1.0=py310hecd8cb5_0
+  - terminado=0.17.1=py310hecd8cb5_0
+  - testpath=0.6.0=py310hecd8cb5_0
+  - tk=8.6.12=h5d9f67b_0
+  - toml=0.10.2=pyhd3eb1b0_0
+  - toolz=0.12.0=py310hecd8cb5_0
+  - tornado=6.3.2=py310h6c40b1e_0
+  - tqdm=4.65.0=pyhd8ed1ab_1
+  - traitlets=5.7.1=py310hecd8cb5_0
+  - typeguard=2.13.3=pyhd8ed1ab_0
+  - typing-extensions=4.7.1=py310hecd8cb5_0
+  - typing_extensions=4.7.1=py310hecd8cb5_0
+  - tzdata=2023c=h04d1e81_0
+  - tzlocal=2.1=py310hecd8cb5_1
+  - urllib3=1.26.16=py310hecd8cb5_0
+  - utf8proc=2.6.1=h9ed2024_0
+  - validators=0.18.2=pyhd3eb1b0_0
+  - visions=0.7.5=pyhd8ed1ab_0
+  - wcwidth=0.2.5=pyhd3eb1b0_0
+  - webencodings=0.5.1=py310hecd8cb5_1
+  - werkzeug=2.2.3=py310hecd8cb5_0
+  - wheel=0.35.1=pyhd3eb1b0_0
+  - widgetsnbextension=3.5.2=py310hecd8cb5_0
+  - wordcloud=1.9.2=py310h6c40b1e_0
+  - wrapt=1.14.1=py310hca72f7f_0
+  - xz=5.4.2=h6c40b1e_0
+  - yaml=0.2.5=haf1e3a3_0
+  - yarl=1.9.2=py310h6729b98_0
+  - ydata-profiling=4.3.1=pyhd8ed1ab_0
+  - yfinance=0.2.28=pyhd8ed1ab_0
+  - zeromq=4.3.4=h23ab428_0
+  - zipp=3.11.0=py310hecd8cb5_0
+  - zlib=1.2.13=h4dc903c_0
+  - zstd=1.5.5=hc035e20_0
+  - pip:
+    - about-time==4.2.1
+    - ale-py==0.8.1
+    - alive-progress==3.1.4
+    - betfairlightweight==2.17.3
+    - betfairutil==0.6.2
+    - contextfilter==0.3.0
+    - docopt==0.6.2
+    - filelock==3.12.2
+    - grapheme==0.6.0
+    - gym==0.26.2
+    - gym-notices==0.0.8
+    - importlib-resources==6.0.1
+    - jinja2==3.0.3
+    - markupsafe==2.0.1
+    - mpmath==1.3.0
+    - opencv-python==4.8.0.76
+    - pipreqs==0.4.13
+    - pygame==2.1.0
+    - pyqt5-sip==12.11.0
+    - requests==2.28.2
+    - scikit-learn==1.3.0
+    - setuptools==68.1.2
+    - stable-baselines==2.10.2
+    - stable-baselines3==2.0.0
+    - sympy==1.12
+    - tennisim==0.1.3
+    - tensorboard-plugin-customizable-plots==1.1.3
+    - threadpoolctl==3.2.0
+    - torch==2.0.1
+    - yarg==0.1.9
+
+
+
+================================================
+FILE: prices_simulation.py
+================================================
+import matplotlib.pyplot as plt
+from alive_progress import alive_it
+
+from environments.tennis_simulator import tennisSimulator
+from utils import setup
+
+
+def price_simulations(a_s: float, b_s: float, num_simulations: int) -> None:
+    """
+    Simulates and plots the probability and odds of winning a tennis match over time.
+
+    This function uses a Markov model to simulate the probability of winning and the odds for
+    each player in a tennis match. It then plots these simulated values for a given number of simulations.
+
+    Args:
+        a_s (float): Player A's probability of winning a point.
+        b_s (float): Player B's probability of winning a point.
+        num_simulations (int): The number of simulations to run.
+
+    Returns:
+        None: This function only produces plots and does not return any values.
+
+    """
+    ## TENNIS MARKOV SIMULATOR
+    simulator = tennisSimulator.TennisMarkovSimulator(a_s=a_s, b_s=b_s)
+
+    matches_probs_list = []
+    matches_odds_list = []
+    for x in alive_it(range(num_simulations)):
+        prob_list, odds_list = simulator.simulate()
+        matches_probs_list.append(prob_list)
+        matches_odds_list.append(odds_list)
+
+    f = plt.figure(figsize=(10, 10))
+    f.add_subplot(2, 1, 1)
+    for match_probs in matches_probs_list:
+        plt.plot(match_probs)
+    plt.title("Probability of winning the match")
+    plt.ylim(-0.1, 1.1)
+    plt.ylabel("Probability")
+    plt.xlabel("Timesteps (points)")
+
+    f.add_subplot(2, 1, 2)
+    for match_odds in matches_odds_list:
+        plt.plot(match_odds)
+    plt.title("Odds")
+    plt.ylabel("Odds")
+    plt.xlabel("Timesteps (points)")
+    plt.show()
+
+
+
+if __name__=="__main__":
+    _ = setup.setup()
+
+    ## Environment parameters
+    a_s = 0.7
+    b_s = 0.7
+    num_simulations = 20
+    price_simulations(a_s=a_s, b_s=b_s, num_simulations=num_simulations)
+
+
+================================================
+FILE: random_actions_simulation.py
+================================================
+import matplotlib.pyplot as plt
+from alive_progress import alive_it
+
+from environments.gym_env import sportsTradingEnvironment
+from utils import setup
+
+
+def single_random_simulation(k: int, a_s: float, b_s: float) -> None:
+    """
+    Executes a single simulation (one match) of the sports trading environment
+    (SportsTrading Environment class) using random actions and plots state variables
+    (mid-price, momentum indicator and volatility indicator), PnL and inventory (stake
+    and odds).
+
+    Args:
+        k (int): parameter of the AS framework, represnts the liquidity of the market (a
+            higher value of k means lower liquidity).
+        a_s (float): Has to be between 0 and 1. Represents the probability of player A winning
+            a serving point.
+        b_s (float): Has to be between 0 and 1. Represents the probability of player B winning
+            a serving point.
+
+    Returns: None
+    """
+    env = sportsTradingEnvironment.SportsTradingEnvironment(mode='fixed',
+                                                            a_s=a_s,
+                                                            b_s=b_s,
+                                                            k=k)
+
+    done = False
+    while not done:
+        action = env.action_space.sample()
+        _, _, done, _, _ = env.step(action=action)
+
+    f = plt.figure(figsize=(10, 10))
+    f.add_subplot(2, 1, 1)
+    plt.title("Environment simulation (with random actions)")
+    plt.plot(env.price, label="Mid-price")
+    plt.plot(env.list_momentum_indicator, label="Momentum indicator")
+    plt.plot(env.list_volatility_indicator, label="Volatility indicator")
+    plt.xlabel("Timesteps (points)")
+    plt.legend()
+
+    f.add_subplot(2, 1, 2)
+    plt.plot(env.list_pnl, label="PnL")
+    plt.plot(env.list_inventory_stake, label="Inventory stake")
+    plt.plot(env.list_inventory_odds, label="Inventory odds")
+    plt.xlabel("Timesteps (points)")
+    plt.legend()
+    plt.show()
+
+
+
+if __name__=="__main__":
+    _ = setup.setup()
+
+    ## Environment parameters
+    a_s = 0.7
+    b_s = 0.7
+    k = 10
+    single_random_simulation(k=k, a_s=a_s, b_s=b_s)
+
+
+================================================
+FILE: requirements.txt
+================================================
+alive_progress==3.1.4
+betfairlightweight==2.17.3
+betfairutil==0.6.2
+dataframe_image==0.1.1
+gymnasium==0.28.1
+matplotlib==3.5.3
+numpy==1.23.5
+pandas==1.5.3
+python-dotenv==1.0.0
+seaborn==0.12.2
+stable_baselines3==2.0.0
+tennisim==0.1.3
+tensorflow==2.10.0
+torch==2.0.1
+
+
+
+================================================
+FILE: test_all_combinations.py
+================================================
+from stable_baselines3 import A2C, DQN, PPO
+
+from testing import testing
+from utils import setup
+
+
+def test_all_combinations(model_name: str,
+                          num_simulations_per_combination: int,
+                          mode: str,
+                          plot_path: str) -> None:
+    """
+    Runs simulations on all possible combinations of environment parameters using a trained RL
+    agent and save plots of the distributions of various risk and performance metrics.
+    """
+    _ = setup.setup()
+
+    ### RL AGENTS
+    if model_name=="A2C":
+        model = A2C.load(f"./model_weights/{model_name}")
+    elif model_name=="DQN":
+        model = DQN.load(f"./model_weights/{model_name}")
+    elif model_name=="PPO":
+        model = PPO.load(f"./model_weights/{model_name}")
+    ### BASELINE MODELS
+    elif model_name in ["fixed_02", "fixed_05", "fixed_08", "random"]:
+        model = model_name
+    else:
+        raise ValueError(f"Invalid value {model_name} for variable 'model_name'. Should be either 'A2C', 'DQN' or 'PPO' (for RL agents) or 'fixed_02', 'fixed_05', 'fixed_08', 'random' (for the baseline models).")
+
+    testing.test_rl_agent_all_combinations(model=model,
+                                            num_simulations_per_combination=num_simulations_per_combination,
+                                            plot_path=plot_path,
+                                            mode=mode
+                                            )
+
+
+
+
+def main():
+    model_name = "PPO" ## possible values: A2C', 'DQN' or 'PPO' (for RL agents) or
+                       ## 'fixed_02', 'fixed_05', 'fixed_08', 'random' (for the baseline models)
+    plot_path = f"./plots_testing/{model_name}"
+    num_simulations_per_combination = 100
+    mode = "long" ## if 'short' uses a smaller set of possible combinations (used for test)
+    test_all_combinations(model_name=model_name,
+                          num_simulations_per_combination=num_simulations_per_combination,
+                          mode=mode,
+                          plot_path=plot_path)
+
+
+
+if __name__=="__main__":
+    main()
+
+
+================================================
+FILE: test_correlation_state_actions.py
+================================================
+from stable_baselines3 import A2C, DQN, PPO
+
+from testing import testing
+from utils import setup
+
+
+def test_correlations_state_actions(model_name: str,
+                                    mode: str,
+                                    num_simul_per_comb: int,
+                                    plot_path: str) -> None:
+    """
+    This module runs simulations on all possible combinations of environment parameters with a given trained RL
+    agent, and calculates and saves plots of the mean correlation matrix between state variables and actions.
+    """
+    _ = setup.setup()
+
+    if model_name=="A2C":
+        model = A2C.load(f"./model_weights/{model_name}")
+    elif model_name=="DQN":
+        model = DQN.load(f"./model_weights/{model_name}")
+    elif model_name=="PPO":
+        model = PPO.load(f"./model_weights/{model_name}")
+    else:
+        raise ValueError(f"Invalid value {model_name} for variable 'model_name'. Should be either 'A2C', 'DQN' or 'PPO'.")
+
+    testing.test_correlations_state_vars_and_actions(model=model,
+                                                     mode=mode,
+                                                     num_simul_per_combin=num_simul_per_comb,
+                                                     plot_path=plot_path)
+
+
+
+def main():
+    model_name = "PPO" ## possible values: A2C', 'DQN' or 'PPO' (for RL agents) or
+                       ## 'fixed_02', 'fixed_05', 'fixed_08', 'random' (for the baseline models)
+    plot_path = f"corr_matr_actions_test/{model_name}"
+    num_simul_per_comb = 100
+    mode = "long" ## if 'short' uses a smaller set of possible combinations (used for test)
+
+    test_correlations_state_actions(model_name=model_name,
+                                    mode=mode,
+                                    num_simul_per_comb=num_simul_per_comb,
+                                    plot_path=plot_path)
+
+
+
+if __name__=="__main__":
+    main()
+
+
+================================================
+FILE: test_multiple_events.py
+================================================
+"""
+This module conducts multiple simulations (multiple matches) using a given trained RL agent
+and save plots of the distributions of risk and performance metrics like PnL, Sharpe ratio, etc.
+"""
+
+from stable_baselines3 import A2C, DQN, PPO
+
+from environments.gym_env import sportsTradingEnvironment
+from testing import testing
+from utils import setup
+
+
+def main() -> None:
+    _ = setup.setup()
+
+    a_s = 0.65
+    b_s = 0.65
+    k = 4
+    env = sportsTradingEnvironment.SportsTradingEnvironment(a_s=a_s,
+                                                            b_s=b_s,
+                                                            k=k,
+                                                            mode='fixed')
+
+
+    # # model = "fixed_02"
+    # # plot_path = f"plots_k_4/{model}"
+
+    # # model = "fixed_05"
+    # # plot_path = f"plots_k_4/{model}"
+
+    # # model = "fixed_08"
+    # # plot_path = f"plots_k_4/{model}"
+
+    # # model = "random"
+    # # plot_path = f"plots_k_4/{model}"
+
+
+    # model_name = "PPO"
+    # model = PPO.load(f"./model_weights/{model_name}")
+
+    # model_name = "DQN"
+    # model = DQN.load(f"./model_weights/{model_name}")
+
+    model_name = "A2C"
+    model = A2C.load(f"./model_weights/{model_name}")
+
+
+
+    plot_path = f"plots_test/{model_name}"
+    num_episodes = 10
+    testing.test_rl_agent_multiple_episods(num_episodes=num_episodes,
+                                            model=model,
+                                            env=env,
+                                            plot_results=True,
+                                            plot_path=plot_path,
+                                            debug=False)
+
+
+if __name__=="__main__":
+    main()
+
+
+
+================================================
+FILE: test_single_event.py
+================================================
+"""
+This module executes a single event simulation with fixed environment parameters using
+a given trained RL agent, and plots relevant graphs.
+"""
+
+from stable_baselines3 import A2C, DQN, PPO
+
+from environments.gym_env import sportsTradingEnvironment
+from testing import testing
+from utils import setup
+
+
+def main() -> None:
+    _ = setup.setup()
+
+    ### TEST RL ON SINGLE EPISODE
+    a_s = 0.65
+    b_s = 0.65
+    k = 4
+    env = sportsTradingEnvironment.SportsTradingEnvironment(a_s=a_s,
+                                                            b_s=b_s,
+                                                            k=k,
+                                                            mode='fixed')
+
+    #model = DQN.load("./model_weights/DQN)
+    #model = PPO.load("./model_weights/PPO")
+    model = A2C.load("./model_weights/A2C")
+
+
+    #for x in range(10):
+    testing.test_rl_agent_single_episode(model=model, env=env, debug=False, plot_results=True)
+
+
+
+if __name__=="__main__":
+    main()
+
+
+
+================================================
+FILE: training.py
+================================================
+"""
+This module executes the training of the RL agents.
+"""
+
+import os
+
+import gymnasium as gym
+from stable_baselines3 import A2C, DQN, PPO
+from stable_baselines3.common.callbacks import CheckpointCallback
+from stable_baselines3.common.env_util import make_vec_env
+
+from environments.gym_env import sportsTradingEnvironment
+from environments.gym_env.tensorboardCallback import TensorboardCallback
+from utils import setup
+
+
+def training(model_name: str,
+             saving_model: bool,
+             debug: bool,
+             saving_dir: str,
+             saving_name: str,
+             log_dir: str) -> None:
+    """
+    Train a given RL model using specified hyperparameters and environment.
+
+    Args:
+        model_name (str): Name of the reinforcement learning model to be trained. Must be either "DQN", "PPO", or "A2C".
+        saving_model (bool): Flag indicating if the trained model should be saved.
+        debug (bool): If True, will print debug information.
+        saving_dir (str): Directory path where the trained model will be saved.
+        saving_name (str): Name for the trained model when saved.
+        log_dir (str): Directory path for tensorboard logging.
+
+    Returns:
+        None. Trains the model and saves it if `saving_model` is True.
+
+    Raises:
+        ValueError: If the provided `model_name` is not one of the allowed models ("DQN", "PPO", or "A2C").
+
+    Notes:
+        The function uses custom tensorboard callback for logging metrics and state.
+        It also uses a checkpoint callback to save model checkpoints periodically.
+    """
+    hyperparams = setup.setup_training_hyperparameters()
+
+    if model_name not in {"DQN", "PPO", "A2C"}:
+        raise ValueError(f"Invalid value {model_name} for 'model_name' variable, it must be either \"DQN\", \"PPO\" or \"A2C\".")
+
+    dict_hyperparams = hyperparams[model_name]
+
+    ## OTHER VARIABLES
+    # log_dir = "./tb_log_dir_k_4"
+    # saving_model = True
+    # saving_dir = f"./model_weights/{model_name}"
+    # saving_name = model_name + "_1"
+    saving_path = os.path.join(saving_dir, saving_name)
+    # debug = False
+
+
+    # ## ENVIRONMENT
+    env = sportsTradingEnvironment.SportsTradingEnvironment(a_s=dict_hyperparams['a_s'],
+                                                            b_s=dict_hyperparams['b_s'],
+                                                            k=dict_hyperparams['k'],
+                                                            mode='fixed'
+                                                            )
+
+    ## CALLBACK
+    custom_callback = TensorboardCallback(verbose=1, dict_env_params={'a_s': dict_hyperparams['a_s'],
+                                                                    'b_s': dict_hyperparams['b_s'],
+                                                                    'k': dict_hyperparams['k'],
+                                                                    'model_save_path': saving_path})
+    # Save a checkpoint every X steps
+    checkpoint_callback = CheckpointCallback(
+        save_freq=dict_hyperparams['save_freq'],
+        save_path=saving_dir,
+        name_prefix=saving_name,
+        save_replay_buffer=True,
+        save_vecnormalize=True,
+    )
+
+
+    ## MODEL
+    if model_name=="DQN":
+        model = DQN("MlpPolicy",
+                    env,
+                    verbose=1,
+                    tensorboard_log=log_dir,
+                    learning_rate=dict_hyperparams['lr'],
+                    learning_starts=dict_hyperparams['learning_starts'],
+                    exploration_fraction=dict_hyperparams['exploration_fraction'],
+                    )
+    elif model_name=="PPO":
+        model = PPO("MlpPolicy",
+                    env,
+                    verbose=1,
+                    tensorboard_log=log_dir,
+                    learning_rate=dict_hyperparams['lr'],
+                    learning_starts=dict_hyperparams['learning_start'],
+                    exploration_fraction=dict_hyperparams['exploration_fraction'],
+                    )
+    elif model_name=="A2C":
+        model = A2C("MlpPolicy",
+                    env,
+                    verbose=1,
+                    tensorboard_log=log_dir,
+                    learning_rate=dict_hyperparams['lr'],
+                    learning_starts=dict_hyperparams['learning_start'],
+                    exploration_fraction=dict_hyperparams['exploration_fraction'],)
+    else:
+        raise ValueError(f"Invalid value {model_name} for 'model_name' variable, it must be either \"DQN\", \"PPO\" or \"A2C\".")
+
+    if debug:
+        print(model.policy)
+
+    model.learn(total_timesteps=dict_hyperparams['total_timesteps'],
+                log_interval=dict_hyperparams['log_interval'],
+                progress_bar=True,
+                callback=[custom_callback, checkpoint_callback]
+                )
+
+    if saving_model:
+        model.save(saving_path)
+
+
+
+
+def main():
+    model_name = "DQN"
+    saving_model = True
+    debug = True
+    saving_dir = "./model_weights_test"
+    saving_name = model_name
+    log_dir = "tb_log_dir_new_test"
+
+    training(model_name=model_name,
+             saving_model=saving_model,
+             debug=debug,
+             saving_dir=saving_dir,
+             saving_name=saving_name,
+             log_dir=log_dir)
+
+
+
+
+if __name__=="__main__":
+    _ = setup.setup()
+    main()
+
+
+================================================
+FILE: environments/__init__.py
+================================================
+"""
+This entire folder contains a modified version of the code obtained from the following repository: https://github.com/KodAgge/Reinforcement-Learning-for-Market-Making
+"""
+
+
+
+================================================
+FILE: environments/gym_env/sportsTradingEnvironment.py
+================================================
+import copy
+import math
+import random
+
+import gymnasium as gym
+import numpy as np
+
+from environments.tennis_simulator import tennisSimulator
+from typing import Optional, List, Tuple, Union, Dict
+
+
+class SportsTradingEnvironment(gym.Env):
+    """
+    A custom Gymnasium environment for the simulation of a sports trading environment.
+    It is used to train and test RL agents. As every class that inherits from gym.Env
+    class, it has three main methods: 'step', 'reset' and 'render'. All the other methods
+    are of support to these.
+
+    Attributes:
+        mode (str): The mode of the environment ('fixed' or 'random').
+        a_s (float): Player A's probability of winning a point. Only used when mode is 'fixed'.
+        b_s (float): Player B's probability of winning a point. Only used when mode is 'fixed'.
+        k (int): Parameter for the Avellaneda-Stoikov framework. Only used when mode is 'fixed'.
+        tennis_probs (list): List of possible probabilities for tennis players.
+        action_space (gym.Space): The action space of the environment.
+        observation_space (gym.Space): The observation space of the environment.
+    """
+    def __init__(self,
+                 mode: str = 'random',
+                 a_s: Optional[float] = None,
+                 b_s: Optional[float] = None,
+                 k: Optional[int] = None) -> None:
+        """
+        Initializes the SportsTradingEnvironment object.
+
+        Args:
+            mode (str): The mode of the environment ('fixed' or 'random'). It is used to specify
+                if the environment has to be set on the 'fixed' mode, which means that the paramaters
+                'k', 'a_s' and 'b_s' are specified and remain fixed during the execution, or 'random',
+                which means that the environment randomly shuffles these three parameters during the
+                execution.
+            a_s (float, optional): Player A's probability of winning. Used by the Markov model, which
+                simulates the price time series of an episode. If 'mode'='random' it has to be None.
+            b_s (float, optional): Player B's probability of winning (same as 'a_s').
+            k (int, optional): Parameter for the Avellaneda-Stoikov (AS) framework, which simulates
+                the LOB environment. It represnts the liquidity of the market (a lower value means higher
+                liquidity).
+
+        Raises:
+            ValueError: If the `mode` argument is not set correctly.
+
+        """
+        super().__init__()
+        self.tennis_probs = [0.60, 0.62, 0.64, 0.66, 0.68, 0.70]
+
+        if mode=='fixed':
+            if a_s==None or b_s==None or k==None:
+                raise ValueError("When 'mode'=='fixed' 'a_s', 'b_s' or 'k' can not be None")
+        elif mode=='random':
+            if not (a_s==None and b_s==None and k==None):
+                raise ValueError("When 'mode'=='random' 'a_s', 'b_s' and 'k' have to be None (they are not used)")
+        self.mode = mode
+
+        if self.mode=='fixed':
+            self.a_s = a_s
+            self.b_s = b_s
+            self.k = k
+        elif self.mode=='random':
+            self.a_s = random.choice(self.tennis_probs)
+            self.b_s = random.choice(self.tennis_probs)
+            self.k = random.randint(3, 12)
+        else:
+            raise ValueError("Wrong 'mode' value")
+
+        ## initialize the Markov model
+        self.price_simulator = tennisSimulator.TennisMarkovSimulator(a_s=self.a_s, b_s=self.b_s)
+        ## Action space discrete from 0 to 100 (e.g. action 65 corresponds to back_offset=0.6 and lay_offset=0.5)
+        self.action_space = gym.spaces.Discrete(100)
+        ## inv.stake, inv.odd, price, momentum indicator, volatility indicator
+        self.observation_space = gym.spaces.Box(low=np.array([-50, -100, 1, -100, -100]), high=np.array([50, 100, 100, 100, 100]), dtype=np.float32)
+
+
+        # Initialize state variables
+        self.MOMENTUM_WINDOW_SIZE = 15
+        self.STARTING_TIMESTEP = self.MOMENTUM_WINDOW_SIZE + 1
+        self.VOLATILITY_WINDOW_SIZE = 15
+        self.timestep = self.STARTING_TIMESTEP
+        self.q = {"stake": 0, "odds": 0}
+        self.x = 0
+        self.pnl = 0
+        self.momentum_indicator = 0
+        self.volatility_indicator = 0
+        self.price = self.simulate_mid_price()
+        self.max_timestep = len(self.price)
+        self.back_prices = [0]*self.STARTING_TIMESTEP
+        self.lay_prices = [0]*self.STARTING_TIMESTEP
+        self.list_pnl = [0]*self.STARTING_TIMESTEP
+        self.list_inventory_stake = [0]*self.STARTING_TIMESTEP
+        self.list_inventory_odds = [0]*self.STARTING_TIMESTEP
+        self.back_offsets = [0]*self.STARTING_TIMESTEP
+        self.lay_offsets = [0]*self.STARTING_TIMESTEP
+        self.list_momentum_indicator = [0]*self.STARTING_TIMESTEP
+        self.list_volatility_indicator = [0]*self.STARTING_TIMESTEP
+        self.dt = 0.01
+        self.M = 0.5
+        self.A = 1./self.dt/math.exp(self.k*self.M/2)
+
+
+    def simulate_mid_price(self) -> List[float]:
+        """
+        Simulates and returns the mid-price time series using the Tennis Markov model
+        initialized in the init method.
+
+        Returns:
+            list: The simulated mid-price time series.
+
+        """
+        _, price = self.price_simulator.simulate()
+
+        return price
+
+
+    def combine_bets(self, list_bets: List[Dict[str, float]]) -> Dict[str, float]:
+        """
+        Combines multiple bets into a single bet with a new stake and odds. Used
+        to calculate the current inventory (stake and odds) when placing new bets.
+
+        Args:
+            list_bets (list): List of bets to combine.
+
+        Returns:
+            dict: A dictionary containing the new 'stake' and 'odds'.
+
+        """
+        stake = sum([bet['stake'] for bet in list_bets])
+
+        if stake==0:
+            print("Total stake can't be 0")
+            return False
+
+        odds = sum([(bet['odds'] * (bet['stake']/stake)) for bet in list_bets])
+
+        return {'stake': stake,
+                'odds': odds}
+
+
+
+    def calculate_cash_out(self, stake: float, odds: float, current_odds: float) -> float:
+        """
+        Calculates the cash-out value for a bet. Used to calculate
+        the current value of an inventory (betting position).
+
+        Args:
+            stake (float): The stake of the bet.
+            odds (float): The odds of the bet.
+            current_odds (float): The current odds.
+
+        Returns:
+            float: The cash-out value.
+
+        """
+        current_stake = ((odds+1)*stake)/(current_odds+1)
+        cash_out = (stake*odds) - (current_stake*current_odds)
+
+        return cash_out
+
+
+    def avellaneda_stoikov_framework_step(self, rb: float, rl: float, price: float) -> Tuple[int, int]:
+        """
+        Simulates a step in the Avellaneda-Stoikov (AS) framework.
+
+        Args:
+            rb (float): The back price.
+            rl (float): The lay price.
+            price (float): The current mid-price.
+
+        Returns:
+            tuple: A tuple containing the number of back and lay orders
+                filled (0 or 1).
+
+        """
+        # Reserve deltas
+        delta_b = rb - price
+        delta_l = price - rl
+        # Intensities
+        lambda_b = self.A * math.exp(-self.k*delta_b)
+        lambda_l = self.A * math.exp(-self.k*delta_l)
+        # Order consumption (can be both per time step)
+        yb = random.random()
+        yl = random.random()
+        ### Orders get filled or not?
+        prob_back = 1 - math.exp(-lambda_b*self.dt)
+        prob_lay = 1 - math.exp(-lambda_l*self.dt)
+        dNb = 1 if yb < prob_back else 0
+        dNl = 1 if yl < prob_lay else 0
+
+        return dNb, dNl
+
+
+    def update_inventory(self, dNb: int, dNl: int, rb: float, rl: float) -> None:
+        """
+        Updates the agent's inventory based on filled orders.
+
+        Args:
+            dNb (int): Number of back orders filled.
+            dNl (int): Number of lay orders filled.
+            rb (float): The back price.
+            rl (float): The lay price.
+
+        Returns: None
+
+        """
+        if self.q=={'stake': 0, 'odds': 0}:
+            if (dNb - dNl)==0:
+                self.q = self.q
+            else:
+                self.q = self.combine_bets(list_bets=[self.q,
+                                                        {'stake': dNb, 'odds': rb},
+                                                        {'stake': -dNl, 'odds': rl}])
+        else:
+            if (self.q['stake'] + dNb - dNl)==0:
+                dNb = 0
+                dNl = 0
+            self.q = self.combine_bets(list_bets=[self.q,
+                                                    {'stake': dNb, 'odds': rb},
+                                                    {'stake': -dNl, 'odds': rl}])
+
+
+
+    def decode_action(self, action: int) -> Tuple[float, float]:
+        """
+        Decodes a combined action into back and lay offsets. The
+        actions have been defined as an integer between 0 and 100
+        and one integer contains both the back and lay offset chosen
+        by the agent (E.g. action=65 corresponds to back_offset=0.6
+        and lay_offset=0.5).
+
+        Args:
+            action (int): The combined action.
+
+        Returns:
+            tuple: A tuple containing the back and lay offsets.
+
+        """
+        back_offset = round((action // 10) * 0.1, 1)
+        lay_offset = round((action % 10) * 0.1, 1)
+
+        return back_offset, lay_offset
+
+
+    def step(self, action: int) -> Tuple[np.ndarray, float, bool, bool, Dict]:
+        """
+        Executes one time step within the environment.
+
+        Args:
+            action (int): The action taken by the agent.
+
+        Returns:
+            tuple: A tuple containing the new state, reward, done flag, and additional info.
+
+        """
+        back_offset, lay_offset = self.decode_action(action)
+        rb = self.price[self.timestep] + back_offset
+        rl = self.price[self.timestep] - lay_offset
+
+        # Simulate order book using Avellaneda-Stoikov framework and check if back and lay orders are filled
+        dNb, dNl = self.avellaneda_stoikov_framework_step(rb=rb, rl=rl, price=self.price[self.timestep])
+        self.update_inventory(dNb=dNb, dNl=dNl, rb=rb, rl=rl)
+
+        ### Update Cash and PnL
+        self.x = self.x - dNb + dNl
+        self.pnl = self.calculate_cash_out(stake=self.q["stake"],
+                                            odds=self.q["odds"],
+                                            current_odds=self.price[self.timestep])
+
+        ## momentum indicator
+        self.momentum_indicator = self.price[self.timestep] - self.price[self.timestep-self.MOMENTUM_WINDOW_SIZE]
+
+        ## volatility indicator
+        prices_for_volatility = self.price[self.timestep-self.VOLATILITY_WINDOW_SIZE:self.timestep]
+        self.volatility_indicator = np.std(prices_for_volatility)
+
+        # Move to the next timestep
+        self.timestep += 1
+        self.back_prices.append(rb)
+        self.lay_prices.append(rl)
+        self.back_offsets.append(back_offset),
+        self.lay_offsets.append(lay_offset)
+        self.list_inventory_stake.append(self.q['stake'])
+        self.list_inventory_odds.append(self.q['odds'])
+        self.list_pnl.append(self.pnl)
+        self.list_momentum_indicator.append(self.momentum_indicator)
+        self.list_volatility_indicator.append(self.volatility_indicator)
+        reward = self.pnl
+
+        # Return the state, reward, done, and any additional info
+        return np.array([self.q['stake'], self.q['odds'], self.price[self.timestep], self.momentum_indicator, self.volatility_indicator], dtype=np.float32), reward, self.timestep >= self.max_timestep-1, False, {}
+
+
+
+    def reset(self, seed: Optional[int] = None) -> Tuple[np.ndarray, Dict]:
+        """
+        Resets the environment to its initial state.
+
+        Args:
+            seed (int, optional): The seed for random number generation. Defaults to None.
+
+        Returns:
+            tuple: A tuple containing the initial state and additional info.
+
+        """
+        if self.mode=='random':
+            self.a_s = random.choice(self.tennis_probs)
+            self.b_s = random.choice(self.tennis_probs)
+            self.k = random.randint(3, 12)
+            self.price_simulator = tennisSimulator.TennisMarkovSimulator(a_s=self.a_s, b_s=self.b_s)
+            self.A = 1./self.dt/math.exp(self.k*self.M/2)
+
+        self.price = self.simulate_mid_price()
+        self.max_timestep = len(self.price)
+        self.timestep = self.STARTING_TIMESTEP
+        self.momentum_indicator = 0
+        self.volatility_indicator = 0
+        self.q = {"stake": 0, "odds": 0}
+        self.pnl = 0
+        self.list_pnl = [0]*self.STARTING_TIMESTEP
+        self.back_prices = [0]*self.STARTING_TIMESTEP
+        self.lay_prices = [0]*self.STARTING_TIMESTEP
+        self.back_offsets = [0]*self.STARTING_TIMESTEP
+        self.lay_offsets = [0]*self.STARTING_TIMESTEP
+        self.list_inventory_odds = [0]*self.STARTING_TIMESTEP
+        self.list_inventory_stake = [0]*self.STARTING_TIMESTEP
+        self.list_momentum_indicator = [0]*self.STARTING_TIMESTEP
+        self.list_volatility_indicator = [0]*self.STARTING_TIMESTEP
+
+        return np.array([self.q['stake'],
+                         self.q['odds'],
+                         self.price[self.timestep],
+                         self.momentum_indicator,
+                         self.volatility_indicator], dtype=np.float32), {}
+
+
+    def render(self, mode: str = 'human') -> None:
+        """
+        Renders the current state of the environment.
+
+        Args:
+            mode (str, optional): The mode for rendering. Defaults to 'human'.
+
+        """
+        print(f"Mid Price: {self.price[self.timestep]}, Time: {self.timestep}, Inventory: {self.q}, PnL: {self.pnl}")
+
+
+
+
+================================================
+FILE: environments/gym_env/tensorboardCallback.py
+================================================
+from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.logger import HParam
+
+
+class TensorboardCallback(BaseCallback):
+    """
+    Custom callback for Tensorboard integration during RL agent training.
+
+    This callback logs additional environment parameters and model hyperparameters
+    to Tensorboard.
+
+    Attributes:
+        dict_env_params (dict): A dictionary of environment parameters.
+        verbose (int): Verbosity level.
+
+    """
+
+    def __init__(self, dict_env_params: dict, verbose: int = 0) -> None:
+        """
+        Initializes the TensorboardCallback object.
+
+        Args:
+            dict_env_params (dict): A dictionary containing key-value pairs of environment parameters.
+            verbose (int, optional): Verbosity level. Defaults to 0.
+
+        """
+        super().__init__(verbose)
+        self.dict_env_params = dict_env_params
+
+    def _on_training_start(self) -> None:
+        """
+        Logs hyperparameters to Tensorboard at the start of training.
+
+        This method is automatically called when training starts.
+        """
+        hparam_dict = {
+            'model_save_path': self.dict_env_params['model_save_path'],
+            'a_s': self.dict_env_params['a_s'],
+            'b_s': self.dict_env_params['b_s'],
+            'k': self.dict_env_params['k'],
+            "learning rate": self.model.learning_rate,
+            "Obs. space": str(self.training_env.observation_space),
+        }
+        metric_dict = {
+            "rollout/ep_rew_mean": 0,
+        }
+        self.logger.record(
+            "hparams",
+            HParam(hparam_dict, metric_dict),
+            exclude=("stdout", "log", "json", "csv"),
+        )
+
+    def _on_step(self) -> bool:
+        """Method to keep the callback API consistent.
+
+        This method is automatically called at each step of training.
+
+        Returns:
+            bool: Always returns True to continue training.
+        """
+        return True
+
+
+    def on_rollout_end(self) -> None:
+        """
+        Logs environment parameters at the end of each rollout. It logs
+        the three environment parameters: 'k', 'a_s' and 'b_s' (useful
+        when the SportsTradingEnvironment is set with 'mode'='random').
+
+        This method is automatically called at the end of each rollout during training.
+        """
+        self.logger.record("rollout/k", self.training_env.envs[0].env.k)
+        self.logger.record("rollout/a_s", self.training_env.envs[0].env.a_s)
+        self.logger.record("rollout/b_s", self.training_env.envs[0].env.b_s)
+
+
+
+
+
+
+================================================
+FILE: environments/tennis_simulator/tennisSimulator.py
+================================================
+import numpy as np
+from tennisim import match
+from tennisim.sim import sim_game, sim_match, sim_set
+from typing import List, Tuple
+
+
+class TennisMarkovSimulator():
+    """
+    This class simulates a tennis match using a Markov model.
+
+    Attributes:
+        a_s (float): Probability of player A winning a serve.
+        b_s (float): Probability of player B winning a serve.
+
+    Methods:
+         simulate(): Simulates a tennis match and returns the match probabilities and odds time series.
+    """
+
+    def __init__(self, a_s: float, b_s: float) -> None:
+        self.a_s = a_s
+        self.b_s = b_s
+
+    def simulate(self) -> tuple[List[float], List[float]]:
+        """
+        Simulates a tennis match and returns the match probabilities and odds time series.
+
+        Note: The last probability is removed from the list to avoid a ZeroDivisionError when calculating odds.
+
+        Returns:
+            list_probs (list): The list of probabilities for the match, with the last probability removed.
+            list_odds (list): The list of odds for the match, calculated as the reciprocal of each probability.
+        """
+        result_match = sim_match(a_s=self.a_s, b_s=self.b_s)
+        formatted_result = match.reformat_match(match_data=result_match, p_a=self.a_s, p_b=self.b_s)
+        list_probs = [x['prob'] for x in formatted_result]
+        list_probs = list_probs[:-1]  # the last one could be 0 so we remove it to avoid the ZeroDivisionError
+        list_odds = [1/prob for prob in list_probs]
+
+        return list_probs, list_odds
+
+
+
+
+
+
+
+
+
+================================================
+FILE: src/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: src/data_processing.py
+================================================
+import betfairutil
+import numpy as np
+from typing import Dict, List, Tuple
+
+
+def extract_orders_rates_for_lob_simulation(market_books: List[Dict],
+                                            id_runner: int) -> Tuple[Dict, Dict]:
+    """
+    Extracts the orders and volumes from a list of market books, calculates order intensity rates (lambda) and order volume rates
+    (alpha) for the simulation of a Limit Order Book (LOB) model, for both 'back' and 'lay' sides of the market.
+
+    This function is a high-level wrapper that calls 'extract_orders_and_volumes_from_price_file' and
+    'calculate_orders_rates_for_lob_simulation' functions, to extract necessary data from the market books and then
+    compute the order intensity rates and order volume rates.
+
+    Args:
+        market_books (list): A list of market book dictionaries containing the price file data.
+        id_runner (int): Identifier for the runner (a participant in the event, e.g., a horse in a horse race).
+
+    Returns:
+        tuple: A tuple containing two dictionaries, one for 'back' and one for 'lay'. Each dictionary contains the
+        calculated parameters 'alpha_mos', 'alpha_los', 'lambda_mos', 'lamda_los', and 'lamda_cos'. 'alpha_mos' and
+        'alpha_los' are the volume rates for market and limit orders, respectively. 'lambda_mos' is the intensity rate
+        for market orders. 'lamda_los' and 'lamda_cos' are lists of intensity rates for limit and cancellation orders
+        at each level of the LOB, respectively.
+    """
+
+    dict_results = extract_orders_and_volumes_from_price_file(market_books=market_books,
+                                                            id_runner=id_runner)
+
+    publish_time_first_mb = market_books[0]['publishTime']
+    publish_time_last_mb = market_books[-1]['publishTime']
+    total_seconds = (publish_time_last_mb - publish_time_first_mb)/1000
+
+    dict_rates_back = calculate_orders_rates_for_lob_simulation(dict_extraction_results=dict_results['back'], total_seconds=total_seconds)
+    dict_rates_lay = calculate_orders_rates_for_lob_simulation(dict_extraction_results=dict_results['lay'], total_seconds=total_seconds)
+
+    return dict_rates_back, dict_rates_lay
+
+
+
+
+def calculate_orders_rates_for_lob_simulation(dict_extraction_results: Dict, total_seconds: float) -> Dict:
+    """
+    Calculates the order intensity rates (lambda) and order volume rates (alpha) for market orders, limit orders,
+    and cancellation orders. These parameters are used in the simulation of a Limit Order Book (LOB) model.
+
+    The function uses logarithmic calculations for the volume rates and ratio calculations for the intensity rates.
+
+     The Markov Chain model that simulates the LOB, these parameters and their formulas follow
+    the following work: Hult, H., & Kiessling, J. (2010). Algorithmic trading with Markov chains.
+
+    Args:
+        dict_extraction_results (dict): A dictionary containing the extraction results from the price file.
+            "num_mos" (int): The total count of market orders.
+            "num_los" (dict): A dictionary containing the count of limit orders at different levels of the LOB.
+                              Keys are level indices, and values are counts of orders at that level.
+            "num_cos" (dict): A dictionary containing the count of cancellation orders at different levels of the LOB.
+                              Keys are level indices, and values are counts of orders at that level.
+            "list_volume_mos" (list): A list of volumes for each market order.
+            "list_volume_los" (list): A list of volumes for each limit order.
+        total_seconds (float): total time range in seconds
+
+    Returns:
+        dict: A dictionary containing the calculated parameters 'alpha_mos', 'alpha_los', 'lambda_mos', 'lamda_los',
+        and 'lamda_cos'. 'alpha_mos' and 'alpha_los' are the volume rates for market and limit orders, respectively.
+        'lambda_mos' is the intensity rate for market orders. 'lamda_los' and 'lamda_cos' are lists of intensity rates
+        for limit and cancellation orders at each level of the LOB, respectively.
+    """
+    num_mos = dict_extraction_results["num_mos"]
+    num_los = dict_extraction_results["num_los"]
+    num_cos = dict_extraction_results["num_cos"]
+#     num_updates = dict_extraction_results["num_updates"]
+    list_volume_mos = dict_extraction_results["list_volume_mos"]
+    list_volume_los = dict_extraction_results["list_volume_los"]
+
+#     num_mos_lay = dict_results['lay']["num_mos"]
+#     num_los_lay = dict_results['lay']["num_los"]
+#     num_cos_lay = dict_results['lay']["num_cos"]
+#     num_updates_lay = dict_results['lay']["num_updates"]
+#     list_volume_mos_lay = dict_results['lay']["list_volume_mos"]
+#     list_volume_los_lay = dict_results['lay']["list_volume_los"]
+    alpha_mos = np.log(np.mean(list_volume_mos)/(np.mean(list_volume_mos)-1))
+    alpha_los = np.log(np.mean(list_volume_los)/(np.mean(list_volume_los)-1))
+
+    lambda_mos = num_mos/total_seconds
+    lamda_los = [num_orders/total_seconds for level, num_orders in num_los.items()]
+    lamda_cos = [num_orders/total_seconds for level, num_orders in num_cos.items()]
+
+    return {"alpha_mos": alpha_mos,
+            "alpha_los": alpha_los,
+            "lambda_mos": lambda_mos,
+            "lamda_los": lamda_los,
+            "lamda_cos": lamda_cos}
+
+
+def extract_orders_and_volumes_from_price_file(market_books: List[Dict], id_runner: int) -> Dict:
+    """
+    Parses a list of market books to count different types of orders
+    (Market orders, Limit orders, and Cancellation orders) and their volumes for
+    a specific runner in the market from both the 'lay' and 'back' sides of the
+    Limit Order Book (LOB).
+
+    The function is used in conjunction with 'calculate_orders_rates_for_lob_simulation'
+    function to calibrate the parameters lambda (order arrival rate) and alpha (order size)
+    for a Markov Chain model that simulates the LOB.
+
+    Args:
+        market_books (list): The file path of the Betfair price file to be processed.
+        id_runner (int): The unique identifier of the runner for which the orders and volumes will be extracted.
+
+    Returns:
+        dict: A dictionary containing counts of market orders, limit orders, and cancellation orders,
+        along with their volumes, for both 'lay' and 'back' sides. The keys of this dictionary are 'lay'
+        and 'back', and the values are another dictionary with keys 'num_mos' (count of market orders),
+        'num_los' (count of limit orders), 'num_cos' (count of cancellation orders),
+        'list_volume_mos' (list of volumes of market orders), and 'list_volume_los' (list of volumes
+        of limit orders).
+    """
+    dict_result = {}
+
+    for side_tuple in [('lay','availableToBack', 'atb'), ('back','availableToLay', 'atl')]:
+        dict_available_volumes_lay = {}
+        dict_traded_volume = {}
+
+        num_mos = {}
+        num_los = {}
+        num_cos = {}
+        #num_updates = 0
+
+        list_volume_mos = []
+        list_volume_los = []
+
+        for idx, mb in enumerate(market_books[:40000]):
+            runner = [runner for runner in mb['runners'] if runner['selectionId']==id_runner][0]
+            lob = runner['ex']
+            lob_lay = lob[side_tuple[1]]
+            traded_volume = lob['tradedVolume']
+            update_list = mb['streaming_update']['rc']
+
+            lay_updates = [update for update in update_list if update['id']==id_runner and side_tuple[2] in update]
+
+            for lay_update in lay_updates:
+                    for price_volume_tuple in lay_update[side_tuple[2]]:
+                            price = price_volume_tuple[0]
+                            volume = price_volume_tuple[1]
+
+                            for idx, price_volume_dict in enumerate(lob_lay):
+                                    if price_volume_dict['price']==price:
+                                        level=idx
+
+                            new_traded_volume_list = [price_volume_dict for price_volume_dict in traded_volume
+                                                if price_volume_dict['price']==price]
+
+                            if len(new_traded_volume_list)==0:
+                                    new_traded_volume = 0
+                            else:
+                                    new_traded_volume = new_traded_volume_list[0]['size']
+
+                            if dict_available_volumes_lay.get(price, 0) > volume:
+                                    if dict_traded_volume.get(price, 0)==new_traded_volume:
+                                        # CANCELLATION ORDER
+                                        num_cos[level] = num_cos.get(level, 0) + 1
+                                    elif dict_traded_volume.get(price, 0)<new_traded_volume:
+                                        # MARKET ORDER
+                                        num_mos[level] = num_mos.get(level, 0) + 1
+                                        list_volume_mos.append(abs(dict_available_volumes_lay.get(price, 0)-volume))
+                                    ## IF TOT. VOLUME TRADED DECREASES (SHOULDN'T HAPPEN)
+                                    else:
+                                        pass
+                            else:
+                                    # LIMIT ORDER
+                                    num_los[level] = num_los.get(level, 0) + 1
+                                    list_volume_los.append(abs(dict_available_volumes_lay.get(price, 0)-volume))
+
+                            dict_available_volumes_lay[price] = volume
+
+            for price_volume_dict in traded_volume:
+                    dict_traded_volume[price_volume_dict['price']] = price_volume_dict['size']
+
+        num_mos_tot = sum([num_orders for level, num_orders in num_mos.items()])
+        dict_result[side_tuple[0]] = {"num_mos": num_mos_tot,
+                                      "num_los": num_los,
+                                      "num_cos": num_cos,
+                                      "list_volume_mos": list_volume_mos,
+                                      "list_volume_los": list_volume_los
+                                     }
+
+    return dict_result
+
+
+
+
+
+
+
+
+================================================
+FILE: src/plotting.py
+================================================
+"""
+This module contains all the necessary functions to plot data generated in other modules.
+"""
+import copy
+import os
+import pickle
+
+import dataframe_image
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import seaborn as sns
+from typing import List, Dict
+
+
+def plot_correlation_matrix_state_actions(corr_matrix: np.ndarray,
+                                          plot_path: str,
+                                          list_feature_names: List[str]) -> None:
+    """
+    Plots a correlation matrix for state and action features.
+
+    Args:
+        corr_matrix (np.ndarray): Correlation matrix to plot.
+        plot_path (str): Path where the plot will be saved.
+        list_feature_names (List[str]): List of feature names for the matrix.
+    """
+    corr_matrix = corr_matrix[5:]
+    mask = copy.deepcopy(corr_matrix)
+    for i in range(len(mask)):
+        for j in range(len(mask[i])):
+            if j<(i+5):
+                mask[i][j] = 0
+
+    f, ax = plt.subplots(figsize=(10, 4))
+    sns.heatmap(corr_matrix, square=False, annot=True,
+                mask=mask,
+                xticklabels=[feature for feature, _ in list_feature_names
+                             if feature!='lay_offset'],
+                yticklabels=['spread', 'back_offset', 'lay_offset'],
+                vmin=-1,
+                vmax=1)
+    plt.savefig(plot_path)
+    plt.close()
+
+
+
+def plot_results_of_all_strategies_test(results_path: str,
+                                        strategies_names_list: List[str],
+                                        metrics_list: List[str]) -> None:
+    """
+    Plots the results of all strategies for the test set.
+
+    Args:
+        results_path (str): Path where the results are stored.
+        strategies_names_list (List[str]): List of strategy names.
+        metrics_list (List[str]): List of metrics to plot.
+    """
+    # Define the custom xlim and ylim for each metric.
+    xlim_values = {
+        'final_pnl': (-35, 35),
+        "volatility": (0, 2),
+        "mean_return": (-0.15, 0.15),
+        "min_pnl": (-13, 0),
+        "max_pnl": (0, 20),
+        "sharpe_ratio": (-0.5, 0.8),
+        "sortino_ratio": (-0.75, 2.5),
+        "mean_inv_stake": (-18, 13)
+    }
+    ylim_values = {
+        'final_pnl': (0, 3000),
+        #'final_pnl': (0, 110),
+        "volatility": (0, 2500),
+        "mean_return": (0, 1500),
+        "min_pnl": (0, 2500),
+        "max_pnl": (0, 3000),
+        "sharpe_ratio": (0, 2000),
+        "sortino_ratio": (0, 2500),
+        "mean_inv_stake": (0, 2300)
+    }
+
+    for metric in metrics_list:
+        print(metric)
+        plt.figure(figsize=(7, 3))
+        for strategy in strategies_names_list:
+            path = os.path.join(results_path, strategy, "result.pkl")
+            with open(path, 'rb') as f:
+                dict_result = pickle.load(f)
+                data = [r for r in dict_result[metric]]
+                label = strategy.split("_")[0]
+                sns.histplot(data, label=label,
+                             bins=300
+                             )
+        title = metric.replace("_", " ")
+        plt.xlim(*xlim_values[metric])
+        plt.ylim(*ylim_values[metric])
+        plt.xlabel(f'{title}', fontsize=12)
+        plt.ylabel('Frequency', fontsize=12)
+        plt.legend(loc='upper right')
+        metric_path = os.path.join(results_path, f"{metric}_models")
+        print(metric_path)
+        plt.savefig(metric_path,
+                    bbox_inches='tight'
+                    )
+        plt.close()
+
+
+
+
+
+def plot_results_of_single_strategy_test(plot_path: str,
+                                         dict_results: Dict[str, np.ndarray]) -> None:
+    """
+    Plots the results of a single strategy for the test set.
+
+    Args:
+        plot_path (str): Path where the plots will be saved.
+        dict_results (Dict[str, np.ndarray]): Dictionary containing result arrays for various metrics.
+    """
+    if not os.path.exists(plot_path):
+        os.makedirs(plot_path)
+
+    final_pnl = dict_results['final_pnl']
+    mean_return = dict_results['mean_return']
+    volatility_returns = dict_results['volatility']
+    min_pnl = dict_results['min_pnl']
+    max_pnl = dict_results['max_pnl']
+    sharpe_ratio = dict_results['sharpe_ratio']
+    sortino_ratio = dict_results['sortino_ratio']
+    mean_inv_stake = dict_results['mean_inv_stake']
+
+    plt.hist(final_pnl, bins=50)
+    plt.xlabel('Final PnL')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "final_pnl"))
+    plt.close()
+
+    plt.hist(mean_return, bins=50)
+    plt.xlabel('Mean Return')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "mean_return"))
+    plt.close()
+
+    plt.hist(volatility_returns, bins=50)
+    plt.xlabel('Volatility')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "volatility"))
+    plt.close()
+
+    plt.hist(min_pnl, bins=50)
+    plt.xlabel('Min PnL (Max Loss)')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "min_pnl"))
+    plt.close()
+
+    plt.hist(max_pnl, bins=50)
+    plt.xlabel('Max PnL')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "max_pnl"))
+    plt.close()
+
+    plt.hist(sharpe_ratio, bins=50)
+    plt.xlabel('Sharpe Ratio')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "sharpe_ratio"))
+    plt.close()
+
+    plt.hist(sortino_ratio, bins=50)
+    plt.xlabel('Sortino Ratio')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "sortino_ratio"))
+    plt.close()
+
+    plt.hist(mean_inv_stake, bins=50)
+    plt.xlabel('Mean Inventory Stake')
+    plt.ylabel('Frequency')
+    plt.savefig(os.path.join(plot_path, "mean_inv_stake"))
+    plt.close()
+
+    df_final_pnl = pd.DataFrame(final_pnl, columns=['Final PnL'])
+    df_mean_return = pd.DataFrame(mean_return, columns=['Mean Return'])
+    df_volatility = pd.DataFrame(volatility_returns, columns=['Volatility'])
+    df_min_pnl = pd.DataFrame(min_pnl, columns=['Min PnL'])
+    df_max_pnl = pd.DataFrame(max_pnl, columns=['Max PnL'])
+    df_sharpe = pd.DataFrame(sharpe_ratio, columns=['Sharpe ratio'])
+    df_sortino = pd.DataFrame(sortino_ratio, columns=['Sortino ratio'])
+    df_mean_inv_stake = pd.DataFrame(mean_inv_stake, columns=['Mean Inv. Stake'])
+
+    final_df_describe = pd.concat(objs=[df_final_pnl.describe(),
+                                        df_mean_return.describe(),
+                                        df_volatility.describe(),
+                                        df_min_pnl.describe(),
+                                        df_max_pnl.describe(),
+                                        df_sharpe.describe(),
+                                        df_sortino.describe(),
+                                        df_mean_inv_stake.describe(),],
+                                    axis='columns')
+
+    dataframe_image.export(final_df_describe, os.path.join(plot_path, 'all_describes.png'))
+    with open(os.path.join(plot_path, "latex_table"), 'w') as f:
+        print(final_df_describe.to_latex(), file=f)
+
+    with open(os.path.join(plot_path,'result.pkl'), 'wb') as f:
+            pickle.dump({'final_pnl': final_pnl,
+                         'mean_return': mean_return,
+                         'volatility': volatility_returns,
+                         'min_pnl': min_pnl,
+                         'max_pnl': max_pnl,
+                         'sharpe_ratio': sharpe_ratio,
+                         'sortino_ratio': sortino_ratio,
+                         'mean_inv_stake': mean_inv_stake,},
+                        f)
+
+
+================================================
+FILE: testing/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: testing/testing.py
+================================================
+"""
+This moudle contains the functions to execute the testing of the RL agents.
+"""
+import itertools
+import sys
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from alive_progress import alive_it
+
+sys.path.append("..")
+from environments.gym_env import sportsTradingEnvironment
+from src import plotting
+from typing import List, Tuple, Dict, Union
+
+
+from stable_baselines3 import OnPolicyAlgorithm, OffPolicyAlgorithm
+
+
+def test_correlations_state_vars_and_actions(model: Union[OnPolicyAlgorithm, OffPolicyAlgorithm],
+                                             mode: str,
+                                             num_simul_per_combin: int,
+                                             plot_path: str) -> None:
+    """
+    Test correlations (pearson and kendall correlations) between state variables and actions
+    using a given RL model. Used to analyse and undestrand the "logic" of the agents.
+
+    Args:
+        model: Trained RL model to be tested.
+        mode (str): Specifies the testing mode. Either "long" for comprehensive testing or
+                    any other value for shorter testing.
+        num_simul_per_combin (int): Number of simulations to run for each combination of
+                                    environment parameters.
+        plot_path (str): Path to save the plotted correlation matrices.
+
+    Returns:
+        None. However, correlation matrices plots are saved to the specified directory.
+    """
+    if mode=="long":
+        tennis_probs = [0.60, 0.62, 0.64, 0.66, 0.68, 0.70]
+        k_range = range(3, 13)
+    else:
+        tennis_probs = [0.60, 0.62]
+        k_range = range(3, 5)
+
+    possible_combinations = list(itertools.product(tennis_probs, tennis_probs, k_range))
+    list_pearson_corr_matrices = []
+    list_kendall_corr_matrices = []
+
+    for a_s, b_s, k in alive_it(possible_combinations):
+        for x in range(num_simul_per_combin):
+            env = sportsTradingEnvironment.SportsTradingEnvironment(a_s=a_s,
+                                                                    b_s=b_s,
+                                                                    k=k,
+                                                                    mode='fixed')
+
+            dict_results = test_rl_agent_single_episode(model=model,
+                                        env=env,
+                                        debug=False,
+                                        plot_results=False)
+            dict_results['price'] = dict_results['price'][:-1]
+            df_results = pd.DataFrame.from_dict(dict_results)
+            pearson_corr_matrix = df_results.corr(method='pearson')
+            kendall_corr_matrix = df_results.corr(method='kendall')
+            list_pearson_corr_matrices.append(pearson_corr_matrix)
+            list_kendall_corr_matrices.append(kendall_corr_matrix)
+
+    pearson_mean_matrix = np.nanmean(list_pearson_corr_matrices, axis=0)
+    kendall_mean_matrix = np.nanmean(list_kendall_corr_matrices, axis=0)
+
+    plotting.plot_correlation_matrix_state_actions(corr_matrix=pearson_mean_matrix,
+                                                   plot_path=plot_path+"_pearson",
+                                                   list_feature_names=dict_results.items())
+
+    plotting.plot_correlation_matrix_state_actions(corr_matrix=kendall_mean_matrix,
+                                                   plot_path=plot_path+"_kendall",
+                                                   list_feature_names=dict_results.items())
+
+
+def test_rl_agent_all_combinations(model: Union[OnPolicyAlgorithm, OffPolicyAlgorithm],
+                                   num_simulations_per_combination: int,
+                                   plot_path: str,
+                                   mode: str = "long",
+                                   debug: bool = False) -> None:
+    """
+    Test an RL agent over all combinations of environment parameters ("All_comb" testing
+    procedure).
+
+    Args:
+        model: Trained RL model to be tested.
+        num_simulations_per_combination (int): Number of simulations for each combination.
+        plot_path (str): Path to save the plotted results.
+        mode (str, optional): Specifies the testing mode. Defaults to "long".
+        debug (bool, optional): If True, will print debug information. Defaults to False.
+
+    Returns:
+        None. Plots results of the test.
+    """
+    if mode=="long":
+        tennis_probs = [0.60, 0.62, 0.64, 0.66, 0.68, 0.70]
+        k_range = range(3, 13)
+    else:
+        tennis_probs = [0.60, 0.62]
+        k_range = range(3, 5)
+
+    possible_combinations = list(itertools.product(tennis_probs, tennis_probs, k_range))
+
+    final_pnl = []
+    mean_return = []
+    volatility_returns = []
+    min_pnl = []
+    max_pnl = []
+    sharpe_ratio = []
+    sortino_ratio = []
+    mean_inv_stake = []
+    for a_s, b_s, k in alive_it(possible_combinations):
+        env = sportsTradingEnvironment.SportsTradingEnvironment(a_s=a_s,
+                                                                b_s=b_s,
+                                                                k=k,
+                                                                mode='fixed')
+        sim_results = test_rl_agent_multiple_episodes(num_episodes=num_simulations_per_combination,
+                                       model=model,
+                                       env=env,
+                                       plot_results=False)
+
+        final_pnl.extend(sim_results['final_pnl'])
+        mean_return.extend(sim_results['mean_return'])
+        volatility_returns.extend(sim_results['volatility'])
+        min_pnl.extend(sim_results['min_pnl'])
+        max_pnl.extend(sim_results['max_pnl'])
+        sharpe_ratio.extend(sim_results['sharpe_ratio'])
+        sortino_ratio.extend(sim_results['sortino_ratio'])
+        mean_inv_stake.extend(sim_results['mean_inv_stake'])
+
+    plotting.plot_results_of_single_strategy_test(plot_path=plot_path,
+                                                    dict_results={'final_pnl': final_pnl,
+                                                                'mean_return': mean_return,
+                                                                'volatility': volatility_returns,
+                                                                'min_pnl': min_pnl,
+                                                                'max_pnl': max_pnl,
+                                                                'sharpe_ratio': sharpe_ratio,
+                                                                'sortino_ratio': sortino_ratio,
+                                                                'mean_inv_stake': mean_inv_stake}
+                                                    )
+
+
+def test_rl_agent_single_episode(model: Union[OnPolicyAlgorithm, OffPolicyAlgorithm],
+                                 env: sportsTradingEnvironment,
+                                 debug: bool = False,
+                                 plot_results: bool = True) -> Dict[str, List[float]]:
+    """
+    Test an RL agent on a single episode.
+
+    Args:
+        model: Trained RL model to be tested.
+        env: Custom Gym environment for sports trading.
+        debug (bool, optional): If True, will print debug information. Defaults to False.
+        plot_results (bool, optional): If True, results will be plotted. Defaults to True.
+
+    Returns:
+        dict: Dictionary containing various metrics and series from the test.
+    """
+    obs, info = env.reset()
+    terminated = False
+
+    while not terminated:
+        action, _states = model.predict(obs, deterministic=True)
+        obs, reward, terminated, truncated, info = env.step(action)
+        if debug:
+            print(f"Obs: {obs}\nAction: {action}")
+
+    spread = [a+b for (a,b) in list(zip(env.back_offsets, env.lay_offsets))]
+
+    if plot_results:
+        f = plt.figure(figsize=(10, 10))
+        f.add_subplot(2, 2, 1)
+        plt.plot(env.price, label="mid-price")
+        plt.plot(env.back_prices, label="back price")
+        plt.plot(env.lay_prices, label="lay price")
+        plt.legend()
+
+        f.add_subplot(2, 2, 2)
+        plt.plot(env.back_offsets, label="back offset")
+        plt.plot(env.lay_offsets, label="lay offset")
+        plt.plot(spread, label="spread")
+        plt.legend()
+
+        f.add_subplot(2, 2, 3)
+        plt.plot(env.list_pnl, label="PnL")
+        plt.plot(env.list_inventory_stake, label="Stake")
+        plt.plot(env.list_inventory_odds, label="Odds")
+        plt.legend()
+
+        f.add_subplot(2, 2, 4)
+        plt.plot(env.list_volatility_indicator, label="Volatility indicator")
+        plt.plot(env.list_momentum_indicator, label="Momentum indicator")
+        plt.legend()
+        plt.show()
+
+    return {'stake': env.list_inventory_stake,
+            'odds': env.list_inventory_odds,
+            'price': env.price,
+            'momentum': env.list_momentum_indicator,
+            'volatility': env.list_volatility_indicator,
+            'spread': spread,
+            'back_offset': env.back_offsets,
+            'lay_offset': env.lay_offsets}
+
+
+
+
+def test_rl_agent_multiple_episodes(num_episodes: int,
+                                    model: Union[OnPolicyAlgorithm, OffPolicyAlgorithm],
+                                    env: sportsTradingEnvironment,
+                                    plot_results: bool = True,
+                                    plot_path: str = None,
+                                    debug: bool = False) -> Dict[str, List[float]]:
+    """
+    Test an RL agent over multiple episodes.
+
+    Args:
+        num_episodes (int): Number of episodes for the test.
+        model: Trained RL model or a predefined strategy ('random', 'fixed_02', 'fixed_05', 'fixed_08') to be tested.
+        env: Custom Gym environment for sports trading.
+        plot_results (bool, optional): If True, results will be plotted. Defaults to True.
+        plot_path (str, optional): Path to save the plotted results. Defaults to None.
+        debug (bool, optional): If True, will print debug information. Defaults to False.
+
+    Returns:
+        dict: Dictionary containing various aggregated metrics from the tests.
+    """
+    final_pnl = []
+    mean_return = []
+    volatility_returns = []
+    min_pnl = []
+    max_pnl = []
+    sharpe_ratio = []
+    sortino_ratio = []
+    mean_inv_stake = []
+
+    for episode in range(num_episodes):
+        obs, _ = env.reset()
+        terminated = False
+        while not terminated:
+            if model=="random":
+                action = env.action_space.sample()
+            elif model=='fixed_02':
+                action = 22
+            elif model=='fixed_05':
+                action = 55
+            elif model=='fixed_08':
+                action = 88
+            else:
+                action, _states = model.predict(obs, deterministic=True)
+            obs, reward, terminated, truncated, info = env.step(action)
+
+            if debug:
+                print(f"Obs: {obs}\nAction: {action}")
+
+
+        final_pnl.append(env.list_pnl[-1])
+        min_pnl.append(np.min(env.list_pnl))
+        max_pnl.append(np.max(env.list_pnl))
+
+        pnl_series = pd.Series(env.list_pnl)
+        returns = pnl_series.pct_change()
+        returns = returns.replace(to_replace=[np.inf, np.NINF], value=np.nan)
+        returns = returns.interpolate()
+        returns = returns.replace(np.nan, 0)
+
+        std_returns = np.std(returns)
+        downside_std = np.nanstd(np.clip(returns, np.NINF, 0, out=None))
+        mean_ret = np.mean(returns)
+        mean_return.append(mean_ret)
+        volatility_returns.append(std_returns)
+
+        if mean_ret==0 or std_returns==0:
+            sharpe_ratio.append(0)
+        else:
+            sharpe_ratio.append(mean_ret/std_returns)
+
+        if mean_ret==0 or downside_std==0:
+            sortino_ratio.append(0)
+        else:
+            sortino_ratio.append(mean_ret/downside_std)
+
+        mean_inv_stake.append(np.mean(env.list_inventory_stake))
+
+    if plot_results:
+        plotting.plot_results_of_single_strategy_test(plot_path=plot_path,
+                                                      dict_results={'final_pnl': final_pnl,
+                                                                    'mean_return': mean_return,
+                                                                    'volatility': volatility_returns,
+                                                                    'min_pnl': min_pnl,
+                                                                    'max_pnl': max_pnl,
+                                                                    'sharpe_ratio': sharpe_ratio,
+                                                                    'sortino_ratio': sortino_ratio,
+                                                                    'mean_inv_stake': mean_inv_stake})
+
+    return {'final_pnl': final_pnl,
+            'mean_return': mean_return,
+            'volatility': volatility_returns,
+            'min_pnl': min_pnl,
+            'max_pnl': max_pnl,
+            'sharpe_ratio': sharpe_ratio,
+            'sortino_ratio': sortino_ratio,
+            'mean_inv_stake': mean_inv_stake,}
+
+
+
+
+================================================
+FILE: utils/__init__.py
+================================================
+[Empty file]
+
+
+================================================
+FILE: utils/pricefileutils.py
+================================================
+"""
+This module contains functions that represent modifications of the functions of the betfairutil library, useful for the parsing
+of Betfair price files.
+
+It also contains additional functions useful to extract information from the price files (functions not present in the betfairutil library).
+"""
+
+import betfairutil
+from betfairlightweight.resources.bettingresources import (MarketBook,
+                                                           RunnerBook)
+from typing import List, Dict
+
+
+def get_runner_book_from_market_book(
+    market_book: List[Dict],
+    selection_id: int = None,
+    runner_name: str = None,
+    #handicap=0.0,
+    return_type = None,
+):
+    """
+    Extract a runner book from the given market book. The runner can be identified either by ID or name
+
+    :param market_book: A market book either as an object whose class provides the mapping interface (e.g. a dict) or as a betfairlightweight MarketBook object. Alternatively can be None - if so, None will be returned
+    :param selection_id: Optionally identify the runner book to extract by the runner's ID
+    :param runner_name: Alternatively identify the runner book to extract by the runner's name
+    :param handicap: The handicap of the desired runner book
+    :param return_type: Optionally specify the return type to be either a dict or RunnerBook. If not given then the return type will reflect the type of market_book; if market_book is a dictionary then the return value is a dictionary. If market_book is a MarketBook object then the return value will be a RunnerBook object
+    :returns: If market_book is None then None. Otherwise, the corresponding runner book if it can be found in the market book, otherwise None. The runner might not be found either because the given selection ID/runner name is not present in the market book or because the market book is missing some required fields such as the market definition. The type of the return value will depend on the return_type parameter
+    :raises: ValueError if both selection_id and runner_name are given. Only one is required to uniquely identify the runner book
+    """
+    if market_book is None:
+        return None
+
+    if selection_id is not None and runner_name is not None:
+        raise ValueError("Both selection_id and runner_name were given")
+    if return_type is not None and not (
+        return_type is dict or return_type is RunnerBook
+    ):
+        raise TypeError(
+            f"return_type must be either dict or RunnerBook ({return_type} given)"
+        )
+
+    if isinstance(market_book, MarketBook):
+        market_book = market_book._data
+        return_type = return_type or RunnerBook
+    else:
+        return_type = return_type or dict
+    if selection_id is None:
+        for runner in market_book.get("marketDefinition", {}).get("runners", []):
+            if runner.get("name") == runner_name:
+                selection_id = runner.get("id")
+                break
+        if selection_id is None:
+            return
+
+    for runner in market_book.get("runners", []):
+        if (
+            runner.get("selectionId") == selection_id
+            #and runner.get("handicap") == handicap
+        ):
+            return return_type(**runner)
+
+
+def get_idx_first_inplay_mb_from_prices_file(
+    path_to_prices_file: str,
+    filter_suspended: bool = True) -> int:
+    """
+    Search a prices file for the last market book before the market turned in play
+    and returns the index of this last pre-event market book.
+
+    :param path_to_prices_file: The prices file to search
+    :param filter_suspended: Optionally ignore any pre-event market books where the market status is SUSPENDED
+    :return: The last pre-event market book, where the status is not SUSPENDED if filter_suspended has been set to True, provided one such market book exists in the prices file. If not then None will be returned
+    """
+    g = betfairutil.create_market_book_generator_from_prices_file(path_to_prices_file)
+    for idx, market_book in enumerate(g):
+        if market_book["inplay"]:
+            return idx
+        # if not filter_suspended or market_book["status"] != "SUSPENDED":
+        #     pre_event_market_book = market_book
+
+
+def get_last_traded_prices_from_runner(runner_book: Dict) -> float:
+    last_price = runner_book.get('lastPriceTraded', 0)
+
+    if last_price!=None:
+        return last_price
+    else:
+        return 0
+
+
+def get_name_match(price_file) -> str:
+    market_books = betfairutil.read_prices_file(price_file)
+
+    return market_books[0]['marketDefinition']['eventName']
+
+
+def get_event_id(price_file) -> int:
+    market_books = betfairutil.read_prices_file(price_file)
+
+    return market_books[0]['marketDefinition']['eventId']
+
+
+def get_event_date(price_file) -> str:
+    market_books = betfairutil.read_prices_file(price_file)
+
+    return market_books[0]['marketDefinition']['openDate']
+
+
+
+
+
+================================================
+FILE: utils/setup.py
+================================================
+"""
+This module contains functions used to setup useful environment variables and the random seeds, at the beginning of each execution
+to ensure reproducibility.
+"""
+
+import os
+import random
+
+import dotenv
+import numpy as np
+import tensorflow as tf
+import torch
+from typing import Dict
+
+
+def setup() -> str:
+    """
+    Main setup function. Calls every other setup function needed.
+    Should be called at the beggining of each execution.
+    """
+    dotenv.load_dotenv()
+    data_directory = os.environ.get("DATA_DIRECTORY")
+
+    set_random_seeds()
+
+    return data_directory
+
+
+def set_random_seeds() -> None:
+    """
+    Sets the random seeds for reproducibility.
+    """
+    SEED = 42
+    random.seed(SEED)
+    torch.manual_seed(SEED)
+    np.random.seed(SEED)
+    tf.random.set_seed(SEED)
+    os.environ["PYTHONHASHSEED"] = str(SEED)
+
+
+def setup_training_hyperparameters() -> Dict:
+    """
+    Defines and returns the specified hyperparamters for the agent's training.
+
+    Returns:
+        dict_hyperparameters (dict): contains the hyperparaemters for each type
+            of agent.
+    """
+    dict_hyperparameters = {
+        "DQN": {'a_s': 0.65,
+                'b_s': 0.65,
+                'k': 4,
+                'total_timesteps': 4e+6,
+                'exploration_fraction': 0.025,
+                'lr': 0.00001,
+                'learning_starts': 50000,
+                'log_interval': 100,
+                'save_freq': 250000,
+                },
+        "PPO": {'a_s': 0.65,
+                'b_s': 0.65,
+                'k': 4,
+                'total_timesteps': 4e+6,
+                'exploration_fraction': 0.025,
+                'lr': 0.0003,
+                'learning_starts': 50000,
+                'log_interval': 5,
+                'save_freq': 250000,
+                },
+        "A2C": {'a_s': 0.65,
+                'b_s': 0.65,
+                'k': 4,
+                'total_timesteps': 4e+6,
+                'exploration_fraction': 0.025,
+                'lr': 0.0007,
+                'learning_starts': 50000,
+                'log_interval': 2000,
+                'save_freq': 250000,
+                }
+    }
+
+    return dict_hyperparameters
+

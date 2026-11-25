@@ -17,7 +17,7 @@
 import { dutchReceipt, arbPercentage, arbStakes } from './arb.ts';
 import { closingVerdict, clvWithLineMove, deviggedClv, lostTruePrice } from './clv.ts';
 import { CARRIER_FIELD } from './embedding.ts';
-import { additiveDevig, devigByMethod, judgeEdge, multiplicativeDevig, powerDevig, shinDevig, shrinkToMarket, boundStake } from './devig.ts';
+import { additiveDevig, devigByMethod, devigValidated, judgeEdge, multiplicativeDevig, powerDevig, shinDevig, shrinkToMarket, boundStake } from './devig.ts';
 import {
   breakEvenProb,
   clampDecimal,
@@ -76,6 +76,7 @@ export type VectorGroup =
   | 'arb.dutch'
   | 'devig.multiplicative'
   | 'devig.method'
+  | 'devig.sanity'
   | 'edge.verdict'
   | 'stake.bound'
   | 'clv.lost_true_price'
@@ -198,6 +199,25 @@ const RUNNERS: Record<VectorGroup, Runner> = {
   },
   'devig.multiplicative': (input) => multiplicativeDevig(asPrices(input))?.probs ?? null,
   'devig.method': (input) => devigByMethod(asPrices(input), (str(input, 'method') ?? 'multiplicative') as DevigMethod)?.probs ?? null,
+  'devig.sanity': (input) => {
+    const prices = asPrices(input);
+    const out = devigValidated(prices, {
+      marketType: str(input, 'marketType') ?? undefined,
+      sport: str(input, 'sport') ?? undefined,
+      method: (str(input, 'method') ?? undefined) as DevigMethod | undefined,
+    });
+    if (!out.ok) {
+      return { ok: false, method: null, allBelowBreakEven: false, sum: null };
+    }
+    const sum = out.result.probs.reduce((acc, v) => acc + v, 0);
+    const allBelowBreakEven = out.result.probs.every((p, idx) => p < 1 / prices[idx]);
+    return {
+      ok: true,
+      method: out.result.method,
+      allBelowBreakEven,
+      sum: Number(sum.toFixed(6)),
+    };
+  },
   'edge.verdict': (input) => judgeEdge({
     rawProb: num(input, 'rawProb'),
     calibratedProb: num(input, 'calibratedProb'),

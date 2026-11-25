@@ -27,31 +27,10 @@ import type { EngineStatusResponse } from '../types/insights';
 import { BOOK_LABELS } from '../types/sports';
 import { probToAmericanOdds } from '../lib/spec/oddsMath';
 import { normalizeAssistantMessage } from '../utils/dvkPayloadParser';
+import { US_STATE_OPTIONS } from '../utils/userState';
 import { DvkPickCards } from './dvk/DvkPickCards';
 import { MarkdownProse } from './dvk/MarkdownProse';
 import type { LegalDocSection } from './LegalComplianceModal';
-
-const US_STATE_OPTIONS = [
-  { code: 'CA', label: 'CA — California' },
-  { code: 'NY', label: 'NY — New York' },
-  { code: 'NJ', label: 'NJ — New Jersey' },
-  { code: 'PA', label: 'PA — Pennsylvania' },
-  { code: 'OH', label: 'OH — Ohio' },
-  { code: 'MA', label: 'MA — Massachusetts' },
-  { code: 'IL', label: 'IL — Illinois' },
-  { code: 'VA', label: 'VA — Virginia' },
-  { code: 'CO', label: 'CO — Colorado' },
-  { code: 'MI', label: 'MI — Michigan' },
-  { code: 'AZ', label: 'AZ — Arizona' },
-  { code: 'FL', label: 'FL — Florida' },
-  { code: 'NV', label: 'NV — Nevada' },
-  { code: 'MD', label: 'MD — Maryland' },
-  { code: 'LA', label: 'LA — Louisiana' },
-  { code: 'NC', label: 'NC — North Carolina' },
-  { code: 'IN', label: 'IN — Indiana' },
-  { code: 'TN', label: 'TN — Tennessee' },
-  { code: 'TX', label: 'TX — Texas' },
-];
 
 const DESK_STARTER_PROMPTS: Array<{
   domainLabel: string;
@@ -563,13 +542,18 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                   Odds lag:{' '}
                   <strong
                     className={
-                      g.staleLiveLine
+                      g.staleLiveLine || g.verified === false
                         ? 'text-rose-700 dark:text-rose-400'
                         : 'text-emerald-700 dark:text-emerald-400'
                     }
                   >
                     {g.oddsLatencyMs != null ? `${(g.oddsLatencyMs / 1000).toFixed(1)}s` : 'N/A'}
                   </strong>
+                  {(g.staleLiveLine || g.verified === false) && (
+                    <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
+                      STALE / UNVERIFIED
+                    </span>
+                  )}
                 </span>
                 {g.paceAdjustedTotal != null && (
                   <span>
@@ -599,9 +583,23 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
               SGP Correlation &amp; Tax Audit
             </span>
             <span className="font-mono tabular-nums text-[11px] text-stone-700 dark:text-zinc-300">
-              Uncorrelated: {cards.sgpEvaluation.uncorrelatedCombinedDecimal.toFixed(2)}x (
-              {cards.sgpEvaluation.uncorrelatedAmericanOdds}) · Correlation Tax:{' '}
-              <strong>{cards.sgpEvaluation.correlationTaxPct.toFixed(1)}%</strong>
+              {cards.sgpEvaluation.unpriced ||
+              cards.sgpEvaluation.taxMethod === 'suppressed_unpriced' ||
+              cards.sgpEvaluation.correlationTaxPct == null ? (
+                <strong className="text-amber-700 dark:text-amber-300">
+                  Tax suppressed (unpriced legs)
+                </strong>
+              ) : (
+                <>
+                  Uncorrelated:{' '}
+                  {cards.sgpEvaluation.uncorrelatedCombinedDecimal != null
+                    ? `${cards.sgpEvaluation.uncorrelatedCombinedDecimal.toFixed(2)}x`
+                    : '—'}{' '}
+                  ({cards.sgpEvaluation.uncorrelatedAmericanOdds ?? '—'}) · Correlation Tax (
+                  {cards.sgpEvaluation.taxMethod === 'live_book_vig' ? 'Live book vig' : 'Heuristic est.'}
+                  ): <strong>{cards.sgpEvaluation.correlationTaxPct.toFixed(1)}%</strong>
+                </>
+              )}
             </span>
           </div>
           {cards.sgpEvaluation.correlationNotes.length > 0 && (
@@ -1450,7 +1448,10 @@ export function MadMoneyChatbot({
                             >
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-zinc-400">
-                                  <span className="truncate">{a.leagueName}</span>
+                                  <span className="truncate">
+                                    {a.leagueName}
+                                    {row.item.neutralSite ? ' · Neutral' : ''}
+                                  </span>
                                   <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                                     EV +{((a.calibratedEv ?? 0) * 100).toFixed(1)}%
                                   </span>
@@ -1461,8 +1462,11 @@ export function MadMoneyChatbot({
                                     ({a.americanOdds || '—'})
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-stone-600 dark:text-zinc-400 truncate">
-                                  {a.eventName}
+                                <div className="flex items-center justify-between gap-2 text-[11px] text-stone-600 dark:text-zinc-400">
+                                  <span className="truncate">{a.eventName}</span>
+                                  <span className="shrink-0 font-mono text-[10px] font-medium px-1.5 py-0.5 rounded border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-stone-700 dark:text-zinc-300">
+                                    {a.marketProviderLabel || 'Unverified Book'}
+                                  </span>
                                 </div>
                               </div>
 

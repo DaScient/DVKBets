@@ -24,6 +24,7 @@ import type {
 } from '../src/types/sports.ts';
 import type { PredictionItem } from '../src/types/prediction.ts';
 import { fetchWorkerHealth, fetchWorkerPredictions } from './dvkWorkerClient.ts';
+import { getGroundingCircuitState } from './groundingCircuit.ts';
 import {
   americanToRawImplied,
   analyzeCrossBookEfficiency,
@@ -33,16 +34,20 @@ import {
   checkJurisdictionCompliance,
   evaluatePlayerProps,
   isCorruptTwoWayMoneyline,
+  isVerifiedSharpBook,
   listAllJurisdictionRules,
+  resolveEffectiveUserState,
 } from './predictionsQuant.ts';
 import { probToAmericanOdds } from '../src/lib/spec/oddsMath.ts';
 import {
+  checkMoneylineSpreadSignSanity,
   formatEventDateInTimeZone,
   isLiveInProgressEvent,
   isMainFullGameMoneylineMarket,
   isMainFullGameSpreadMarket,
   isMainFullGameTotalMarket,
   isPregameEvent,
+  matchCanonicalEvent,
   matchTwoWayOutcomes,
   matchesSlateDateInTimeZone,
   normalizeEventLifecycleStatus,
@@ -62,7 +67,9 @@ import {
   fetchTheOddsApiV4Props,
   getPremiumDataTiersStatus,
   getProviderKeys,
+  normalizePropMarketType,
   redactSecrets,
+  resolveAuthoritativeInjuryStatus,
   type ProviderTelemetryCallback,
 } from './providerAdapters.ts';
 
@@ -529,6 +536,300 @@ interface EspnScoreboardGame {
   lastPlayTs: number | null;
   espnQuote: BookQuote | null;
   openTotal: number | null;
+  neutralSite: boolean;
+  venueName: string | null;
+}
+
+export function formatEspnVenueName(venueObj: Record<string, unknown> | null | undefined): string | null {
+  if (!venueObj || typeof venueObj !== 'object') return null;
+  const fullName = typeof venueObj.fullName === 'string' ? venueObj.fullName.trim() : '';
+  const addr = (venueObj.address as Record<string, unknown>) || {};
+  const city = typeof addr.city === 'string' ? addr.city.trim() : '';
+  const state = typeof addr.state === 'string' ? addr.state.trim() : '';
+  const parts = [fullName, city, state].filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+function parseEspnLineNum(v: unknown): number | null {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const cleaned = String(v).trim().replace(/^[ou]/i, '').replace(/^\+/, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseEspnDetailsSpread(
+  details: unknown,
+  homeName: string,
+  awayName: string,
+  homeAbbr?: string,
+  awayAbbr?: string
+): number | null {
+  if (typeof details !== 'string' || !details.trim()) return null;
+  const m = details.trim().match(/^([A-Za-z0-9.&'\-\s]{2,28})\s+([+-]?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const label = m[1].trim().toLowerCase();
+  const val = Number(m[2]);
+  if (!Number.isFinite(val)) return null;
+  const matches = (name: string, abbr?: string) => {
+    const cands = [abbr, name].filter(Boolean).map((s) => String(s).trim().toLowerCase());
+    return cands.some((c) => c === label || (c.length >= 4 && (c.includes(label) || label.includes(c))));
+  };
+  const isHome = matches(homeName, homeAbbr);
+  const isAway = matches(awayName, awayAbbr);
+  if (isHome && !isAway) return val;
+  if (isAway && !isHome) return -val;
+  return null;
+}
+
+/**
+ * Extracts a merged, sign-verified ESPN BookQuote across ALL entries in `comp.odds` or `pickcenter`,
+ * ensuring spreads (`spreads`, `pointSpread`, `details`) and moneylines (`h2h`, `moneyline`, `homeTeamOdds`)
+ * are NEVER silently dropped when `odds[0]` only carries `overUnder`.
+ */
+export function extractEspnBookQuoteFromOddsList(
+  oddsArr: Array<Record<string, unknown>>,
+  ctx: {
+    homeName: string;
+    awayName: string;
+    homeAbbr?: string;
+    awayAbbr?: string;
+    nowMs: number;
+  }
+): { quote: BookQuote | null; openTotal: number | null; signMismatchReason: string | null } {
+  const list = Array.isArray(oddsArr) ? oddsArr.filter((o) => o && typeof o === 'object') : [];
+  if (list.length === 0) {
+    return { quote: null, openTotal: null, signMismatchReason: null };
+  }
+
+  let providerName = 'ESPN BET';
+  let homeMl: number | null = null;
+  let awayMl: number | null = null;
+  let rawHomeSpread: number | null = null;
+  let rawAwaySpread: number | null = null;
+  let spreadHomePrice: number | null = null;
+  let spreadAwayPrice: number | null = null;
+  let totalNum: number | null = null;
+  let overPrice: number | null = null;
+  let underPrice: number | null = null;
+  let openSpreadVal: number | null = null;
+  let openTotalVal: number | null = null;
+  let openHomeMl: number | null = null;
+  let openAwayMl: number | null = null;
+  let verifiedTs: number | null = null;
+
+  for (const o of list) {
+    const prov = String((o.provider as Record<string, unknown>)?.name || '').trim();
+    if (prov && providerName === 'ESPN BET') providerName = prov;
+
+    const homeTeamOdds = (o.homeTeamOdds as Record<string, unknown>) || {};
+    const awayTeamOdds = (o.awayTeamOdds as Record<string, unknown>) || {};
+    const mlObj = (o.moneyline as Record<string, unknown>) || {};
+    const mlHome = (mlObj.home as Record<string, unknown>) || {};
+    const mlAway = (mlObj.away as Record<string, unknown>) || {};
+    const psObj = (o.pointSpread as Record<string, unknown>) || {};
+    const psHome = (psObj.home as Record<string, unknown>) || {};
+    const psAway = (psObj.away as Record<string, unknown>) || {};
+    const totObj = (o.total as Record<string, unknown>) || {};
+    const totOver = (totObj.over as Record<string, unknown>) || {};
+    const totUnder = (totObj.under as Record<string, unknown>) || {};
+
+    if (homeMl == null) {
+      homeMl = parseAmericanNumber(
+        (mlHome.current as Record<string, unknown>)?.odds ??
+          (mlHome.close as Record<string, unknown>)?.odds ??
+          (mlHome.open as Record<string, unknown>)?.odds ??
+          homeTeamOdds.moneyLine ??
+          (homeTeamOdds.current as Record<string, unknown>)?.moneyLine
+      );
+    }
+    if (awayMl == null) {
+      awayMl = parseAmericanNumber(
+        (mlAway.current as Record<string, unknown>)?.odds ??
+          (mlAway.close as Record<string, unknown>)?.odds ??
+          (mlAway.open as Record<string, unknown>)?.odds ??
+          awayTeamOdds.moneyLine ??
+          (awayTeamOdds.current as Record<string, unknown>)?.moneyLine
+      );
+    }
+
+    const candAwaySpread = parseEspnLineNum(
+      (psAway.current as Record<string, unknown>)?.line ??
+        (psAway.close as Record<string, unknown>)?.line ??
+        (psAway.open as Record<string, unknown>)?.line ??
+        awayTeamOdds.spread
+    );
+    let candHomeSpread = parseEspnLineNum(
+      (psHome.current as Record<string, unknown>)?.line ??
+        (psHome.close as Record<string, unknown>)?.line ??
+        (psHome.open as Record<string, unknown>)?.line ??
+        o.spread ??
+        homeTeamOdds.spread
+    );
+    if (candHomeSpread == null && candAwaySpread != null) {
+      candHomeSpread = -candAwaySpread;
+    }
+    if (candHomeSpread == null && typeof o.details === 'string') {
+      candHomeSpread = parseEspnDetailsSpread(
+        o.details,
+        ctx.homeName,
+        ctx.awayName,
+        ctx.homeAbbr,
+        ctx.awayAbbr
+      );
+    }
+    if (rawHomeSpread == null && candHomeSpread != null) {
+      rawHomeSpread = candHomeSpread;
+      rawAwaySpread = candAwaySpread != null ? candAwaySpread : -candHomeSpread;
+    }
+
+    if (spreadHomePrice == null) {
+      spreadHomePrice = parseAmericanNumber(
+        (psHome.current as Record<string, unknown>)?.odds ??
+          (psHome.close as Record<string, unknown>)?.odds ??
+          homeTeamOdds.spreadOdds
+      );
+    }
+    if (spreadAwayPrice == null) {
+      spreadAwayPrice = parseAmericanNumber(
+        (psAway.current as Record<string, unknown>)?.odds ??
+          (psAway.close as Record<string, unknown>)?.odds ??
+          awayTeamOdds.spreadOdds
+      );
+    }
+
+    if (totalNum == null) {
+      totalNum = parseEspnLineNum(
+        o.overUnder ??
+          (totOver.current as Record<string, unknown>)?.line ??
+          (totOver.close as Record<string, unknown>)?.line ??
+          (totOver.open as Record<string, unknown>)?.line
+      );
+    }
+    if (overPrice == null) {
+      overPrice = parseAmericanNumber(
+        (totOver.current as Record<string, unknown>)?.odds ??
+          (totOver.close as Record<string, unknown>)?.odds ??
+          o.overOdds
+      );
+    }
+    if (underPrice == null) {
+      underPrice = parseAmericanNumber(
+        (totUnder.current as Record<string, unknown>)?.odds ??
+          (totUnder.close as Record<string, unknown>)?.odds ??
+          o.underOdds
+      );
+    }
+
+    const openObj = (o.open as Record<string, unknown>) || null;
+    if (openTotalVal == null) {
+      openTotalVal = parseEspnLineNum(
+        (openObj?.total as Record<string, unknown>)?.value ??
+          (totOver.open as Record<string, unknown>)?.line
+      );
+    }
+    if (openSpreadVal == null) {
+      openSpreadVal = parseEspnLineNum(
+        (openObj?.spread as Record<string, unknown>)?.value ??
+          (psHome.open as Record<string, unknown>)?.line
+      );
+    }
+    if (openHomeMl == null) {
+      openHomeMl = parseAmericanNumber(
+        (homeTeamOdds.open as Record<string, unknown>)?.moneyLine ??
+          (mlHome.open as Record<string, unknown>)?.odds
+      );
+    }
+    if (openAwayMl == null) {
+      openAwayMl = parseAmericanNumber(
+        (awayTeamOdds.open as Record<string, unknown>)?.moneyLine ??
+          (mlAway.open as Record<string, unknown>)?.odds
+      );
+    }
+
+    if (verifiedTs == null) {
+      const rawOddsTs =
+        typeof o.lastUpdated === 'string' || typeof o.lastUpdated === 'number'
+          ? Date.parse(String(o.lastUpdated))
+          : typeof o.updatedAt === 'string' || typeof o.updatedAt === 'number'
+            ? Date.parse(String(o.updatedAt))
+            : NaN;
+      if (Number.isFinite(rawOddsTs) && rawOddsTs > 0) {
+        verifiedTs = rawOddsTs;
+      }
+    }
+  }
+
+  const espnSignCheck = checkMoneylineSpreadSignSanity({
+    homeMl,
+    awayMl,
+    homeSpread: rawHomeSpread,
+    awaySpread: rawAwaySpread,
+    homeTeam: ctx.homeName,
+    awayTeam: ctx.awayName,
+  });
+  const verifiedSpreadNum = espnSignCheck.ok ? rawHomeSpread : null;
+  const resolvedOpenTotal = openTotalVal ?? totalNum;
+  const hasVerifiedTs = verifiedTs != null;
+
+  const bookKey: BookKey = providerName.toLowerCase().includes('fanduel')
+    ? 'fanduel'
+    : providerName.toLowerCase().includes('draftkings')
+      ? 'draftkings'
+      : 'espn';
+
+  const quote: BookQuote = {
+    book: bookKey,
+    providerLabel: providerName,
+    moneyline:
+      homeMl != null || awayMl != null
+        ? {
+            homePrice: homeMl,
+            awayPrice: awayMl,
+            marketType: 'full_game',
+            period: 'full_game',
+            participant: 'all',
+          }
+        : null,
+    spread:
+      verifiedSpreadNum != null
+        ? {
+            homePoint: verifiedSpreadNum,
+            awayPoint: -verifiedSpreadNum,
+            homePrice: spreadHomePrice ?? -110,
+            awayPrice: spreadAwayPrice ?? -110,
+            marketType: 'full_game',
+            period: 'full_game',
+            participant: 'all',
+          }
+        : null,
+    total:
+      totalNum != null
+        ? {
+            point: totalNum,
+            overPrice: overPrice ?? -110,
+            underPrice: underPrice ?? -110,
+            marketType: 'full_game',
+            period: 'full_game',
+            participant: 'all',
+          }
+        : null,
+    openLine: {
+      spread: openSpreadVal,
+      total: resolvedOpenTotal,
+      homeMl: openHomeMl,
+      awayMl: openAwayMl,
+      recordedAt: ctx.nowMs - 3600_000,
+    },
+    updatedAt: hasVerifiedTs ? verifiedTs! : 0,
+    timestampVerified: hasVerifiedTs,
+  };
+
+  return {
+    quote,
+    openTotal: resolvedOpenTotal,
+    signMismatchReason: espnSignCheck.ok ? null : espnSignCheck.reason || 'SIGN_MISMATCH',
+  };
 }
 
 async function fetchEspnScoreboard(domain: string, slateDate?: string | null): Promise<EspnScoreboardGame[]> {
@@ -582,6 +883,8 @@ async function fetchEspnScoreboard(domain: string, slateDate?: string | null): P
     const awayTeam = (awayComp.team as Record<string, unknown>) || {};
     const homeName = String(homeTeam.displayName || homeTeam.name || 'Home');
     const awayName = String(awayTeam.displayName || awayTeam.name || 'Away');
+    const homeAbbr = typeof homeTeam.abbreviation === 'string' ? homeTeam.abbreviation : undefined;
+    const awayAbbr = typeof awayTeam.abbreviation === 'string' ? awayTeam.abbreviation : undefined;
 
     const statusObj = (comp.status as Record<string, unknown>) || (ev.status as Record<string, unknown>) || {};
     const statusType = (statusObj.type as Record<string, unknown>) || {};
@@ -594,64 +897,22 @@ async function fetchEspnScoreboard(domain: string, slateDate?: string | null): P
     const lastPlayWallclock =
       typeof lastPlay?.wallclock === 'string' ? Date.parse(lastPlay.wallclock) : null;
 
-    // Parse ESPN embedded odds (with open vs current lines when available)
+    const neutralSite = Boolean(comp.neutralSite);
+    const venueName = formatEspnVenueName((comp.venue as Record<string, unknown>) || null);
     const oddsArr = Array.isArray(comp.odds) ? (comp.odds as Array<Record<string, unknown>>) : [];
-    const primaryOdds = oddsArr[0] || null;
-    let espnQuote: BookQuote | null = null;
-    let openTotal: number | null = null;
-
-    if (primaryOdds) {
-      const homeTeamOdds = (primaryOdds.homeTeamOdds as Record<string, unknown>) || {};
-      const awayTeamOdds = (primaryOdds.awayTeamOdds as Record<string, unknown>) || {};
-      const homeMl = parseAmericanNumber(homeTeamOdds.moneyLine);
-      const awayMl = parseAmericanNumber(awayTeamOdds.moneyLine);
-      const spreadNum = typeof primaryOdds.spread === 'number' ? primaryOdds.spread : null;
-      const spreadHomePrice = parseAmericanNumber(homeTeamOdds.spreadOdds) ?? -110;
-      const spreadAwayPrice = parseAmericanNumber(awayTeamOdds.spreadOdds) ?? -110;
-      const totalNum = typeof primaryOdds.overUnder === 'number' ? primaryOdds.overUnder : null;
-      const overPrice = parseAmericanNumber(primaryOdds.overOdds) ?? -110;
-      const underPrice = parseAmericanNumber(primaryOdds.underOdds) ?? -110;
-
-      const openObj = (primaryOdds.open as Record<string, unknown>) || null;
-      const openTotalVal =
-        typeof (openObj?.total as Record<string, unknown>)?.value === 'number'
-          ? Number((openObj?.total as Record<string, unknown>).value)
-          : totalNum;
-      openTotal = openTotalVal;
-
-      const openSpreadVal =
-        typeof (openObj?.spread as Record<string, unknown>)?.value === 'number'
-          ? Number((openObj?.spread as Record<string, unknown>).value)
-          : null;
-
-      espnQuote = {
-        book: 'espn',
-        providerLabel: String((primaryOdds.provider as Record<string, unknown>)?.name || 'ESPN BET'),
-        moneyline: homeMl != null || awayMl != null ? { homePrice: homeMl, awayPrice: awayMl } : null,
-        spread:
-          spreadNum != null
-            ? {
-                homePoint: spreadNum,
-                awayPoint: -spreadNum,
-                homePrice: spreadHomePrice,
-                awayPrice: spreadAwayPrice,
-              }
-            : null,
-        total: totalNum != null ? { point: totalNum, overPrice, underPrice } : null,
-        openLine: {
-          spread: openSpreadVal,
-          total: openTotalVal,
-          homeMl: parseAmericanNumber((homeTeamOdds.open as Record<string, unknown>)?.moneyLine),
-          awayMl: parseAmericanNumber((awayTeamOdds.open as Record<string, unknown>)?.moneyLine),
-          recordedAt: now - 3600_000,
-        },
-        updatedAt: now,
-      };
-    }
+    const extracted = extractEspnBookQuoteFromOddsList(oddsArr, {
+      homeName,
+      awayName,
+      homeAbbr,
+      awayAbbr,
+      nowMs: now,
+    });
+    const espnQuote = extracted.quote ? { ...extracted.quote, book: 'espn' as BookKey } : null;
+    const openTotal = extracted.openTotal;
 
     parsed.push({
       id,
-      name: String(ev.name || `${awayName} at ${homeName}`),
+      name: neutralSite ? `${awayName} vs ${homeName}` : String(ev.name || `${awayName} at ${homeName}`),
       date: String(ev.date || ''),
       domain,
       league: cfg.league.toUpperCase(),
@@ -680,6 +941,8 @@ async function fetchEspnScoreboard(domain: string, slateDate?: string | null): P
       lastPlayTs: Number.isFinite(lastPlayWallclock) ? lastPlayWallclock : null,
       espnQuote,
       openTotal,
+      neutralSite,
+      venueName,
     });
   }
 
@@ -741,8 +1004,9 @@ async function fetchDraftKingsPublicQuotes(domain: string): Promise<ExternalBook
     const participants = Array.isArray(ev.participants)
       ? (ev.participants as Array<Record<string, unknown>>)
       : [];
-    const homeP = participants.find((p) => String(p.venueRole || '').toLowerCase() === 'home') || participants[1];
-    const awayP = participants.find((p) => String(p.venueRole || '').toLowerCase() === 'away') || participants[0];
+    // Zero positional binding: require explicit venueRole tags rather than assuming participants[0]/[1] order
+    const homeP = participants.find((p) => String(p.venueRole || '').toLowerCase() === 'home');
+    const awayP = participants.find((p) => String(p.venueRole || '').toLowerCase() === 'away');
     const homeName = String(homeP?.name || '');
     const awayName = String(awayP?.name || '');
     const homeId = homeP?.id != null ? String(homeP.id) : null;
@@ -1060,6 +1324,10 @@ export async function buildArbBoard(options: {
     status: 'scheduled' | 'in_progress' | 'final';
     homeName: string;
     awayName: string;
+    homeTeamId?: string;
+    awayTeamId?: string;
+    neutralSite: boolean;
+    venueName?: string | null;
     quotesByBook: Map<BookKey, BookQuote>;
   }
 
@@ -1077,42 +1345,124 @@ export async function buildArbBoard(options: {
     status?: string | null;
     homeName: string;
     awayName: string;
-  }): UnifiedMatchup => {
+    homeTeamId?: string;
+    awayTeamId?: string;
+    neutralSite?: boolean;
+    venueName?: string | null;
+  }): { slot: UnifiedMatchup; swapped: boolean } => {
     const normalizedStatus = normalizeEventLifecycleStatus(m.status, m.start, null, nowMs);
-    const existing = unified.find(
-      (u) =>
-        u.domain === m.domain &&
-        teamNamesMatch(u.homeName, m.homeName) &&
-        teamNamesMatch(u.awayName, m.awayName)
-    );
-    if (existing) {
-      // Authoritative live/final status from ESPN or worker overrides generic scheduled
-      if (statusPriority(normalizedStatus) > statusPriority(existing.status)) {
-        existing.status = normalizedStatus;
+    for (const u of unified) {
+      if (u.domain !== m.domain) continue;
+      const match = matchCanonicalEvent(
+        {
+          homeTeam: u.homeName,
+          awayTeam: u.awayName,
+          homeTeamId: u.homeTeamId,
+          awayTeamId: u.awayTeamId,
+          start: u.start,
+        },
+        {
+          homeTeam: m.homeName,
+          awayTeam: m.awayName,
+          homeTeamId: m.homeTeamId,
+          awayTeamId: m.awayTeamId,
+          start: m.start,
+        }
+      );
+      if (match.matched) {
+        if (statusPriority(normalizedStatus) > statusPriority(u.status)) {
+          u.status = normalizedStatus;
+        }
+        if (!u.start && m.start) u.start = m.start;
+        if (!u.homeTeamId && m.homeTeamId) u.homeTeamId = match.swapped ? m.awayTeamId : m.homeTeamId;
+        if (!u.awayTeamId && m.awayTeamId) u.awayTeamId = match.swapped ? m.homeTeamId : m.awayTeamId;
+        if (!u.venueName && m.venueName) u.venueName = m.venueName;
+        if (m.neutralSite) {
+          u.neutralSite = true;
+          u.eventName = `${u.awayName} vs ${u.homeName}`;
+        }
+        return { slot: u, swapped: match.swapped };
       }
-      if (!existing.start && m.start) existing.start = m.start;
-      return existing;
     }
     const created: UnifiedMatchup = {
       eventId: m.eventId,
-      eventName: m.eventName,
+      eventName: m.neutralSite ? `${m.awayName} vs ${m.homeName}` : m.eventName,
       domain: m.domain,
       league: resolveDisplayLeague(m.domain, m.league),
       start: m.start,
       status: normalizedStatus,
       homeName: m.homeName,
       awayName: m.awayName,
+      homeTeamId: m.homeTeamId,
+      awayTeamId: m.awayTeamId,
+      neutralSite: Boolean(m.neutralSite),
+      venueName: m.venueName ?? null,
       quotesByBook: new Map(),
     };
     unified.push(created);
-    return created;
+    return { slot: created, swapped: false };
+  };
+
+  /** Flip home/away quote orientation when a provider reverses neutral-site home/away order */
+  const orientQuote = (q: BookQuote, swapped: boolean, homeName: string, awayName: string): BookQuote => {
+    const oriented: BookQuote = !swapped
+      ? q
+      : {
+          ...q,
+          moneyline: q.moneyline
+            ? {
+                ...q.moneyline,
+                homePrice: q.moneyline.awayPrice,
+                awayPrice: q.moneyline.homePrice,
+                drawPrice: q.moneyline.drawPrice,
+              }
+            : null,
+          spread: q.spread
+            ? {
+                ...q.spread,
+                homePoint: q.spread.awayPoint,
+                homePrice: q.spread.awayPrice,
+                awayPoint: q.spread.homePoint,
+                awayPrice: q.spread.homePrice,
+              }
+            : null,
+          openLine: q.openLine
+            ? {
+                ...q.openLine,
+                homeMl: q.openLine.awayMl ?? null,
+                awayMl: q.openLine.homeMl ?? null,
+                spread: q.openLine.spread != null ? -q.openLine.spread : null,
+              }
+            : q.openLine,
+        };
+
+    // Pre-calibration Moneyline-to-Spread Sign Sanity Check at ingestion
+    if (oriented.spread && oriented.moneyline) {
+      const signCheck = checkMoneylineSpreadSignSanity({
+        homeMl: oriented.moneyline.homePrice,
+        awayMl: oriented.moneyline.awayPrice,
+        homeSpread: oriented.spread.homePoint,
+        awaySpread: oriented.spread.awayPoint,
+        homeTeam: homeName,
+        awayTeam: awayName,
+      });
+      if (!signCheck.ok) {
+        return { ...oriented, spread: null };
+      }
+    }
+    return oriented;
   };
 
   for (const item of workerItems) {
     if (!item.home?.name || !item.away?.name) continue;
     if (item.domain === 'markets' || item.domain === 'world') continue;
     if (!matchesSlateDate(item.start, slateDate, timeZone)) continue;
-    const slot = findOrAddMatchup({
+    const itemVenueName =
+      item.venueName ||
+      (item.venue?.name
+        ? [item.venue.name, item.venue.city].filter(Boolean).join(', ')
+        : null);
+    const { slot, swapped } = findOrAddMatchup({
       eventId: item.id,
       eventName: item.name,
       domain: item.domain,
@@ -1121,14 +1471,18 @@ export async function buildArbBoard(options: {
       status: item.status?.state || null,
       homeName: item.home.name,
       awayName: item.away.name,
+      homeTeamId: item.home.id || undefined,
+      awayTeamId: item.away.id || undefined,
+      neutralSite: Boolean(item.neutralSite),
+      venueName: itemVenueName,
     });
     const bq = bookQuoteFromPredictionItem(item);
-    if (bq) slot.quotesByBook.set(bq.book, bq);
+    if (bq) slot.quotesByBook.set(bq.book, orientQuote(bq, swapped, slot.homeName, slot.awayName));
   }
 
   for (const g of espnGames) {
     if (!matchesSlateDate(g.date, slateDate, timeZone)) continue;
-    const slot = findOrAddMatchup({
+    const { slot, swapped } = findOrAddMatchup({
       eventId: g.id,
       eventName: g.name,
       domain: g.domain,
@@ -1137,21 +1491,29 @@ export async function buildArbBoard(options: {
       status: g.state,
       homeName: g.homeName,
       awayName: g.awayName,
+      homeTeamId: g.homeId || undefined,
+      awayTeamId: g.awayId || undefined,
+      neutralSite: g.neutralSite,
+      venueName: g.venueName,
     });
     if (g.espnQuote && !slot.quotesByBook.has('espn')) {
-      slot.quotesByBook.set('espn', g.espnQuote);
+      slot.quotesByBook.set('espn', orientQuote(g.espnQuote, swapped, slot.homeName, slot.awayName));
     }
   }
 
-  // Merge DraftKings Public + The Odds API v4
+  // Merge DraftKings Public + The Odds API v4 using ±15m canonical matcher & neutral-site swap orientation
   for (const ext of [...dkRows, ...oddsApiRows]) {
     if (!matchesSlateDate(ext.start, slateDate, timeZone)) continue;
-    const matched = unified.find(
-      (u) => teamNamesMatch(u.homeName, ext.homeName) && teamNamesMatch(u.awayName, ext.awayName)
-    );
-    if (matched) {
-      for (const q of ext.quotes) {
-        matched.quotesByBook.set(q.book, q);
+    for (const u of unified) {
+      const m = matchCanonicalEvent(
+        { homeTeam: u.homeName, awayTeam: u.awayName, start: u.start },
+        { homeTeam: ext.homeName, awayTeam: ext.awayName, start: ext.start }
+      );
+      if (m.matched) {
+        for (const q of ext.quotes) {
+          u.quotesByBook.set(q.book, orientQuote(q, m.swapped, u.homeName, u.awayName));
+        }
+        break;
       }
     }
   }
@@ -1165,7 +1527,7 @@ export async function buildArbBoard(options: {
   ];
   for (const pev of premiumEvents) {
     if (pev.start && !matchesSlateDate(pev.start, slateDate, timeZone)) continue;
-    const slot = findOrAddMatchup({
+    const { slot, swapped } = findOrAddMatchup({
       eventId: pev.eventId,
       eventName: pev.eventName,
       domain: pev.domain,
@@ -1174,7 +1536,8 @@ export async function buildArbBoard(options: {
       homeName: pev.homeTeam,
       awayName: pev.awayTeam,
     });
-    for (const q of pev.quotes) {
+    for (const rawQ of pev.quotes) {
+      const q = orientQuote(rawQ, swapped, slot.homeName, slot.awayName);
       const prev = slot.quotesByBook.get(q.book);
       if (!prev) {
         slot.quotesByBook.set(q.book, q);
@@ -1230,15 +1593,19 @@ export async function buildArbBoard(options: {
           )
         : quotes;
 
-    // Exclude synthetic sgo_fair from executable arb legs while keeping it for sharp benchmark comparison
-    const executableQuotes = (filteredQuotes.length > 0 ? filteredQuotes : quotes).filter(
-      (q) => q.book !== 'sgo_fair'
+    // Preserve sgo_fair with its authentic book key ('sgo_fair') so predictionsQuant.ts uses it
+    // as a verified sharp anchor while excluding synthetic sgo_fair from executable arbs/middles.
+    const quotesForAnalysis = filteredQuotes.length > 0 ? filteredQuotes : quotes;
+
+    // Fail-closed live freshness check: if an event is live and its quotes lack a verified
+    // timestamp (or exceed live staleness threshold), suppress live +EV / arb alerts downstream.
+    const liveHasFreshVerifiedQuotes = !isLive || quotesForAnalysis.some(
+      (q) =>
+        q.timestampVerified !== false &&
+        Number.isFinite(q.updatedAt) &&
+        q.updatedAt > 0 &&
+        nowMs - q.updatedAt <= 90_000
     );
-    const sgoFairQuote = quotes.find((q) => q.book === 'sgo_fair');
-    const quotesForAnalysis =
-      sgoFairQuote && !executableQuotes.some((q) => q.book === 'pinnacle_mirror')
-        ? [...executableQuotes, { ...sgoFairQuote, book: 'pinnacle_mirror' as BookKey, providerLabel: 'SGO Fair Sharp' }]
-        : executableQuotes;
 
     const analysis = analyzeCrossBookEfficiency({
       eventId: u.eventId,
@@ -1249,13 +1616,22 @@ export async function buildArbBoard(options: {
       startLocal,
       status: u.status,
       isLive,
+      neutralSite: u.neutralSite,
       homeName: u.homeName,
       awayName: u.awayName,
-      quotes: quotesForAnalysis.length > 0 ? quotesForAnalysis : quotes,
+      quotes: quotesForAnalysis,
       nowMs,
     });
-    // Preserve full book quotes (including segments) in eventBoards
+    // Fail-closed suppression of live arbs & +EV edges when live timestamps are missing/unverified
+    if (isLive && !liveHasFreshVerifiedQuotes) {
+      analysis.arbs = [];
+      analysis.sharpEdges = [];
+    }
+    // Preserve full book quotes (including segments), venueName, and canonical team IDs in eventBoards
     analysis.books = quotes;
+    if (u.venueName) analysis.venueName = u.venueName;
+    if (u.homeTeamId) analysis.homeTeamId = u.homeTeamId;
+    if (u.awayTeamId) analysis.awayTeamId = u.awayTeamId;
     eventBoards.push(analysis);
   }
 
@@ -1355,8 +1731,9 @@ export async function buildArbBoard(options: {
     }));
 
   for (const se of sharpEdges) {
-    // Guard: never emit a self-referenced sharp value bet
+    // STRICT INVARIANT: Only verified sharp anchors (Pinnacle or SGO Fair) may produce +EV valueBets.
     if (se.retailBook === se.sharpAnchorBook) continue;
+    if (!isVerifiedSharpBook(se.sharpAnchorBook)) continue;
     const edgePct = Number((-se.edgeVsSharpPts).toFixed(2));
     if (edgePct < 1.2) continue;
     const exists = valueBets.some(
@@ -1370,7 +1747,12 @@ export async function buildArbBoard(options: {
         se.league || parentEvent?.league || null
       );
       const fairOdds = probToAmericanOdds(se.sharpNoVigProb);
-      const sourceLabel = se.sharpSourceLabel || se.sharpAnchorBook;
+      const sourceLabel =
+        se.sharpAnchorBook === 'pinnacle_mirror'
+          ? 'Pinnacle Sharp'
+          : se.sharpAnchorBook === 'sgo_fair'
+            ? 'SGO Fair Sharp'
+            : se.sharpSourceLabel || se.sharpAnchorBook;
 
       valueBets.push({
         id: `sharp-ev:${se.eventId}:${se.retailBook}:${se.market}:${se.sideLabel}`,
@@ -1389,7 +1771,7 @@ export async function buildArbBoard(options: {
         edgePct,
         expectedValueIndex: Number((100 + edgePct).toFixed(2)),
         palpRisk: edgePct > 8.5,
-        sourceProvider: `Sharp Consensus (${sourceLabel})`,
+        sourceProvider: sourceLabel,
         isLive: se.isLive ?? parentEvent?.isLive,
         status: parentEvent?.status,
         startLocal: se.startLocal ?? parentEvent?.startLocal ?? null,
@@ -1475,15 +1857,21 @@ export async function fetchLiveGamesBoard(domain = 'all'): Promise<{
       rtMatch?.lastPlayText && rtMatch.lastPlayTs === fresherLastPlayTs
         ? rtMatch.lastPlayText
         : g.lastPlayText;
+    const espnVerifiedTs =
+      g.espnQuote?.timestampVerified !== false && g.espnQuote?.updatedAt && g.espnQuote.updatedAt > 0
+        ? g.espnQuote.updatedAt
+        : null;
+    const sgoVerifiedTs =
+      sgoMatch?.oddsUpdatedAt && sgoMatch.oddsUpdatedAt > 0 ? sgoMatch.oddsUpdatedAt : null;
     const liveOddsUpdatedAt =
-      sgoMatch?.oddsUpdatedAt && (!g.espnQuote?.updatedAt || sgoMatch.oddsUpdatedAt > g.espnQuote.updatedAt)
-        ? sgoMatch.oddsUpdatedAt
-        : g.espnQuote?.updatedAt ?? null;
+      sgoVerifiedTs && (!espnVerifiedTs || sgoVerifiedTs > espnVerifiedTs)
+        ? sgoVerifiedTs
+        : espnVerifiedTs;
     const liveTotalVal = sgoMatch?.liveTotal ?? g.espnQuote?.total?.point ?? null;
 
     const baseState: LiveGameState = {
       eventId: g.id,
-      eventName: g.name,
+      eventName: g.neutralSite ? `${g.awayName} vs ${g.homeName}` : g.name,
       domain: g.domain,
       league: g.league,
       state: rtMatch?.state === 'in' || sgoMatch?.state === 'in' ? 'in' : g.state,
@@ -1492,6 +1880,8 @@ export async function fetchLiveGamesBoard(domain = 'all'): Promise<{
       clock: rtMatch?.clock || g.clock,
       homeTeam: g.homeName,
       awayTeam: g.awayName,
+      neutralSite: g.neutralSite,
+      venueName: g.venueName,
       homeScore: rtMatch?.homeScore ?? g.homeScore,
       awayScore: rtMatch?.awayScore ?? g.awayScore,
       possessionTeamId: rtMatch?.possessionTeamId || g.possessionTeamId,
@@ -1511,13 +1901,20 @@ export async function fetchLiveGamesBoard(domain = 'all'): Promise<{
       oddsUpdatedAt: liveOddsUpdatedAt,
       oddsLatencyMs: null,
       pregameTotal: g.openTotal,
+      pregameSpread: g.espnQuote?.spread?.homePoint ?? g.espnQuote?.openLine?.spread ?? null,
+      pregameHomeMl: g.espnQuote?.moneyline?.homePrice ?? g.espnQuote?.openLine?.homeMl ?? null,
+      pregameAwayMl: g.espnQuote?.moneyline?.awayPrice ?? g.espnQuote?.openLine?.awayMl ?? null,
       liveTotal: liveTotalVal,
     };
 
     return analyzeLiveState(
       baseState,
       g.espnQuote
-        ? { ...g.espnQuote, updatedAt: liveOddsUpdatedAt ?? g.espnQuote.updatedAt }
+        ? {
+            ...g.espnQuote,
+            updatedAt: liveOddsUpdatedAt ?? 0,
+            timestampVerified: liveOddsUpdatedAt != null,
+          }
         : null,
       {
         pregameTotal: g.openTotal,
@@ -1575,7 +1972,7 @@ export async function fetchLiveEventAnalysis(
     ? [domainHint]
     : matchedBoardGame?.domain && ESPN_PATHS[matchedBoardGame.domain]
       ? [matchedBoardGame.domain]
-      : ['nfl', 'nba', 'nhl', 'ncaaf'];
+      : ['nfl', 'nba', 'ncaab', 'nhl', 'ncaaf'];
 
   let summaryData: Record<string, unknown> | null = null;
   let resolvedDomain = domainsToTry[0];
@@ -1631,57 +2028,68 @@ export async function fetchLiveEventAnalysis(
     }
   }
 
-  // Extract odds from pickcenter
+  // Extract odds from pickcenter using unified multi-entry parser so spreads & moneylines are never silently dropped
   const pickcenter = Array.isArray(summaryData?.pickcenter)
     ? (summaryData.pickcenter as Array<Record<string, unknown>>)
     : [];
+  const homeTeamMeta = (homeComp?.team as Record<string, unknown>) || {};
+  const awayTeamMeta = (awayComp?.team as Record<string, unknown>) || {};
+  const homeAbbr = typeof homeTeamMeta.abbreviation === 'string' ? homeTeamMeta.abbreviation : undefined;
+  const awayAbbr = typeof awayTeamMeta.abbreviation === 'string' ? awayTeamMeta.abbreviation : undefined;
+
   const books: BookQuote[] = [];
   for (const pc of pickcenter.slice(0, 3)) {
-    const provName = String((pc.provider as Record<string, unknown>)?.name || 'ESPN BET');
-    const bKey: BookKey = provName.toLowerCase().includes('fanduel')
-      ? 'fanduel'
-      : provName.toLowerCase().includes('draftkings')
-        ? 'draftkings'
-        : 'espn';
-    const homeTeamOdds = (pc.homeTeamOdds as Record<string, unknown>) || {};
-    const awayTeamOdds = (pc.awayTeamOdds as Record<string, unknown>) || {};
-    books.push({
-      book: bKey,
-      providerLabel: provName,
-      moneyline: {
-        homePrice: parseAmericanNumber(homeTeamOdds.moneyLine),
-        awayPrice: parseAmericanNumber(awayTeamOdds.moneyLine),
-      },
-      spread:
-        typeof pc.spread === 'number'
-          ? {
-              homePoint: pc.spread,
-              awayPoint: -pc.spread,
-              homePrice: parseAmericanNumber(homeTeamOdds.spreadOdds) ?? -110,
-              awayPrice: parseAmericanNumber(awayTeamOdds.spreadOdds) ?? -110,
-            }
-          : null,
-      total:
-        typeof pc.overUnder === 'number'
-          ? {
-              point: pc.overUnder,
-              overPrice: parseAmericanNumber(pc.overOdds) ?? -110,
-              underPrice: parseAmericanNumber(pc.underOdds) ?? -110,
-            }
-          : null,
-      updatedAt: now,
+    const extractedPc = extractEspnBookQuoteFromOddsList([pc], {
+      homeName,
+      awayName,
+      homeAbbr,
+      awayAbbr,
+      nowMs: now,
     });
+    if (extractedPc.quote) {
+      books.push(extractedPc.quote);
+    }
+  }
+  // If individual pickcenter entries split total and spread across providers, also merge a composite quote
+  if (pickcenter.length > 1 && books.length > 0 && (!books[0].spread || !books[0].moneyline)) {
+    const mergedPc = extractEspnBookQuoteFromOddsList(pickcenter, {
+      homeName,
+      awayName,
+      homeAbbr,
+      awayAbbr,
+      nowMs: now,
+    });
+    if (mergedPc.quote) {
+      books[0] = {
+        ...books[0],
+        moneyline: books[0].moneyline || mergedPc.quote.moneyline,
+        spread: books[0].spread || mergedPc.quote.spread,
+        total: books[0].total || mergedPc.quote.total,
+      };
+    }
   }
 
+  const gameInfo = (summaryData?.gameInfo as Record<string, unknown>) || {};
+  const summaryVenueName = formatEspnVenueName(
+    (gameInfo.venue as Record<string, unknown>) || (comps?.venue as Record<string, unknown>) || null
+  );
+  const resolvedVenueName = matchedBoardGame?.venueName || summaryVenueName || null;
+  const isNeutral = Boolean(matchedBoardGame?.neutralSite || comps?.neutralSite);
+  const defaultEventName = isNeutral ? `${awayName} vs ${homeName}` : `${awayName} at ${homeName}`;
   const baseLiveState: LiveGameState = matchedBoardGame
     ? {
         ...matchedBoardGame,
+        neutralSite: isNeutral,
+        venueName: resolvedVenueName,
+        pregameSpread: matchedBoardGame.pregameSpread ?? books[0]?.spread?.homePoint ?? null,
+        pregameHomeMl: matchedBoardGame.pregameHomeMl ?? books[0]?.moneyline?.homePrice ?? null,
+        pregameAwayMl: matchedBoardGame.pregameAwayMl ?? books[0]?.moneyline?.awayPrice ?? null,
         lastPlayText,
         lastPlayTs,
       }
     : {
         eventId: safeId,
-        eventName: `${awayName} at ${homeName}`,
+        eventName: defaultEventName,
         domain: resolvedDomain,
         league: resolvedDomain.toUpperCase(),
         state: 'pre',
@@ -1689,6 +2097,8 @@ export async function fetchLiveEventAnalysis(
         clock: null,
         homeTeam: homeName,
         awayTeam: awayName,
+        neutralSite: isNeutral,
+        venueName: resolvedVenueName,
         homeScore: homeComp?.score != null ? Number(homeComp.score) : null,
         awayScore: awayComp?.score != null ? Number(awayComp.score) : null,
         possessionTeamId: null,
@@ -1698,7 +2108,12 @@ export async function fetchLiveEventAnalysis(
         isRedZone: false,
         lastPlayText,
         lastPlayTs,
+        oddsUpdatedAt: books[0]?.timestampVerified ? books[0].updatedAt : null,
         oddsLatencyMs: null,
+        pregameSpread: books[0]?.spread?.homePoint ?? null,
+        pregameHomeMl: books[0]?.moneyline?.homePrice ?? null,
+        pregameAwayMl: books[0]?.moneyline?.awayPrice ?? null,
+        pregameTotal: books[0]?.total?.point ?? null,
       };
 
   const liveState = analyzeLiveState(baseLiveState, books[0] || null, {
@@ -1708,10 +2123,11 @@ export async function fetchLiveEventAnalysis(
 
   const crossBook = analyzeCrossBookEfficiency({
     eventId: safeId,
-    eventName: liveState.eventName || `${awayName} at ${homeName}`,
+    eventName: liveState.eventName || defaultEventName,
     domain: resolvedDomain,
     league: resolvedDomain.toUpperCase(),
     start: String(comps?.date || new Date().toISOString()),
+    neutralSite: isNeutral,
     homeName,
     awayName,
     quotes: books,
@@ -1744,7 +2160,9 @@ function normalizeInjuryStatus(raw: string | null | undefined): PlayerInjuryStat
   const s = (raw || '').toUpperCase();
   if (s.includes('OUT') || s.includes('IR') || s.includes('INJURED RESERVE')) return 'OUT';
   if (s.includes('DOUBT')) return 'DOUBTFUL';
-  if (s.includes('QUEST') || s.includes('DAY-TO-DAY') || s.includes('PROB')) return 'QUESTIONABLE';
+  if (s.includes('PROB')) return 'PROBABLE';
+  if (s.includes('AVAIL') || s.includes('HEALTHY') || s.includes('CLEAR') || s.includes('ACTIVE')) return 'ACTIVE';
+  if (s.includes('QUEST') || s.includes('DAY-TO-DAY') || s.includes('GTD')) return 'QUESTIONABLE';
   return 'ACTIVE';
 }
 
@@ -1752,15 +2170,24 @@ export async function fetchPlayerPropsBoard(options: {
   domain?: string;
   player?: string | null;
   team?: string | null;
+  market?: string | null;
+  query?: string | null;
 }): Promise<PropsBoardResponse> {
   registerOptionalKeyTelemetry();
   const domain = (options.domain || 'nfl').toLowerCase();
   const effectiveDomain = ESPN_PATHS[domain] ? domain : 'nfl';
 
-  const cacheKey = `props:board:${effectiveDomain}`;
-  const cached = getCached<PropsBoardResponse>(cacheKey);
+  const cacheKey = `props:board:v2:${effectiveDomain}`;
+  const cached = getCached<{ fullProps: EvaluatedPlayerProp[]; baseResponse: PropsBoardResponse }>(cacheKey);
   if (cached.hit && cached.value) {
-    return filterPropsResponse(cached.value, options.player, options.team);
+    return filterPropsResponse(
+      cached.value.baseResponse,
+      cached.value.fullProps,
+      options.player,
+      options.team,
+      options.market,
+      options.query
+    );
   }
 
   const cfg = ESPN_PATHS[effectiveDomain];
@@ -1809,24 +2236,36 @@ export async function fetchPlayerPropsBoard(options: {
       ),
     ]);
 
-  const injuryMap = new Map<string, { status: PlayerInjuryStatus; detail: string | null }>();
+  const fallbackInjuryMap = new Map<
+    string,
+    { status: PlayerInjuryStatus; detail: string | null; updatedAt?: number | null }
+  >();
   for (const item of workerPreds.items || []) {
+    const itemTs = item.updated ? Date.parse(item.updated) : null;
     for (const inj of item.context?.injuries || []) {
       if (inj.player) {
-        injuryMap.set(inj.player.toLowerCase(), {
+        fallbackInjuryMap.set(inj.player.toLowerCase(), {
           status: normalizeInjuryStatus(inj.status),
           detail: inj.detail || inj.status || null,
+          updatedAt: Number.isFinite(itemTs) ? itemTs : null,
         });
       }
     }
   }
-  // Realtime Sports API official injuries override/enrich general injury listings
-  for (const rtInj of rtInjuries) {
-    const mapped = crossReferenceInjuryStatus(rtInj.playerName, [rtInj]);
-    if (mapped) {
-      injuryMap.set(rtInj.playerName.toLowerCase(), mapped);
-    }
-  }
+  const resolvePlayerInjury = (
+    playerName: string,
+    propFallback?: { status?: PlayerInjuryStatus; detail?: string | null; updatedAt?: number | null }
+  ): { status: PlayerInjuryStatus; detail: string | null } => {
+    const fb = fallbackInjuryMap.get(playerName.toLowerCase());
+    const resolved = resolveAuthoritativeInjuryStatus({
+      playerName,
+      officialInjuries: rtInjuries,
+      fallbackStatus: fb?.status ?? propFallback?.status ?? null,
+      fallbackDetail: fb?.detail ?? propFallback?.detail ?? null,
+      fallbackUpdatedAt: fb?.updatedAt ?? propFallback?.updatedAt ?? null,
+    });
+    return { status: resolved.status, detail: resolved.detail };
+  };
 
   const rawProps: PlayerPropQuote[] = [];
   const booksQueriedSet = new Set<string>([
@@ -1844,14 +2283,16 @@ export async function fetchPlayerPropsBoard(options: {
     ...v4Props,
   ];
   for (const lp of liveBookProps) {
-    const injHit =
-      injuryMap.get(lp.playerName.toLowerCase()) ||
-      crossReferenceInjuryStatus(lp.playerName, rtInjuries);
+    const injHit = resolvePlayerInjury(lp.playerName, {
+      status: lp.injuryStatus,
+      detail: lp.injuryDetail,
+      updatedAt: lp.updatedAt,
+    });
     booksQueriedSet.add(lp.book);
     rawProps.push({
       ...lp,
-      injuryStatus: injHit?.status || lp.injuryStatus || 'ACTIVE',
-      injuryDetail: injHit?.detail || lp.injuryDetail || null,
+      injuryStatus: injHit.status,
+      injuryDetail: injHit.detail,
     });
   }
 
@@ -1884,9 +2325,7 @@ export async function fetchPlayerPropsBoard(options: {
             rp.line === (row.line ?? 0.5)
         );
         if (already) continue;
-        const injHit =
-          injuryMap.get(row.player.toLowerCase()) ||
-          crossReferenceInjuryStatus(row.player, rtInjuries);
+        const injHit = resolvePlayerInjury(row.player);
         booksQueriedSet.add('fanduel');
         workerFanDuelPropsCount += 1;
         const fairProb = row.fair && row.fair > 1 ? Number((1 / row.fair).toFixed(4)) : null;
@@ -1906,8 +2345,8 @@ export async function fetchPlayerPropsBoard(options: {
           playerName: row.player,
           team: row.team || item.home?.name || '',
           position: bucket.key === 'passYdsAlt' ? 'QB' : 'SKILL',
-          injuryStatus: injHit?.status || 'ACTIVE',
-          injuryDetail: injHit?.detail || null,
+          injuryStatus: injHit.status,
+          injuryDetail: injHit.detail,
           marketType: bucket.marketType,
           line: row.line ?? 0.5,
           overPrice: row.american,
@@ -1974,9 +2413,7 @@ export async function fetchPlayerPropsBoard(options: {
           continue;
         }
 
-        const injHit =
-          injuryMap.get(playerName.toLowerCase()) ||
-          crossReferenceInjuryStatus(playerName, rtInjuries);
+        const injHit = resolvePlayerInjury(playerName);
         const line = Number((Math.round(statVal * 2) / 2).toFixed(1));
 
         rawProps.push({
@@ -1989,8 +2426,8 @@ export async function fetchPlayerPropsBoard(options: {
           playerName,
           team: teamName,
           position: position || (effectiveDomain === 'nfl' ? 'SKILL' : 'G/F'),
-          injuryStatus: injHit?.status || 'ACTIVE',
-          injuryDetail: injHit?.detail || null,
+          injuryStatus: injHit.status,
+          injuryDetail: injHit.detail,
           marketType,
           line,
           overPrice: null,
@@ -2007,8 +2444,9 @@ export async function fetchPlayerPropsBoard(options: {
     }
   }
 
-  // 3) Include key injured players from Realtime Sports API + BetsWorker so injury/void risk flags are always visible
-  for (const rtInj of rtInjuries.slice(0, 12)) {
+  // 3) Include active official injured players (exclude cleared/AVAILABLE so cleared players are never flagged)
+  const activeOfficialInjuries = rtInjuries.filter((inj) => inj.status !== 'AVAILABLE');
+  for (const rtInj of activeOfficialInjuries.slice(0, 12)) {
     const already = rawProps.some(
       (p) => p.playerName.toLowerCase() === rtInj.playerName.toLowerCase()
     );
@@ -2024,7 +2462,7 @@ export async function fetchPlayerPropsBoard(options: {
       playerName: rtInj.playerName,
       team: rtInj.team,
       position: rtInj.position,
-      injuryStatus: mapped?.status || 'QUESTIONABLE',
+      injuryStatus: mapped?.status || 'ACTIVE',
       injuryDetail: mapped?.detail || `${rtInj.status}: ${rtInj.injury}`,
       marketType: effectiveDomain === 'nfl' ? 'receiving_yards' : 'points',
       line: 0,
@@ -2034,7 +2472,7 @@ export async function fetchPlayerPropsBoard(options: {
       seasonAvg: null,
       last5Avg: null,
       book: 'espn',
-      sourceProvider: 'Realtime Sports API v1',
+      sourceProvider: 'Official League Injury Report',
       updatedAt: rtInj.updatedAt,
       sourceNote: `Official availability alert: ${rtInj.status} (${rtInj.injury})`,
     });
@@ -2047,6 +2485,13 @@ export async function fetchPlayerPropsBoard(options: {
         (p) => p.playerName.toLowerCase() === inj.player!.toLowerCase()
       );
       if (already) continue;
+      // Respect official league clearance: if official report lists player ACTIVE/AVAILABLE, skip stale worker tag
+      const resolved = resolvePlayerInjury(inj.player, {
+        status: normalizeInjuryStatus(inj.status),
+        detail: inj.detail || inj.status || null,
+        updatedAt: item.updated ? Date.parse(item.updated) : null,
+      });
+      if (resolved.status === 'ACTIVE') continue;
       rawProps.push({
         id: `inj-${item.id}-${inj.player}`,
         eventId: item.id,
@@ -2057,8 +2502,8 @@ export async function fetchPlayerPropsBoard(options: {
         playerName: inj.player,
         team: inj.team || item.home?.name || '',
         position: 'INJ',
-        injuryStatus: normalizeInjuryStatus(inj.status),
-        injuryDetail: inj.detail || inj.status || null,
+        injuryStatus: resolved.status,
+        injuryDetail: resolved.detail,
         marketType: effectiveDomain === 'nfl' ? 'receiving_yards' : 'points',
         line: 0,
         overPrice: null,
@@ -2069,7 +2514,7 @@ export async function fetchPlayerPropsBoard(options: {
         book: 'espn',
         sourceProvider: 'ESPN / BetsWorker',
         updatedAt: now,
-        sourceNote: `Official/ESPN injury listing: ${inj.status || 'Listed'} ${inj.detail || ''}`.trim(),
+        sourceNote: `Official/ESPN injury listing: ${resolved.status} ${resolved.detail || ''}`.trim(),
       });
     }
   }
@@ -2094,47 +2539,151 @@ export async function fetchPlayerPropsBoard(options: {
     keys.sportsGameOddsKey ? 'SportsGameOdds v2' : null,
     keys.getOddsKey ? 'GetOdds API v1' : null,
     keys.oddsApiKey ? 'Odds-API / v4' : null,
-    keys.realtimeSportsKey ? 'Realtime Sports Injuries' : null,
+    'Official ESPN/League Injury Report',
   ].filter(Boolean);
 
-  const response: PropsBoardResponse = {
+  const baseResponse: PropsBoardResponse = {
     ok: true,
     generatedAt: new Date().toISOString(),
     domain: effectiveDomain,
     props: evaluated.slice(0, 60),
-    officialInjuries: rtInjuries.slice(0, 40),
+    officialInjuries: activeOfficialInjuries.slice(0, 40),
     booksQueried: Array.from(booksQueriedSet),
     sourceNote:
       livePricedCount > 0
-        ? `${livePricedCount} live priced sportsbook/DFS player props + ${rtInjuries.length} official injury alerts merged via ${activePropTiers.join(', ')}.`
+        ? `${livePricedCount} live priced sportsbook/DFS player props + ${activeOfficialInjuries.length} official injury alerts merged via ${activePropTiers.join(', ')}.`
         : activePropTiers.length > 0
-          ? `Active prop/injury tiers (${activePropTiers.join(', ')}) queried; ${rtInjuries.length} official injury alerts & ESPN stat baselines returned (live book prop menus open closer to tip/kickoff or require active slate).`
+          ? `Active prop/injury tiers (${activePropTiers.join(', ')}) queried; ${activeOfficialInjuries.length} official injury alerts & ESPN stat baselines returned (live book prop menus open closer to tip/kickoff or require active slate).`
           : 'ESPN live player stat baselines & injury statuses active. Configure PROPLINE_KEY, SPORTSGAMEODDS_KEY, GETODDS_API_KEY, or ODDS_API_KEY for live sportsbook prop pricing.',
     telemetry: getFeedTelemetrySnapshot(),
     disclaimer: DESK_DISCLAIMER,
   };
 
-  setCached(cacheKey, response, TIER_TTL_MS.PROPS_SEGMENTS);
-  return filterPropsResponse(response, options.player, options.team);
+  setCached(cacheKey, { fullProps: evaluated, baseResponse }, TIER_TTL_MS.PROPS_SEGMENTS);
+  return filterPropsResponse(
+    baseResponse,
+    evaluated,
+    options.player,
+    options.team,
+    options.market,
+    options.query
+  );
 }
 
-function filterPropsResponse(
+const COMBO_FALLBACK_MARKETS: Record<string, string[]> = {
+  pra: ['points', 'rebounds', 'assists', 'pra'],
+  points_rebounds: ['points', 'rebounds', 'pra'],
+  points_assists: ['points', 'assists', 'pra'],
+  rebounds_assists: ['rebounds', 'assists', 'pra'],
+  assists: ['assists', 'pra', 'points'],
+  points: ['points', 'pra', 'three_pointers'],
+  rebounds: ['rebounds', 'pra', 'points'],
+  three_pointers: ['three_pointers', 'points'],
+};
+
+export function filterPropsResponse(
   res: PropsBoardResponse,
+  fullProps: EvaluatedPlayerProp[],
   player?: string | null,
-  team?: string | null
+  team?: string | null,
+  market?: string | null,
+  query?: string | null
 ): PropsBoardResponse {
-  if (!player && !team) return res;
-  const pLow = player?.toLowerCase() || '';
-  const tLow = team?.toLowerCase() || '';
+  const pLow = (player || '').trim().toLowerCase();
+  const tLow = (team || '').trim().toLowerCase();
+  const rawMarketQuery = (market || query || '').trim();
+  const requestedMarket = rawMarketQuery ? normalizePropMarketType(rawMarketQuery) : null;
+  const hasMarketFilter = Boolean(requestedMarket && requestedMarket !== 'other');
+  const milestoneMatch = rawMarketQuery.match(/\b(\d{1,3})\+\s*([a-z0-9\s]+)?/i);
+  const requestedMilestoneThreshold = milestoneMatch ? Number(milestoneMatch[1]) : null;
+
+  if (!pLow && !tLow && !hasMarketFilter) {
+    return res;
+  }
+
+  // Filter BEFORE slicing to 60 so queried players/teams are never dropped by the board cap
+  const byEntity = fullProps.filter((pr) => {
+    if (pLow && !pr.playerName.toLowerCase().includes(pLow)) return false;
+    if (
+      tLow &&
+      !pr.team.toLowerCase().includes(tLow) &&
+      !(pr.eventName || '').toLowerCase().includes(tLow)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (!hasMarketFilter) {
+    return {
+      ...res,
+      props: byEntity.slice(0, 60),
+    };
+  }
+
+  // 1) Try exact market (and exact milestone threshold if requested)
+  const exactMatches = byEntity.filter((pr) => {
+    if (pr.marketType !== requestedMarket) return false;
+    if (requestedMilestoneThreshold != null) {
+      const hasLadder = pr.ladders.some((l) => Math.abs(l.threshold - requestedMilestoneThreshold) <= 0.5);
+      const nearLine = Math.abs(pr.line - requestedMilestoneThreshold) <= 1.0;
+      return hasLadder || nearLine;
+    }
+    return true;
+  });
+
+  if (exactMatches.length > 0) {
+    return {
+      ...res,
+      props: exactMatches.slice(0, 60),
+    };
+  }
+
+  // 2) Fallback A: Standard main-line O/U market for the same stat/combo category
+  const fallbackMarkets = COMBO_FALLBACK_MARKETS[requestedMarket!] || [requestedMarket!, 'points', 'assists', 'rebounds'];
+  const mainLineFallback = byEntity
+    .filter((pr) => fallbackMarkets.includes(pr.marketType))
+    .map((pr) => ({
+      ...pr,
+      isFallbackMainLine: true,
+      fallbackNote: `Exact "${rawMarketQuery}" milestone/combo line unavailable; falling back to standard main-line O/U (${pr.marketType.toUpperCase()} ${pr.line}).`,
+    }));
+
+  if (mainLineFallback.length > 0) {
+    const note = `Exact "${rawMarketQuery}" milestone/combo string not posted; returned ${mainLineFallback.length} standard main-line O/U props (${[...new Set(mainLineFallback.map((p) => p.marketType))].join(', ')}).`;
+    return {
+      ...res,
+      props: mainLineFallback.slice(0, 60),
+      fallbackUsed: true,
+      fallbackNote: note,
+      sourceNote: `${res.sourceNote} | Fallback: ${note}`,
+    };
+  }
+
+  // 3) Fallback B: Any live-priced standard O/U prop for that player/team/domain so we never return 0 when active markets exist
+  const entityAnyPriced = (byEntity.length > 0 ? byEntity : fullProps)
+    .filter((pr) => pr.overPrice != null || pr.line > 0)
+    .slice(0, 60)
+    .map((pr) => ({
+      ...pr,
+      isFallbackMainLine: true,
+      fallbackNote: `Exact "${rawMarketQuery}" prop absent; showing active standard main-line market (${pr.marketType} ${pr.line}).`,
+    }));
+
+  if (entityAnyPriced.length > 0) {
+    const note = `Exact "${rawMarketQuery}" market absent; surfaced ${entityAnyPriced.length} active standard O/U props as fallback.`;
+    return {
+      ...res,
+      props: entityAnyPriced,
+      fallbackUsed: true,
+      fallbackNote: note,
+      sourceNote: `${res.sourceNote} | Fallback: ${note}`,
+    };
+  }
+
   return {
     ...res,
-    props: res.props.filter((pr) => {
-      if (pLow && !pr.playerName.toLowerCase().includes(pLow)) return false;
-      if (tLow && !pr.team.toLowerCase().includes(tLow) && !(pr.eventName || '').toLowerCase().includes(tLow)) {
-        return false;
-      }
-      return true;
-    }),
+    props: byEntity.slice(0, 60),
   };
 }
 
@@ -2399,6 +2948,7 @@ export async function fetchAttributedNewsCatalysts(options?: {
     };
     const espnUrl = espnRssMap[domain] || espnRssMap.all;
 
+    const shouldFetchSky = domain === 'all' || domain === 'soccer';
     const [espnRss, googleRss, skyRss, workerPreds, rtInjuries] = await Promise.all([
       guardedFetchText({
         circuitKey: 'espn_rss',
@@ -2418,41 +2968,68 @@ export async function fetchAttributedNewsCatalysts(options?: {
           domain === 'all' ? 'NFL OR NBA injury report betting line' : `${domain.toUpperCase()} injury report lineup odds`
         )}&hl=en-US&gl=US&ceid=US:en`,
       }),
-      guardedFetchText({
-        circuitKey: 'sky_sports_rss',
-        source: 'Sky Sports RSS',
-        tier: 2,
-        role: 'Global sports & soccer breaking news',
-        ttlMs: TIER_TTL_MS.FUTURES_NEWS,
-        url: 'https://www.skysports.com/rss/12040',
-      }),
+      shouldFetchSky
+        ? guardedFetchText({
+            circuitKey: 'sky_sports_rss',
+            source: 'Sky Sports RSS',
+            tier: 2,
+            role: 'Global sports & soccer breaking news',
+            ttlMs: TIER_TTL_MS.FUTURES_NEWS,
+            url: 'https://www.skysports.com/rss/12040',
+          })
+        : Promise.resolve({ ok: false, text: null }),
       fetchWorkerPredictions({ domain, limit: 40 }).catch(() => ({ items: [] as PredictionItem[] })),
       fetchRealtimeInjuriesAndAvailability(domain, recordAdapterTelemetry).catch(
         () => [] as OfficialPlayerAvailability[]
       ),
     ]);
 
-    const rawHeadlines = [
-      ...(espnRss.ok && espnRss.text ? parseRssItems(espnRss.text, 'ESPN RSS') : []),
-      ...(googleRss.ok && googleRss.text ? parseRssItems(googleRss.text, 'Google News Beat/RSS') : []),
-      ...(skyRss.ok && skyRss.text ? parseRssItems(skyRss.text, 'Sky Sports RSS') : []),
+    const feedDomain = domain !== 'all' ? domain : null;
+    const rawHeadlines: Array<{
+      headline: string;
+      source: string;
+      publishedAt: number | null;
+      url: string | null;
+      domain?: string | null;
+    }> = [
+      ...(espnRss.ok && espnRss.text
+        ? parseRssItems(espnRss.text, 'ESPN RSS').map((h) => ({ ...h, domain: feedDomain }))
+        : []),
+      ...(googleRss.ok && googleRss.text
+        ? parseRssItems(googleRss.text, 'Google News Beat/RSS').map((h) => ({ ...h, domain: feedDomain }))
+        : []),
+      ...(skyRss.ok && skyRss.text
+        ? parseRssItems(skyRss.text, 'Sky Sports RSS').map((h) => ({ ...h, domain: 'soccer' }))
+        : []),
     ];
 
-    // Add BetsWorker context headlines
+    // Add BetsWorker context headlines with strict domain, team-ID, startTs, and player entity scoping
     const lineMovements: Array<{
       eventId: string;
       eventName: string;
+      domain?: string | null;
       teams: string[];
+      teamIds?: string[];
+      players?: string[];
       moveTs: number | null;
+      startTs?: number | null;
     }> = [];
 
     for (const item of workerPreds.items || []) {
       const moveTs = item.prediction?.updated || Date.parse(item.updated) || null;
+      const startTs = item.startTs ?? (item.start ? Date.parse(item.start) : null);
+      const eventPlayers = (item.context?.injuries || [])
+        .map((inj) => inj.player || '')
+        .filter((p) => p.trim().length > 0);
       lineMovements.push({
         eventId: item.id,
         eventName: item.name,
+        domain: item.domain || null,
         teams: [item.home?.name || '', item.away?.name || ''].filter(Boolean),
+        teamIds: [item.home?.id || '', item.away?.id || ''].filter(Boolean),
+        players: eventPlayers,
         moveTs,
+        startTs: Number.isFinite(startTs) ? startTs : null,
       });
       for (const n of (item.context?.news || []).slice(0, 2)) {
         rawHeadlines.push({
@@ -2460,17 +3037,20 @@ export async function fetchAttributedNewsCatalysts(options?: {
           source: n.source || 'BetsWorker Intel',
           publishedAt: n.published ? Date.parse(n.published) || null : null,
           url: n.url ?? null,
+          domain: item.domain || null,
         });
       }
     }
 
-    // Prepend confirmed official league injury/availability catalysts from Realtime Sports API
+    // Prepend confirmed official league injury/availability catalysts (strict same-domain matching)
     const officialInjuryCatalysts: NewsCatalystAttribution[] = rtInjuries
       .filter((inj) => inj.status === 'OUT' || inj.status === 'DOUBTFUL' || inj.status === 'QUESTIONABLE')
       .slice(0, 12)
       .map((inj) => {
-        const matchedMove = lineMovements.find((m) =>
-          m.teams.some((t) => teamNamesMatch(t, inj.team))
+        const matchedMove = lineMovements.find(
+          (m) =>
+            (!m.domain || !inj.domain || m.domain.toLowerCase() === inj.domain.toLowerCase()) &&
+            m.teams.some((t) => teamNamesMatch(t, inj.team))
         );
         const lagSec =
           matchedMove?.moveTs && inj.updatedAt
@@ -2479,13 +3059,14 @@ export async function fetchAttributedNewsCatalysts(options?: {
         return {
           id: `rt-cat:${inj.league}:${inj.playerId}`,
           headline: `[OFFICIAL ${inj.league}] ${inj.playerName} (${inj.team}, ${inj.position}) listed ${inj.status} — ${inj.injury}`,
-          source: 'Realtime Sports API (Official League Feed)',
+          source: 'Official League Injury Report',
           sourceType: 'official_league',
           confirmed: true,
           publishedAt: inj.updatedAt,
           url: null,
           matchedEventId: matchedMove?.eventId || null,
           matchedEventName: matchedMove?.eventName || null,
+          domain: inj.domain,
           lineMoveTs: matchedMove?.moveTs || null,
           reactionSeconds: lagSec,
           catalystCategory: 'injury',
@@ -2495,7 +3076,11 @@ export async function fetchAttributedNewsCatalysts(options?: {
 
     catalysts = [
       ...officialInjuryCatalysts,
-      ...attributeNewsCatalysts(rawHeadlines, lineMovements),
+      ...attributeNewsCatalysts(rawHeadlines, lineMovements, {
+        referenceNowMs: Date.now(),
+        maxAgeDays: 14,
+        dropStale: true,
+      }),
     ].slice(0, 40);
     setCached(cacheKey, catalysts, TIER_TTL_MS.FUTURES_NEWS);
   }
@@ -2566,7 +3151,8 @@ export async function fetchProviderValueBets(
  * 6. Full Telemetry & State Compliance Endpoint (`GET /api/telemetry?state=CA`)
  */
 export async function buildTelemetryComplianceReport(
-  stateCode?: string | null
+  stateCode?: string | null,
+  options?: { geoRegion?: string | null; clientTimeZone?: string | null }
 ): Promise<TelemetryComplianceResponse> {
   registerOptionalKeyTelemetry();
   const [workerHealth, newsData] = await Promise.all([
@@ -2577,25 +3163,45 @@ export async function buildTelemetryComplianceReport(
     })),
   ]);
 
-  const workerTelemetry: FeedTelemetry[] = (workerHealth?.sources || []).map((s) => ({
-    source: `BetsWorker: ${s.name}`,
-    key: `worker_${s.key}`,
-    tier: s.tier ?? 1,
-    role: s.role,
-    status:
-      s.state.toLowerCase() === 'open' || s.state.toLowerCase() === 'down'
-        ? 'open'
-        : s.state.toLowerCase() === 'healthy'
-          ? 'healthy'
-          : 'degraded',
-    configured: true,
-    latencyMs: s.lastLatencyMs ?? null,
+  const workerTelemetry: FeedTelemetry[] = (workerHealth?.sources || []).map((s) => {
+    const lowState = s.state.toLowerCase();
+    const isOpenOrFailing =
+      lowState === 'open' || lowState === 'down' || lowState === 'tripped' || lowState === 'failing';
+    return {
+      source: `BetsWorker: ${s.name}`,
+      key: `worker_${s.key}`,
+      tier: s.tier ?? 1,
+      role: s.role,
+      status: isOpenOrFailing ? 'open' : lowState === 'healthy' ? 'healthy' : 'degraded',
+      configured: true,
+      latencyMs: s.lastLatencyMs ?? null,
+      ageMs: null,
+      isStale: isOpenOrFailing,
+      calls: s.calls,
+      fails: s.fails,
+      note: isOpenOrFailing
+        ? `Context/Upstream circuit tripped (${s.state}) — degraded mode active`
+        : `Worker circuit: ${s.state}`,
+    };
+  });
+
+  const groundingState = getGroundingCircuitState();
+  workerTelemetry.unshift({
+    source: 'Live Web Grounding (HTTP 402 Guard)',
+    key: 'live_web_grounding',
+    tier: 2,
+    role: 'Real-time breaking news & injury web grounding',
+    status: groundingState.open ? 'open' : 'healthy',
+    configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    latencyMs: null,
     ageMs: null,
-    isStale: s.state.toLowerCase() === 'open',
-    calls: s.calls,
-    fails: s.fails,
-    note: `Worker circuit: ${s.state}`,
-  }));
+    isStale: groundingState.open,
+    calls: 0,
+    fails: groundingState.open ? 1 : 0,
+    note: groundingState.open
+      ? groundingState.alert || 'HTTP 402 billing/credit depletion — degraded mode active'
+      : 'Grounding circuit nominal',
+  });
 
   if (workerHealth?.subrequests) {
     const sr = workerHealth.subrequests;
@@ -2615,16 +3221,162 @@ export async function buildTelemetryComplianceReport(
     });
   }
 
-  const defaultState = (process.env.USER_DEFAULT_STATE || 'CA').trim().toUpperCase();
-  const compliance = checkJurisdictionCompliance(stateCode || defaultState);
+  const effectiveState = resolveEffectiveUserState({
+    explicitState: stateCode,
+    geoRegion: options?.geoRegion,
+    clientTimeZone: options?.clientTimeZone,
+    envDefault: process.env.USER_DEFAULT_STATE || null,
+  });
+  const compliance = checkJurisdictionCompliance(effectiveState);
 
   return {
     ok: true,
     generatedAt: new Date().toISOString(),
-    defaultState,
+    defaultState: effectiveState,
     compliance,
     allStates: listAllJurisdictionRules(),
     telemetry: [...getFeedTelemetrySnapshot(), ...workerTelemetry],
     catalysts: newsData.catalysts.slice(0, 15),
   };
+}
+
+/**
+ * Joins cross-provider sharp benchmarks onto worker PredictionItems using canonical
+ * team_id / normalized team-name matching within a ±15-minute commence_time window
+ * (handling neutral-site home/away swaps by flipping benchmark probabilities).
+ */
+export function attachSharpBenchmarksToItems(
+  items: PredictionItem[],
+  eventBoards: CrossBookEventAnalysis[]
+): PredictionItem[] {
+  if (!items.length || !eventBoards.length) return items;
+
+  return items.map((item) => {
+    if (!item.home?.name || !item.away?.name || item.domain === 'markets' || item.domain === 'world') {
+      return item;
+    }
+    if (item.odds?.prior && item.sharpBenchmark) return item;
+
+    for (const board of eventBoards) {
+      if (!board.sharpBenchmark) continue;
+      if (board.domain && item.domain && board.domain !== item.domain) continue;
+
+      let boardHome = board.homeName || '';
+      let boardAway = board.awayName || '';
+      if ((!boardHome || !boardAway) && board.eventName) {
+        const atParts = board.eventName.split(/\s+@\s+|\s+at\s+/i);
+        if (atParts.length === 2) {
+          boardAway = boardAway || atParts[0].trim();
+          boardHome = boardHome || atParts[1].trim();
+        } else {
+          const vsParts = board.eventName.split(/\s+vs\.?\s+/i);
+          if (vsParts.length === 2) {
+            boardAway = boardAway || vsParts[0].trim();
+            boardHome = boardHome || vsParts[1].trim();
+          }
+        }
+      }
+      if (!boardHome || !boardAway) continue;
+
+      const match = matchCanonicalEvent(
+        {
+          homeTeam: item.home.name,
+          awayTeam: item.away.name,
+          homeTeamId: item.home.id,
+          awayTeamId: item.away.id,
+          start: item.start,
+          startTs: item.startTs,
+        },
+        {
+          homeTeam: boardHome,
+          awayTeam: boardAway,
+          homeTeamId: board.homeTeamId,
+          awayTeamId: board.awayTeamId,
+          start: board.start,
+        }
+      );
+
+      if (!match.matched) continue;
+
+      const sb = board.sharpBenchmark;
+      const orientedHomeProb = match.swapped ? sb.awayNoVigProb : sb.homeNoVigProb;
+      const orientedAwayProb = match.swapped ? sb.homeNoVigProb : sb.awayNoVigProb;
+      const orientedSpread =
+        sb.spreadPoint != null ? (match.swapped ? -sb.spreadPoint : sb.spreadPoint) : null;
+
+      const orientedBenchmark = {
+        ...sb,
+        homeNoVigProb: orientedHomeProb,
+        awayNoVigProb: orientedAwayProb,
+        spreadPoint: orientedSpread,
+      };
+
+      const isVerifiedSharp = sb.verifiedSharp === true || isVerifiedSharpBook(sb.anchorBook);
+      const providerLabel =
+        sb.anchorBook === 'pinnacle_mirror'
+          ? 'Pinnacle Sharp'
+          : sb.anchorBook === 'sgo_fair'
+            ? 'SGO Fair Sharp'
+            : sb.sourceType === 'consensus_devig'
+              ? `Retail Consensus (non-sharp, ${sb.anchorBook})`
+              : `Retail (${sb.anchorBook})`;
+
+      const existingOdds = item.odds;
+      const hadSharpPrior = Boolean(existingOdds?.prior);
+      // Only promote verified sharp benchmarks (Pinnacle / SGO Fair) into odds.prior for +EV grading
+      const canBuildPrior = isVerifiedSharp && orientedHomeProb != null && orientedAwayProb != null;
+      const nextOdds = existingOdds
+        ? {
+            ...existingOdds,
+            prior:
+              existingOdds.prior ??
+              (canBuildPrior
+                ? {
+                    provider: providerLabel,
+                    homeMl: probToAmericanOdds(orientedHomeProb),
+                    awayMl: probToAmericanOdds(orientedAwayProb),
+                    implied: {
+                      home: orientedHomeProb,
+                      away: orientedAwayProb,
+                      vig: sb.vigPct != null ? Number((sb.vigPct / 100).toFixed(4)) : 0.025,
+                      method: sb.devigMethod || 'shin',
+                    },
+                  }
+                : undefined),
+          }
+        : existingOdds;
+
+      // Lift Data Quality by +0.12 (matching worker's second-book/sharp-anchor rubric, capped at 1.0)
+      // when a verified sharp consensus benchmark attaches to a previously unbenchmarked candidate.
+      const liftedDataQuality =
+        canBuildPrior && !hadSharpPrior
+          ? Number(Math.min(1, Math.max(0, (item.prediction?.dataQuality ?? 0) + 0.12)).toFixed(2))
+          : item.prediction?.dataQuality;
+
+      const nextPrediction =
+        item.prediction && liftedDataQuality != null && liftedDataQuality !== item.prediction.dataQuality
+          ? { ...item.prediction, dataQuality: liftedDataQuality }
+          : item.prediction;
+
+      let nextMarkets = item.markets;
+      if (item.markets && liftedDataQuality != null && liftedDataQuality !== item.prediction?.dataQuality) {
+        nextMarkets = Object.fromEntries(
+          Object.entries(item.markets).map(([k, m]) => [k, m ? { ...m, data_quality: liftedDataQuality } : m])
+        );
+      }
+
+      return {
+        ...item,
+        neutralSite: Boolean(item.neutralSite || board.neutralSite),
+        venueName: item.venueName || board.venueName || null,
+        odds: nextOdds,
+        prediction: nextPrediction,
+        ...(nextMarkets ? { markets: nextMarkets } : {}),
+        sharpBenchmark: orientedBenchmark,
+        books: item.books?.length ? item.books : board.books,
+      };
+    }
+
+    return item;
+  });
 }

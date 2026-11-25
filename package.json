@@ -15,7 +15,8 @@
     "check:spec": "tsx scripts/conformance.ts",
     "check:routes": "tsx scripts/routeCheck.ts",
     "check:analytics": "tsx scripts/analyticsCheck.ts",
-    "check:isolation": "tsx scripts/marketIsolationCheck.ts"
+    "check:isolation": "tsx scripts/marketIsolationCheck.ts",
+    "check:rl": "tsx scripts/rlPortalCheck.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

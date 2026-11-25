@@ -126,13 +126,15 @@ export async function fetchLiveEventDetail(
 }
 
 export async function fetchPropsBoard(
-  params?: { domain?: string; player?: string; team?: string },
+  params?: { domain?: string; player?: string; team?: string; market?: string; q?: string },
   signal?: AbortSignal
 ): Promise<PropsBoardResponse> {
   const qs = new URLSearchParams();
   if (params?.domain) qs.set('domain', params.domain);
   if (params?.player) qs.set('player', params.player);
   if (params?.team) qs.set('team', params.team);
+  if (params?.market) qs.set('market', params.market);
+  if (params?.q) qs.set('q', params.q);
   const query = qs.toString();
   const res = await fetch(`/api/props${query ? `?${query}` : ''}`, {
     signal,
@@ -226,8 +228,16 @@ export async function fetchTelemetryCompliance(
   state?: string,
   signal?: AbortSignal
 ): Promise<TelemetryComplianceResponse> {
-  const qs = state ? `?state=${encodeURIComponent(state)}` : '';
-  const res = await fetch(`/api/telemetry${qs}`, {
+  const qs = new URLSearchParams();
+  if (state) qs.set('state', state);
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) qs.set('tz', tz);
+  } catch {
+    // Ignore Intl errors
+  }
+  const query = qs.toString();
+  const res = await fetch(`/api/telemetry${query ? `?${query}` : ''}`, {
     signal,
     cache: 'no-store',
     headers: { Accept: 'application/json' },

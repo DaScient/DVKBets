@@ -67,21 +67,32 @@ export interface BookQuote {
   sourceProvider?: string;
   stale?: boolean;
   ageSeconds?: number | null;
+  /** True only when updatedAt comes from a real upstream book timestamp (not synthetic Date.now()). */
+  timestampVerified?: boolean;
   moneyline?: {
     homePrice: number | null;
     awayPrice: number | null;
     drawPrice?: number | null;
+    marketType?: 'full_game' | '1h' | '1q' | 'f5' | string;
+    period?: 'full_game' | '1H' | '1Q' | 'F5' | string;
+    participant?: 'all' | 'home' | 'away' | string;
   } | null;
   spread?: {
     homePoint: number | null;
     awayPoint: number | null;
     homePrice: number | null;
     awayPrice: number | null;
+    marketType?: 'full_game' | '1h' | '1q' | 'f5' | string;
+    period?: 'full_game' | '1H' | '1Q' | 'F5' | string;
+    participant?: 'all' | 'home' | 'away' | string;
   } | null;
   total?: {
     point: number | null;
     overPrice: number | null;
     underPrice: number | null;
+    marketType?: 'full_game' | 'team_total' | '1h' | '1q' | 'f5' | string;
+    period?: 'full_game' | '1H' | '1Q' | 'F5' | string;
+    participant?: 'all' | 'home' | 'away' | string;
   } | null;
   altSpreads?: AltLineQuote[];
   altTotals?: AltLineQuote[];
@@ -92,13 +103,17 @@ export interface BookQuote {
 
 export interface SharpBenchmark {
   anchorBook: BookKey;
-  sourceType: 'pinnacle_mirror' | 'consensus_devig' | 'single_book';
+  sourceType: 'pinnacle_mirror' | 'sgo_fair' | 'consensus_devig' | 'single_book';
+  /** True ONLY when anchored to Pinnacle or SGO Fair (never soft retail books). */
+  verifiedSharp?: boolean;
+  devigMethod?: string;
+  neutralSite?: boolean;
   homeNoVigProb: number | null;
   awayNoVigProb: number | null;
   vigPct: number | null;
   spreadPoint: number | null;
   totalPoint: number | null;
-  /** Vig share of the sharp line — the yardstick the desk measures an edge against. */
+  /** Vig share of the sharp line — computed with the exact same anchor & de-vig method as homeNoVigProb. */
   lostTruePrice: { trueProbHome: number | null; trueProbAway: number | null; edgeLeftOnTable: number; vig: number } | null;
   updatedAt: number;
 }
@@ -129,15 +144,22 @@ export interface LiveGameState {
   /** oddsUpdatedAt - lastPlayTs (negative means odds feed lags behind latest play-by-play) */
   oddsLatencyMs: number | null;
   staleLiveLine?: boolean;
+  /** Fail-closed verification flag: false whenever live odds timestamp or lag is missing/stale. */
+  verified?: boolean;
+  neutralSite?: boolean;
+  venueName?: string | null;
   latencyWarning?: string | null;
   pregameTotal?: number | null;
+  pregameSpread?: number | null;
+  pregameHomeMl?: number | null;
+  pregameAwayMl?: number | null;
   liveTotal?: number | null;
   paceAdjustedTotal?: number | null;
   totalDivergencePts?: number | null;
   totalDivergenceFlag?: boolean;
 }
 
-export type PlayerInjuryStatus = 'ACTIVE' | 'QUESTIONABLE' | 'DOUBTFUL' | 'OUT';
+export type PlayerInjuryStatus = 'ACTIVE' | 'PROBABLE' | 'QUESTIONABLE' | 'DOUBTFUL' | 'OUT';
 
 export type PropMarketType =
   | 'passing_yards'
@@ -149,6 +171,10 @@ export type PropMarketType =
   | 'rebounds'
   | 'assists'
   | 'three_pointers'
+  | 'pra'
+  | 'points_rebounds'
+  | 'points_assists'
+  | 'rebounds_assists'
   | 'shots_on_goal'
   | 'strikeouts'
   | 'other';
@@ -198,6 +224,8 @@ export interface EvaluatedPlayerProp extends PlayerPropQuote {
   riskFlags: string[];
   ladderAnomalies: string[];
   edgeDirection: 'over' | 'under' | 'neutral';
+  isFallbackMainLine?: boolean;
+  fallbackNote?: string | null;
 }
 
 export interface OfficialPlayerAvailability {
@@ -262,7 +290,7 @@ export interface GameSegmentEntry {
 
 export interface SgpLegInput {
   label: string;
-  odds: number;
+  odds: number | null;
   marketType?: string;
   side?: 'over' | 'under' | 'home' | 'away' | 'yes' | 'no';
   team?: string;
@@ -275,16 +303,22 @@ export interface SgpLegInput {
 export interface SgpEvaluation {
   legs: Array<{
     label: string;
-    odds: number;
-    decimalOdds?: number;
+    odds: number | null;
+    decimalOdds?: number | null;
+    unpriced?: boolean;
     riskFlag?: string;
   }>;
-  uncorrelatedCombinedDecimal: number;
-  uncorrelatedAmericanOdds: string;
+  uncorrelatedCombinedDecimal: number | null;
+  uncorrelatedAmericanOdds: string | null;
   quotedSgpDecimal?: number;
   quotedSgpAmerican?: string | null;
-  estimatedTrueJointDecimal: number;
-  correlationTaxPct: number;
+  estimatedTrueJointDecimal: number | null;
+  /** Null when suppressed due to unpriced legs. */
+  correlationTaxPct: number | null;
+  /** Explicitly separates live-quoted book vig from heuristic estimates or suppressed unpriced legs. */
+  taxMethod: 'live_book_vig' | 'heuristic_estimate' | 'suppressed_unpriced';
+  unpriced?: boolean;
+  unpricedLegs?: string[];
   netCorrelation: 'positive' | 'negative' | 'mixed' | 'neutral';
   correlationNotes: string[];
   voidAndWeatherFlags: string[];
@@ -454,6 +488,7 @@ export interface NewsCatalystAttribution {
   url?: string | null;
   matchedEventId?: string | null;
   matchedEventName?: string | null;
+  domain?: string | null;
   lineMoveTs?: number | null;
   reactionSeconds?: number | null;
   catalystCategory: 'injury' | 'weather' | 'lineup' | 'sharp_steam' | 'market_news';
@@ -462,7 +497,7 @@ export interface NewsCatalystAttribution {
 
 export interface QuarantinedQuoteRecord {
   book: BookKey;
-  market: 'moneyline';
+  market: 'moneyline' | 'spread' | 'total';
   homePrice: number | null;
   awayPrice: number | null;
   impliedSum: number | null;
@@ -472,12 +507,18 @@ export interface QuarantinedQuoteRecord {
 export interface CrossBookEventAnalysis {
   eventId: string;
   eventName: string;
+  homeName?: string;
+  awayName?: string;
+  homeTeamId?: string;
+  awayTeamId?: string;
   domain: string;
   league: string;
   start: string;
   startLocal?: string | null;
   status?: 'scheduled' | 'in_progress' | 'final';
   isLive?: boolean;
+  neutralSite?: boolean;
+  venueName?: string | null;
   books: BookQuote[];
   sharpBenchmark: SharpBenchmark | null;
   arbs: ArbOpportunity[];
@@ -534,6 +575,8 @@ export interface PropsBoardResponse {
   props: EvaluatedPlayerProp[];
   officialInjuries?: OfficialPlayerAvailability[];
   booksQueried?: string[];
+  fallbackUsed?: boolean;
+  fallbackNote?: string | null;
   sourceNote: string;
   telemetry: FeedTelemetry[];
   disclaimer: string;

@@ -27,13 +27,13 @@ const DEFAULT_TOOL_ARGS = JSON.stringify({ prices: [1.91, 1.91] }, null, 2);
 const SPEC_RULES = [
   {
     section: '§4 De-Vigging',
-    parameter: 'Single-book edge floor',
-    rule: 'FanDuel / Polymarket ≥ +2.5 pts · ESPN-only ≥ +3.5 pts (two-way multiplicative de-vig)',
+    parameter: 'n-way Shin/Power & devig < BE guard',
+    rule: 'Full 3-way Shin de-vig for soccer 1x2 (Home/Draw/Away) & skewed books; hard sanity assertion rejects feed if devig_prob ≥ break-even or overround < 99%. Edge floor: FD/Poly ≥ +2.5 pp · ESPN ≥ +3.5 pp.',
   },
   {
     section: '§5.1 Calibration',
-    parameter: 'Market-specific shrinkage λ',
-    rule: 'prob_cal = implied + λ(prob − implied) · ML 0.55/0.45/0.30 · Spread 0.45/0.35/0.25 · Total 0.30/0.25/0.20 (FD/ESPN/none) · Polymarket 0.75',
+    parameter: 'Log-odds base + OOS shrinkage',
+    rule: 'Base model pools signals in log-odds space anchored to market prior (0.62 weight) with market-anchored spreads (eliminating margin compression toward zero on heavy underdogs), then applies T = 1.08 + post-hoc shrinkage (1x2 0.50/0.40/0.28 · ML 0.55/0.45/0.30 · Spread 0.45/0.35/0.25 · Total 0.30/0.25/0.20).',
   },
   {
     section: '§5.2 Confidence',
@@ -43,12 +43,12 @@ const SPEC_RULES = [
   {
     section: '§5.3 Conflicts',
     parameter: 'Market-scoped agreement',
-    rule: 'Side vs total voters isolated · (aligned − conflicts) / non_market < 0.50 → lean · negative or 0 total voters → refused',
+    rule: 'Side vs total voters isolated · O/U totals normalized to market_type="total" · (aligned − conflicts) / non_market < 0.50 → lean · negative or 0 total voters → NO_TOTAL_SIGNALS',
   },
   {
     section: '§6.2 Kelly Sizing',
     parameter: 'Single bet caps',
-    rule: '0.25× Kelly on calibrated prob · min(worker stake, agent Kelly, 3.0u) & ≤ 2% bankroll',
+    rule: '0.25× push-aware Kelly on calibrated prob · EV = (p_cal × d) − 1 · min(worker stake, agent Kelly, 3.0u) & ≤ 2% bankroll',
   },
   {
     section: '§7 Player Props',
@@ -63,7 +63,7 @@ const SPEC_RULES = [
   {
     section: '§10 Refusal Gates',
     parameter: 'Hard blocks',
-    rule: 'Model-only, dataQuality < 35%, EV_cal ≤ 0, 0 total signals, palp/outlier (>8.5 pts edge or >12% EV), circuit open, or lock framing',
+    rule: 'SIGN_MISMATCH (ML/spread contradiction), LIVE_OR_EXPIRED (now ≥ start − 60s), CONTEXT_FEED_DEGRADED (tsdb/intel/gozaddy circuit open without event context), devig ≥ BE, model space mismatch, model-only, DQ < 80%, EV_cal ≤ 0, NO_TOTAL_SIGNALS, palp/outlier (>8.5 pp edge or >12% EV)',
   },
 ];
 
@@ -360,6 +360,17 @@ export function SpecHealthView({
           )}
         </div>
 
+        {health?.contextCircuitOpen && (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+          >
+            <span className="font-semibold">Context Feed Circuit Open: </span>
+            {health.contextCircuitWarning ||
+              `Degraded feeds (${(health.degradedContextFeeds || []).join(', ')}). Games lacking roster/injury context are automatically refused.`}
+          </div>
+        )}
+
         <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -461,6 +472,25 @@ export function SpecHealthView({
               <span>Run + Live ESPN Grade</span>
             </button>
           </div>
+        </div>
+
+        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 p-4 text-xs text-stone-700 dark:text-zinc-300 space-y-1.5">
+          <div className="font-semibold text-stone-900 dark:text-zinc-100">
+            Base Model Calibration Audit — Margin Compression Toward Zero Fix
+          </div>
+          <p className="leading-relaxed">
+            Audit note: the prior base model averaged linear signal probabilities and computed raw
+            point margins purely from unanchored rating gaps, exhibiting systematic{' '}
+            <span className="font-medium text-stone-900 dark:text-zinc-100">
+              margin compression toward zero
+            </span>{' '}
+            that caused heavy underdogs to flag as massive phantom +EV plays and left raw win
+            probabilities 10–25+ pp off de-vigged consensus. Base weights are now pooled in
+            log-odds space anchored to the market prior (0.62 weight) with spread projections
+            anchored to market-implied strength plus bounded non-market residuals (±0.45σ), so
+            post-hoc shrinkage (λ) refines a calibrated base model rather than masking systematic
+            overconfidence.
+          </p>
         </div>
 
         {replayError && (

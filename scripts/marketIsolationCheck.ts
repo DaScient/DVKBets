@@ -12,6 +12,7 @@ import {
   validatePickCard,
 } from '../src/lib/marketIsolation.ts';
 import { compactEventForPrompt } from '../server/intelligence.ts';
+import { auditPredictionItem } from '../server/dvkMath.ts';
 import type { MarketScopedMetrics, PredictionItem } from '../src/types/prediction.ts';
 
 function pass(label: string) {
@@ -315,5 +316,164 @@ const liveStateGuard = validatePickCard({
 assert.equal(liveStateGuard.passed, false);
 assert.equal(liveStateGuard.flagged_for_review, true);
 pass('halts positive Kelly sizing on fallback provenance and live in-play pre-game cards');
+
+// 12. Test 3-way soccer 1x2 audit: Shin de-vig < BE, model space isolation, EV/edge consistency, and 80% DQ floor
+function makeSoccerThreeWayItem(overrides?: {
+  drawMl?: number | null;
+  dataQuality?: number;
+  threeWayProbs?: { home: number; draw: number; away: number } | null;
+  rawHomeProb?: number;
+  market?: '1x2' | 'moneyline';
+}): PredictionItem {
+  const drawMl = overrides?.drawMl === undefined ? 330 : overrides.drawMl;
+  const dq = overrides?.dataQuality ?? 0.88;
+  const rawHome = overrides?.rawHomeProb ?? 0.68;
+  const threeWayProbs = overrides?.threeWayProbs === undefined
+    ? { home: rawHome, draw: 0.2, away: Number((1 - rawHome - 0.2).toFixed(4)) }
+    : overrides.threeWayProbs;
+  const market = overrides?.market ?? '1x2';
+  const item: PredictionItem = {
+    id: 'ucl_2026_benfica_feyenoord',
+    domain: 'ucl',
+    domainLabel: 'UEFA Champions League',
+    sport: 'soccer',
+    league: 'ucl',
+    leagueName: 'UEFA Champions League',
+    region: 'EU',
+    name: 'Feyenoord at Benfica',
+    start: '2026-11-25T20:00:00Z',
+    startTs: Date.parse('2026-11-25T20:00:00Z'),
+    status: { state: 'pre', completed: false, detail: 'Scheduled' },
+    home: { name: 'Benfica', abbr: 'SLB', record: '9-1-1' },
+    away: { name: 'Feyenoord', abbr: 'FEY', record: '6-2-3' },
+    odds: {
+      provider: 'DraftKings',
+      homeMl: -205,
+      drawMl,
+      awayMl: 550,
+      implied: { home: 0.642, draw: 0.218, away: 0.14, vig: 0.058, method: 'shin' },
+      total: 2.5,
+      overPrice: -115,
+      underPrice: -105,
+      spread: -1.0,
+      spreadHomePrice: -110,
+      spreadAwayPrice: -110,
+      source: 'espn',
+    },
+    context: {
+      news: [],
+      injuries: [],
+      weather: null,
+      marketMeta: null,
+      intel: null,
+    },
+    prediction: {
+      market,
+      pick: 'home',
+      pickName: 'Benfica',
+      line: null,
+      price: -205,
+      american: '-205',
+      prob: rawHome,
+      modelHomeProb: rawHome,
+      impliedProb: 0.642,
+      edge: rawHome - 0.642,
+      ev: 0.012,
+      confidence: 66,
+      band: 'moderate',
+      bandNote: '3-way Dixon-Coles regulation model.',
+      verdict: 'bet',
+      stakeUnits: 0.5,
+      signals: [
+        { key: 'rating', label: 'Dixon-Coles attacking/defensive strength', weight: 0.35, quality: 0.9, prob: rawHome, agree: 'home', scope: 'side', detail: '3-way grid' },
+        { key: 'form', label: 'Recent form', weight: 0.25, quality: 0.85, prob: rawHome, agree: 'home', scope: 'side', detail: 'W4 D1' },
+      ],
+      reasoning: ['Benfica leads 3-way Dixon-Coles regulation projection.'],
+      conflicts: 0,
+      dataQuality: dq,
+      modelMargin: 1.15,
+      updated: Date.now(),
+    },
+    markets: {
+      '1x2': {
+        market_type: '1x2',
+        period: 'regulation_90m',
+        selection: 'Benfica',
+        selection_side: 'home',
+        pick: 'home',
+        odds: -205,
+        american: '-205',
+        posted_line: null,
+        projected_value: null,
+        model_prob: rawHome,
+        market_devigged_prob: 0.642,
+        devig_method: 'shin',
+        push_prob: 0,
+        three_way_probs: threeWayProbs ?? undefined,
+        edge_pct: (rawHome - 0.642) * 100,
+        edge_pts: null,
+        ev_pct: 1.2,
+        stake_units: 0.5,
+        confidence: 66,
+        verdict: 'bet',
+        band: 'notable',
+        band_note: 'Dixon-Coles 3-way regulation model.',
+        conflicts: 0,
+        data_quality: dq,
+        signals: [],
+        rationale: ['Dixon-Coles 1x2'],
+      },
+    },
+    sources: [{ name: 'ESPN', type: 'market' }, { name: 'Pinnacle', type: 'market' }],
+    updated: new Date().toISOString(),
+  };
+  return item;
+}
+
+const testAuditOpts = { quoteTimestamp: new Date().toISOString() };
+
+// 12a. Complete 3-way soccer 1x2 audit
+const validSoccerAudit = auditPredictionItem(makeSoccerThreeWayItem({ rawHomeProb: 0.72, dataQuality: 0.88 }), testAuditOpts);
+const beBenfica = 1 / (1 + 100 / 205); // 0.67213
+assert.equal(validSoccerAudit.devigMethod, 'shin', '3-way soccer must use Shin de-vig');
+assert.equal(validSoccerAudit.modelOutputSpace, '3way_1x2', '3-way soccer must confirm 3way_1x2 output space');
+assert.ok(validSoccerAudit.deviggedImpliedProb != null && validSoccerAudit.deviggedImpliedProb < beBenfica, 'de-vigged prob must be strictly < break-even');
+assert.ok(!validSoccerAudit.refusalGates.includes('DEVIG_INVARIANT_VIOLATION'), 'valid 3-way book must not trip DEVIG_INVARIANT_VIOLATION');
+assert.ok(!validSoccerAudit.refusalGates.includes('MODEL_SPACE_MISMATCH'), 'valid 3-way model must not trip MODEL_SPACE_MISMATCH');
+// Verify EV matches (p_cal * d) - 1 exactly and never contradicts calibrated edge sign
+const dBenfica = 1 + 100 / 205;
+const expectedEv = (validSoccerAudit.calibratedProb * dBenfica) - 1;
+assert.ok(Math.abs((validSoccerAudit.calibratedEv ?? 0) - expectedEv) < 0.002, 'calibrated EV must equal (p_cal * d) - 1');
+if ((validSoccerAudit.calibratedEv ?? 0) > 0) {
+  assert.ok((validSoccerAudit.calibratedEdge ?? 0) > 0, 'positive calibrated EV must have positive calibrated edge against same-book devig');
+}
+pass('3-way soccer 1x2 audit enforces Shin de-vig < BE, 3-way model space, and coherent EV vs edge');
+
+// 12b. Missing Draw leg in 3-way soccer must fail closed with DEVIG_INVARIANT_VIOLATION
+const incompleteSoccerAudit = auditPredictionItem(makeSoccerThreeWayItem({ drawMl: null, dataQuality: 0.88 }), testAuditOpts);
+assert.ok(incompleteSoccerAudit.refusalGates.includes('DEVIG_INVARIANT_VIOLATION'), 'missing Draw leg must trigger DEVIG_INVARIANT_VIOLATION');
+assert.equal(incompleteSoccerAudit.calibratedStakeUnits, 0, 'rejected 3-way feed must force 0.00u Kelly stake');
+assert.equal(incompleteSoccerAudit.auditedStatus, 'suppressed', 'rejected 3-way feed must be suppressed');
+pass('incomplete 3-way soccer book missing Draw fails closed with DEVIG_INVARIANT_VIOLATION and 0.00u stake');
+
+// 12c. 2-way model pushed onto 3-way 1x2 market must fail closed with MODEL_SPACE_MISMATCH
+const twoWaySpaceAudit = auditPredictionItem(makeSoccerThreeWayItem({ threeWayProbs: null, dataQuality: 0.88 }), testAuditOpts);
+assert.ok(twoWaySpaceAudit.refusalGates.includes('MODEL_SPACE_MISMATCH'), '2-way model on 3-way 1x2 must trigger MODEL_SPACE_MISMATCH');
+assert.equal(twoWaySpaceAudit.calibratedStakeUnits, 0, 'model-space mismatch must force 0.00u Kelly stake');
+pass('2-way model on 3-way 1x2 market fails closed with MODEL_SPACE_MISMATCH');
+
+// 12d. 66% DQ fixture must be gated below the 80% actionable threshold
+const lowDqAudit = auditPredictionItem(makeSoccerThreeWayItem({ rawHomeProb: 0.72, dataQuality: 0.66 }), testAuditOpts);
+assert.ok(lowDqAudit.refusalGates.includes('LOW_DATA_QUALITY'), '66% DQ must trigger LOW_DATA_QUALITY (< 80%)');
+assert.equal(lowDqAudit.calibratedStakeUnits, 0, 'below-80% DQ must force 0.00u Kelly stake');
+assert.ok(
+  lowDqAudit.dataQualityDiagnostics != null &&
+    lowDqAudit.dataQualityDiagnostics.score < 0.8 &&
+    lowDqAudit.dataQualityDiagnostics.passesActionableGate === false &&
+    Array.isArray(lowDqAudit.dataQualityDiagnostics.missingFeatures) &&
+    lowDqAudit.dataQualityDiagnostics.missingFeatures.length > 0,
+  'low-DQ fixture must populate dataQualityDiagnostics with score < 0.80 and missingFeatures'
+);
+pass('gates actionable soccer bets below 80% data quality floor with diagnostics');
 
 console.log('MARKET ISOLATION CHECK OK');

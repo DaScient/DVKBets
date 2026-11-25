@@ -20,6 +20,7 @@ import {
   fetchLocalFallbackDomain,
   getLocalFallbackEventById,
 } from './dvkLocalFallback.ts';
+import { getGroundingCircuitState } from './groundingCircuit.ts';
 
 /**
  * Server-side client for the uploaded `bets_worker.js`, executing directly in-process
@@ -250,11 +251,24 @@ export async function fetchWorkerHealth(forceFresh = false): Promise<WorkerHealt
     const s = (state || '').toLowerCase();
     return s === 'open' || s === 'tripped' || s === 'down';
   };
+  const isContextDegraded = (state?: string) => {
+    const s = (state || '').toLowerCase();
+    return s === 'open' || s === 'tripped' || s === 'down' || s === 'failing';
+  };
 
   const fdState = sources.find((s) => s.key === 'fanduel')?.state;
   const espnState = sources.find((s) => s.key === 'espn')?.state;
   const fanduelCircuitOpen = isTripped(fdState);
   const espnCircuitOpen = isTripped(espnState);
+
+  const CONTEXT_FEED_KEYS = ['tsdb', 'intel', 'gozaddy'];
+  const degradedContextFeeds = CONTEXT_FEED_KEYS.filter((k) =>
+    isContextDegraded(sources.find((s) => s.key === k)?.state)
+  );
+  const contextCircuitOpen = degradedContextFeeds.length > 0;
+  const contextCircuitWarning = contextCircuitOpen
+    ? `Context feed circuit open/failing (${degradedContextFeeds.join(', ')}). Late injury/roster/news context may be degraded — engine will not grade blind.`
+    : null;
 
   let marketCircuitWarning: string | null = null;
   if (fanduelCircuitOpen && espnCircuitOpen) {
@@ -267,6 +281,8 @@ export async function fetchWorkerHealth(forceFresh = false): Promise<WorkerHealt
     marketCircuitWarning =
       'ESPN fixture/odds circuit is open/tripped. Fixture freshness or embedded odds may be degraded.';
   }
+
+  const groundingState = getGroundingCircuitState();
 
   const summary: WorkerHealthSummary = {
     ok: Boolean(raw.ok),
@@ -283,6 +299,11 @@ export async function fetchWorkerHealth(forceFresh = false): Promise<WorkerHealt
     fanduelCircuitOpen,
     espnCircuitOpen,
     marketCircuitWarning,
+    contextCircuitOpen,
+    degradedContextFeeds,
+    contextCircuitWarning,
+    groundingDegraded: groundingState.degradedMode,
+    groundingAlert: groundingState.alert,
     sources,
     fallbacks: sourcesMeta.fallbacks,
   };

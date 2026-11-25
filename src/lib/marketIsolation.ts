@@ -10,7 +10,7 @@ import type {
   ProvenanceTier,
   SelectedPick,
 } from '../types/prediction.ts';
-import { shinDevig } from './spec/devig.ts';
+import { assertDevigSanity, shinDevig } from './spec/devig.ts';
 import { scoringUnitForSport } from './spec/sportModels.ts';
 
 const VALID_MARKET_TYPES: ReadonlySet<MarketType> = new Set([
@@ -77,6 +77,43 @@ const MONEYLINE_ALLOWED_SIGNAL_KEYS = new Set([
   'news',
 ]);
 
+/** Hard pre-game cutoff buffer (60s before commence_time) shared across server & UI */
+export const PREGAME_CUTOFF_BUFFER_MS = 60_000;
+
+export function isPregameCutoffExpired(input: {
+  startTs?: number | null;
+  start?: string | null;
+  statusState?: string | null;
+  domain?: string | null;
+  nowMs?: number;
+}): boolean {
+  const dom = String(input.domain || '').trim().toLowerCase();
+  // Prediction markets & world geopolitical forecasts don't have a sports kickoff cutoff
+  if (dom === 'markets' || dom === 'world') return false;
+
+  const state = String(input.statusState || '').trim().toLowerCase();
+  if (state === 'in' || state === 'live' || state === 'in_progress' || state === 'post' || state === 'final') {
+    return true;
+  }
+
+  const nowMs = input.nowMs ?? Date.now();
+  const startMs =
+    typeof input.startTs === 'number' && Number.isFinite(input.startTs) && input.startTs > 0
+      ? input.startTs
+      : input.start
+        ? Date.parse(input.start)
+        : NaN;
+
+  if (!Number.isFinite(startMs) || startMs <= 0) return false;
+  return nowMs >= startMs - PREGAME_CUTOFF_BUFFER_MS;
+}
+
+const TOTAL_MARKET_TAXONOMY_RE =
+  /\b(over\s*\/?\s*under|o\/u|totals?|total\s+(?:points|goals|runs|score|games)|game\s+total)\b/i;
+const OVER_UNDER_PICK_RE = /^\s*(over|under)\b/i;
+const SPREAD_MARKET_TAXONOMY_RE =
+  /\b(spreads?|point\s+spread|handicaps?|ats|line\s+bet)\b/i;
+
 export function normalizeMarketType(raw: string | null | undefined): MarketType {
   const lower = String(raw || '').trim().toLowerCase();
   if (VALID_MARKET_TYPES.has(lower as MarketType)) {
@@ -89,11 +126,60 @@ export function normalizeMarketType(raw: string | null | undefined): MarketType 
   if (lower.includes('run_line') || lower.includes('runline') || lower.includes('run-line')) return 'run_line';
   if (lower.includes('team_total') || lower.includes('team-total')) return 'team_total';
   if (lower.includes('player_prop') || lower.includes('player-prop') || lower === 'props') return 'player_props';
-  if (lower.includes('total') || lower === 'ou' || lower === 'over_under') return 'total';
-  if (lower.includes('spread') || lower === 'ats' || lower === 'handicap') return 'spread';
+  if (lower.includes('total') || lower === 'ou' || lower === 'o/u' || lower === 'over_under' || lower === 'over/under' || TOTAL_MARKET_TAXONOMY_RE.test(lower)) return 'total';
+  if (lower.includes('spread') || lower === 'ats' || lower === 'handicap' || SPREAD_MARKET_TAXONOMY_RE.test(lower)) return 'spread';
   if (lower.includes('forecast')) return 'forecast';
   if (lower.includes('market') || lower.includes('poly') || lower.includes('kalshi')) return 'market';
   return 'moneyline';
+}
+
+/**
+ * Context-aware market_type taxonomy normalizer applied at ingestion.
+ * Repairs providers that mislabel sports Over/Under totals as `market_type: "market"`
+ * so totals route exclusively to total-scoped signals and cleanly trigger NO_TOTAL_SIGNALS.
+ */
+export function normalizeIngestedMarketType(
+  raw: string | null | undefined,
+  ctx?: {
+    pick?: string | null;
+    selection?: string | null;
+    domain?: string | null;
+    line?: number | null;
+    hasTotalOdds?: boolean;
+  }
+): MarketType {
+  const base = normalizeMarketType(raw);
+  const dom = String(ctx?.domain || '').trim().toLowerCase();
+  const isPredictionMarketDomain = dom === 'markets' || dom === 'world';
+
+  // Preserve genuine prediction-market contracts in the markets/world domains
+  if (isPredictionMarketDomain) return base;
+
+  const pickLow = String(ctx?.pick || '').trim().toLowerCase();
+  const selText = String(ctx?.selection || '').trim();
+  const rawText = String(raw || '').trim();
+
+  // Over/Under total misclassified as "market" or generic market type on a sports event
+  if (
+    base === 'market' ||
+    !rawText ||
+    TOTAL_MARKET_TAXONOMY_RE.test(rawText)
+  ) {
+    if (
+      pickLow === 'over' ||
+      pickLow === 'under' ||
+      OVER_UNDER_PICK_RE.test(selText) ||
+      TOTAL_MARKET_TAXONOMY_RE.test(selText) ||
+      TOTAL_MARKET_TAXONOMY_RE.test(rawText)
+    ) {
+      return 'total';
+    }
+    if (SPREAD_MARKET_TAXONOMY_RE.test(selText) || SPREAD_MARKET_TAXONOMY_RE.test(rawText)) {
+      return 'spread';
+    }
+  }
+
+  return base;
 }
 
 export function buildCanonicalMarketKey(input: {
@@ -183,14 +269,20 @@ export function devigTwoWay(
   priceA: number | null | undefined,
   priceB: number | null | undefined
 ): { probA: number; probB: number; vig: number } | null {
-  const impA = americanBreakEvenProb(priceA);
-  const impB = americanBreakEvenProb(priceB);
-  if (impA == null || impB == null) return null;
+  const dA = americanToDecimalOdds(priceA);
+  const dB = americanToDecimalOdds(priceB);
+  if (dA == null || dB == null) return null;
+  const impA = 1 / dA;
+  const impB = 1 / dB;
   const overround = impA + impB;
-  if (!Number.isFinite(overround) || overround <= 0) return null;
+  if (!Number.isFinite(overround) || overround < 0.99) return null;
+  const probA = impA / overround;
+  const probB = impB / overround;
+  const sanity = assertDevigSanity([dA, dB], [probA, probB], overround);
+  if (!sanity.ok) return null;
   return {
-    probA: impA / overround,
-    probB: impB / overround,
+    probA,
+    probB,
     vig: Math.max(0, overround - 1),
   };
 }
@@ -206,11 +298,13 @@ export function devigThreeWay(
   if (dHome == null || dDraw == null || dAway == null) return null;
   const shin = shinDevig([dHome, dDraw, dAway]);
   if (shin && shin.probs.length === 3) {
+    const sanity = assertDevigSanity([dHome, dDraw, dAway], shin.probs, shin.overround);
+    if (!sanity.ok) return null;
     return {
       probHome: shin.probs[0],
       probDraw: shin.probs[1],
       probAway: shin.probs[2],
-      vig: shin.overround,
+      vig: shin.vig,
       method: 'shin',
     };
   }
@@ -218,11 +312,14 @@ export function devigThreeWay(
   const impD = 1 / dDraw;
   const impA = 1 / dAway;
   const sum = impH + impD + impA;
-  if (!Number.isFinite(sum) || sum <= 0) return null;
+  if (!Number.isFinite(sum) || sum < 0.99) return null;
+  const probs = [impH / sum, impD / sum, impA / sum];
+  const sanity = assertDevigSanity([dHome, dDraw, dAway], probs, sum);
+  if (!sanity.ok) return null;
   return {
-    probHome: impH / sum,
-    probDraw: impD / sum,
-    probAway: impA / sum,
+    probHome: probs[0],
+    probDraw: probs[1],
+    probAway: probs[2],
     vig: Math.max(0, sum - 1),
     method: 'multiplicative',
   };
@@ -443,6 +540,21 @@ export function validatePickCard(input: {
     reasons.push(`Probability sum violation: P(win)=${market.model_prob.toFixed(4)} + P(push)=${pushProb.toFixed(4)} > 1.`);
   }
 
+  // 3b. Hard de-vig sanity check: devig_prob MUST be strictly below break-even when vig > 0
+  if (
+    pushProb === 0 &&
+    breakEvenProb != null &&
+    market.market_devigged_prob != null &&
+    Number.isFinite(market.market_devigged_prob) &&
+    market.market_type !== 'market' &&
+    market.market_type !== 'forecast' &&
+    market.market_devigged_prob >= breakEvenProb - 1e-6
+  ) {
+    reasons.push(
+      `De-vig invariant violation: devigged probability (${(market.market_devigged_prob * 100).toFixed(2)}%) >= break-even (${(breakEvenProb * 100).toFixed(2)}%) — incomplete book (e.g. missing 3-way Draw leg) or stale cross-book quote.`
+    );
+  }
+
   if (breakEvenProb != null && market.ev_pct != null && Number.isFinite(market.ev_pct)) {
     const breakEvenPct = (breakEvenProb * 100).toFixed(2);
     const modelPct = (market.model_prob * 100).toFixed(2);
@@ -598,8 +710,15 @@ function buildFallbackRationale(market: MarketScopedMetrics, item: PredictionIte
   if (isHandicapFamilyMarket(market.market_type)) {
     if (market.projected_value != null && market.posted_line != null) {
       const diff = market.edge_pts != null ? formatSignedPtsNumber(market.edge_pts, 1, unit) : '';
+      const projStr = `${market.projected_value > 0 ? '+' : ''}${market.projected_value} ${unit}`;
+      const outcomeDesc =
+        market.projected_value < 0
+          ? `projected loss by ${Math.abs(market.projected_value).toFixed(1)} ${unit}`
+          : market.projected_value > 0
+            ? `projected win by ${market.projected_value.toFixed(1)} ${unit}`
+            : `projected pick'em`;
       lines.push(
-        `Projected margin ${market.projected_value > 0 ? '+' : ''}${market.projected_value} ${unit} vs posted line ${market.posted_line > 0 ? '+' : ''}${market.posted_line}${diff ? ` (${diff} cushion)` : ''}.`
+        `${market.selection} projected margin ${projStr} (${outcomeDesc}) vs posted line ${market.posted_line > 0 ? '+' : ''}${market.posted_line}${diff ? ` (${diff} cushion)` : ''}.`
       );
     }
     if (market.market_devigged_prob != null) {
@@ -730,29 +849,47 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
   const eventId = item.event_id || item.id;
   const sportKey = item.sport || item.league || 'unknown';
   const p = item.prediction;
-  const selectedMarketType = normalizeMarketType(item.selected_pick?.market_type || p?.market);
+  const rawMarketType = normalizeIngestedMarketType(item.selected_pick?.market_type || p?.market, {
+    pick: item.selected_pick?.selection_side || p?.pick,
+    selection: item.selected_pick?.selection || p?.pickName,
+    domain: item.domain,
+    line: item.selected_pick?.line_value ?? p?.line,
+    hasTotalOdds: item.odds?.total != null,
+  });
+  // Never collapse 3-way soccer regulation markets into 2-way moneyline when draw odds exist
+  const selectedMarketType: MarketType =
+    rawMarketType === 'moneyline' && (item.odds?.drawMl != null || item.domain === 'soccer')
+      ? '1x2'
+      : rawMarketType;
 
   if (item.markets && Object.keys(item.markets).length > 0) {
     const sanitizedMarkets: MarketDictionary = {};
     for (const [key, entry] of Object.entries(item.markets)) {
       if (!entry) continue;
-      const mType = normalizeMarketType(key);
+      const mType = normalizeIngestedMarketType(key, {
+        pick: entry.pick,
+        selection: entry.selection,
+        domain: item.domain,
+        line: entry.posted_line,
+        hasTotalOdds: item.odds?.total != null,
+      });
       sanitizedMarkets[mType] = sanitizeMarketEntry(
         { ...entry, market_type: mType },
         item
       );
     }
 
-    const active = sanitizedMarkets[selectedMarketType];
+    const active = sanitizedMarkets[selectedMarketType] ?? sanitizedMarkets[rawMarketType];
+    const resolvedType = active?.market_type ?? selectedMarketType;
     const selection =
       item.selected_pick?.selection ||
       active?.selection ||
-      formatMarketSelection(selectedMarketType, p.pick, p.pickName, p.line);
+      formatMarketSelection(resolvedType, p.pick, p.pickName, p.line);
 
     return {
       event_id: eventId,
       selected_pick: {
-        market_type: selectedMarketType,
+        market_type: resolvedType,
         selection,
         period: active?.period,
         line_value: active?.posted_line ?? null,
@@ -777,9 +914,13 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
       const dv = devigTwoWay(odds.spreadHomePrice, odds.spreadAwayPrice);
       if (dv) return p.pick === 'home' ? dv.probA : dv.probB;
     }
-    if (selectedMarketType === '1x2' && odds?.homeMl != null && odds?.drawMl != null && odds?.awayMl != null) {
-      const dv = devigThreeWay(odds.homeMl, odds.drawMl, odds.awayMl);
-      if (dv) return p.pick === 'home' ? dv.probHome : p.pick === 'draw' ? dv.probDraw : dv.probAway;
+    if (selectedMarketType === '1x2') {
+      if (odds?.homeMl != null && odds?.drawMl != null && odds?.awayMl != null) {
+        const dv = devigThreeWay(odds.homeMl, odds.drawMl, odds.awayMl);
+        if (dv) return p.pick === 'home' ? dv.probHome : p.pick === 'draw' ? dv.probDraw : dv.probAway;
+      }
+      // Incomplete 3-way book (Draw missing): refuse 2-way normalization
+      return null;
     }
     if ((selectedMarketType === 'moneyline' || selectedMarketType === 'draw_no_bet') && odds?.homeMl != null && odds?.awayMl != null) {
       const dv = devigTwoWay(odds.homeMl, odds.awayMl);
@@ -796,25 +937,39 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
   let projectedValue: number | null = p.projectedValue ?? null;
   let edgePts: number | null = p.edgePts ?? null;
 
-  if (isTotalFamilyMarket(selectedMarketType) && p.line != null) {
+  const resolvedLine: number | null =
+    p.line != null
+      ? p.line
+      : isTotalFamilyMarket(selectedMarketType) && odds?.total != null
+        ? odds.total
+        : isHandicapFamilyMarket(selectedMarketType) && odds?.spread != null
+          ? p.pick === 'away'
+            ? -odds.spread
+            : odds.spread
+          : null;
+
+  if (isTotalFamilyMarket(selectedMarketType) && resolvedLine != null) {
     if (projectedValue == null) {
       const match = (p.reasoning || []).join(' ').match(/Projected total\s+([0-9]+(?:\.[0-9]+)?)/i);
       if (match) projectedValue = Number(match[1]);
     }
     if (edgePts == null && projectedValue != null) {
-      edgePts = roundTo(p.pick === 'over' ? projectedValue - p.line : p.line - projectedValue, 1);
+      edgePts = roundTo(p.pick === 'over' ? projectedValue - resolvedLine : resolvedLine - projectedValue, 1);
     }
-  } else if (isHandicapFamilyMarket(selectedMarketType) && p.line != null) {
+  } else if (isHandicapFamilyMarket(selectedMarketType) && resolvedLine != null) {
+    // Always express projected margin from the SELECTED team's perspective:
+    // -X.X = projected loss by X.X, +X.X = projected win by X.X.
+    // Identity: selectedProjectedMargin + postedLine === edge_pts for both Home and Away.
     if (projectedValue == null && p.modelMargin != null) {
-      projectedValue = roundTo(p.modelMargin, 1);
+      const selectedMargin = p.pick === 'away' ? -p.modelMargin : p.modelMargin;
+      projectedValue = roundTo(selectedMargin, 1);
     }
-    if (edgePts == null && projectedValue != null && odds?.spread != null) {
-      const homeDiff = projectedValue + odds.spread;
-      edgePts = roundTo(p.pick === 'home' ? homeDiff : -homeDiff, 1);
+    if (edgePts == null && projectedValue != null) {
+      edgePts = roundTo(projectedValue + resolvedLine, 1);
     }
   }
 
-  const primarySelection = formatMarketSelection(selectedMarketType, p.pick, p.pickName, p.line);
+  const primarySelection = formatMarketSelection(selectedMarketType, p.pick, p.pickName, resolvedLine);
   const primaryEntry: MarketScopedMetrics = {
     market_type: selectedMarketType,
     sport_key: sportKey,
@@ -828,7 +983,7 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
     ...(isLineDifferentialMarket(selectedMarketType)
       ? {
           projected_value: projectedValue,
-          posted_line: p.line,
+          posted_line: resolvedLine,
           edge_pts: edgePts,
         }
       : {}),

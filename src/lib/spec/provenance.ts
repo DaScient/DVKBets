@@ -295,6 +295,14 @@ export const RULE_PROVENANCE: Record<string, Provenance> = {
     parity: 'reused',
     note: 'True Shin (1993) insider-trading bisection solver over n-way markets (2-way and 3-way 1x2) eliminating favorite-longshot bias.',
   },
+  'devig.sanity_invariant': {
+    source: 'dvk',
+    repoRef: DVK,
+    locator: 'src/lib/spec/devig.ts:assertDevigSanity',
+    pinnedSha: 'house',
+    parity: 'reused',
+    note: 'Hard feed gate requiring complete book overround >= 0.99, exhaustive sum = 1.0, and devig_prob < break_even (1/d) on every outcome for positive-vig markets.',
+  },
   'odds.push_aware': {
     source: 'dvk',
     repoRef: DVK,

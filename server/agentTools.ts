@@ -12,7 +12,11 @@ import {
   fetchPlayerPropsBoard,
 } from './multiTierFeeds.ts';
 import { fetchWorkerReplay, fetchWorkerSgp } from './dvkWorkerClient.ts';
-import { americanToDecimal, evaluatePropsAndSgp } from './predictionsQuant.ts';
+import {
+  americanToDecimal,
+  assertComplianceStateMatchesSelection,
+  evaluatePropsAndSgp,
+} from './predictionsQuant.ts';
 
 const ALLOWED_DOMAINS = new Set(['all', 'nfl', 'nba', 'nhl', 'mlb', 'ncaaf', 'ncaab', 'soccer', 'ufc']);
 const ALLOWED_BOOKS = new Set<BookKey>([
@@ -313,6 +317,8 @@ export async function executeDeskAgentTool(
           startLocal: ev.startLocal ?? null,
           status: ev.status ?? 'scheduled',
           isLive: Boolean(ev.isLive),
+          neutralSite: Boolean(ev.neutralSite),
+          venueName: ev.venueName ?? null,
           sharpBenchmark: ev.sharpBenchmark,
           books: ev.books.map((b) => ({
             book: b.book,
@@ -385,8 +391,10 @@ export async function executeDeskAgentTool(
       const domain = cleanDomain(args.domain, ctx.defaultDomain === 'all' ? 'nfl' : ctx.defaultDomain);
       const player = cleanShortString(args.player, 60);
       const team = cleanShortString(args.team, 60);
+      const market = cleanShortString(args.market, 60);
+      const query = cleanShortString(args.query, 80);
 
-      const propsRes = await fetchPlayerPropsBoard({ domain, player, team });
+      const propsRes = await fetchPlayerPropsBoard({ domain, player, team, market, query });
       ctx.deskCards.props = propsRes.props.slice(0, 12);
       if (propsRes.officialInjuries && propsRes.officialInjuries.length > 0) {
         const injFiltered = player
@@ -405,17 +413,19 @@ export async function executeDeskAgentTool(
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
         tool: toolName,
-        args: { domain, player, team },
+        args: { domain, player, team, market },
         latencyMs,
-        summary: `Audited ${propsRes.props.length} props (${pricedCount} live priced) & ${(propsRes.officialInjuries || []).length} official injury alerts`,
+        summary: `Audited ${propsRes.props.length} props (${pricedCount} live priced${propsRes.fallbackUsed ? ', main-line fallback' : ''}) & ${(propsRes.officialInjuries || []).length} official injury alerts`,
       });
 
       return {
         domain: propsRes.domain,
         sourceNote: propsRes.sourceNote,
+        fallbackUsed: Boolean(propsRes.fallbackUsed),
+        fallbackNote: propsRes.fallbackNote ?? null,
         booksQueried: propsRes.booksQueried || [],
         livePricedCount: pricedCount,
-        props: propsRes.props.slice(0, 15),
+        props: propsRes.props.slice(0, 25),
         officialInjuries: (ctx.deskCards.officialInjuries || []).slice(0, 12),
       };
     }
@@ -448,7 +458,11 @@ export async function executeDeskAgentTool(
       const rawLegs = Array.isArray(args.legs) ? args.legs : [];
       const legs: SgpLegInput[] = rawLegs.slice(0, 8).map((l: any, idx: number) => ({
         label: String(l?.label || `Leg ${idx + 1}`).slice(0, 120),
-        odds: Number.isFinite(Number(l?.odds)) && Number(l?.odds) !== 0 ? Math.round(Number(l.odds)) : -110,
+        // Never coerce unpriced legs to -110; pass null so evaluatePropsAndSgp suppresses SGP tax honestly
+        odds:
+          l?.odds != null && Number.isFinite(Number(l.odds)) && Math.abs(Number(l.odds)) >= 100
+            ? Math.round(Number(l.odds))
+            : null,
         marketType: typeof l?.marketType === 'string' ? l.marketType : 'other',
         side:
           l?.side === 'over' ||
@@ -464,6 +478,7 @@ export async function executeDeskAgentTool(
           l?.injuryStatus === 'OUT' ||
           l?.injuryStatus === 'DOUBTFUL' ||
           l?.injuryStatus === 'QUESTIONABLE' ||
+          l?.injuryStatus === 'PROBABLE' ||
           l?.injuryStatus === 'ACTIVE'
             ? l.injuryStatus
             : 'ACTIVE',
@@ -544,7 +559,16 @@ export async function executeDeskAgentTool(
     }
 
     if (toolName === 'check_feed_telemetry_and_compliance') {
-      const stateCode = cleanShortString(args.stateCode, 4)?.toUpperCase() || ctx.userState;
+      // Decouple state compliance from prompt text / LLM-inferred team names:
+      // when the user has a selected dropdown state (ctx.userState), ALWAYS lock to it
+      // and never allow args.stateCode (e.g. TX inferred from "Texas Tech") to override it.
+      const normalizedCtxState =
+        typeof ctx.userState === 'string' ? ctx.userState.trim().toUpperCase() : '';
+      const hasLockedDropdownState =
+        /^[A-Z]{2}$/.test(normalizedCtxState) && normalizedCtxState !== 'US';
+      const stateCode = hasLockedDropdownState
+        ? normalizedCtxState
+        : cleanShortString(args.stateCode, 4)?.toUpperCase() || normalizedCtxState || 'US';
       const newsDomain = cleanDomain(args.newsDomain, ctx.defaultDomain);
       const [report, newsRes] = await Promise.all([
         buildTelemetryComplianceReport(stateCode),
@@ -553,6 +577,11 @@ export async function executeDeskAgentTool(
           telemetry: [],
         })),
       ]);
+
+      // Hard guardrail assertion: auditor compliance state must match the selected dropdown state
+      if (hasLockedDropdownState) {
+        assertComplianceStateMatchesSelection(normalizedCtxState, report.compliance.stateCode);
+      }
 
       ctx.deskCards.compliance = report.compliance;
       ctx.deskCards.telemetry = report.telemetry;

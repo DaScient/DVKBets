@@ -62,6 +62,7 @@ export interface ParsedDeskIntent {
   asksParlay: boolean;
   asksSgp: boolean;
   asksMiddles: boolean;
+  propMarketHint?: string | null;
 }
 
 export interface AgentToolInvocationSummary {
