@@ -14,7 +14,7 @@
  * passing rule).
  */
 
-import { dutchReceipt, arbPercentage, arbStakes } from './arb.ts';
+import { dutchReceipt, arbPercentage, arbStakes, evaluateMiddleEconomics, kalshiTradeFeeUsd } from './arb.ts';
 import { closingVerdict, clvWithLineMove, deviggedClv, lostTruePrice } from './clv.ts';
 import { CARRIER_FIELD } from './embedding.ts';
 import { additiveDevig, devigByMethod, devigValidated, judgeEdge, multiplicativeDevig, powerDevig, shinDevig, shrinkToMarket, boundStake } from './devig.ts';
@@ -101,7 +101,9 @@ export type VectorGroup =
   | 'kelly.correlated'
   | 'kelly.provenance_halt'
   | 'clv.devigged_move'
-  | 'sport.distribution';
+  | 'sport.distribution'
+  | 'arb.middle'
+  | 'futures.kalshi_fee';
 
 export type VectorKind = 'port' | 'house' | 'span';
 export type VectorStatus = 'pass' | 'fail' | 'divergence' | 'invalid';
@@ -491,6 +493,20 @@ const RUNNERS: Record<VectorGroup, Runner> = {
       distributionModel: out.distributionModel,
     };
   },
+  'arb.middle': (input) =>
+    evaluateMiddleEconomics({
+      decimalA: num(input, 'decimalA'),
+      decimalB: num(input, 'decimalB'),
+      gapPoints: num(input, 'gapPoints'),
+      pushLeg: (str(input, 'pushLeg') as 'A' | 'B' | null) ?? null,
+    }),
+  'futures.kalshi_fee': (input) =>
+    kalshiTradeFeeUsd(
+      num(input, 'contracts'),
+      num(input, 'priceDollars'),
+      (str(input, 'role') as 'taker' | 'maker') ?? 'taker',
+      num(input, 'multiplier', 1)
+    ),
 };
 
 interface SpanCheck {

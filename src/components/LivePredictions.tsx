@@ -1338,7 +1338,7 @@ export function LivePredictions({
                             </div>
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-800 dark:text-zinc-200">
-                            {fmtPct(m.sportsbookProb)}
+                            {m.sportsbookProb != null ? fmtPct(m.sportsbookProb) : '—'}
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-900 dark:text-zinc-100">
                             {m.polymarketProb != null ? fmtPct(m.polymarketProb) : '—'}
@@ -1353,9 +1353,9 @@ export function LivePredictions({
                                 : 'text-stone-600 dark:text-zinc-400'
                             }`}
                           >
-                            {m.divergencePts > 0 ? '+' : ''}
-                            {m.divergencePts.toFixed(1)} pp
-                            {m.flaggedDivergence ? ' ★' : ''}
+                            {m.divergencePts != null
+                              ? `${m.divergencePts > 0 ? '+' : ''}${m.divergencePts.toFixed(1)} pp${m.flaggedDivergence ? ' ★' : ''}`
+                              : '—'}
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums text-stone-800 dark:text-zinc-200">
                             ${m.liquidityUsd.toLocaleString()}

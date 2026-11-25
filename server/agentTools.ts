@@ -1,5 +1,5 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
-import type { AgentToolInvocationSummary, DeskStructuredCards } from '../src/types/chatbot.ts';
+import type { AgentToolInvocationSummary, DeskDomain, DeskStructuredCards } from '../src/types/chatbot.ts';
 import type { BookKey, SgpLegInput } from '../src/types/sports.ts';
 import {
   buildArbBoard,
@@ -19,6 +19,7 @@ import {
 } from './predictionsQuant.ts';
 import { getLivePolicySlateSignals, getReadOnlyPolicyRegistry } from './rl/livePolicySignals.ts';
 import { RL_SPORT_KEYS, type RlSportKey } from '../src/lib/rl/types.ts';
+import { formatEventDateInTimeZone, teamsMatchStrict } from './teamMatching.ts';
 
 const ALLOWED_DOMAINS = new Set(['all', 'nfl', 'nba', 'nhl', 'mlb', 'ncaaf', 'ncaab', 'soccer', 'ufc']);
 const ALLOWED_BOOKS = new Set<BookKey>([
@@ -287,8 +288,38 @@ export interface ToolExecutionContext {
   userState: string;
   userTimeZone?: string;
   bankroll?: number | null;
+  targetTeam?: string | null;
+  targetEventId?: string | null;
+  activeDomains?: DeskDomain[];
   deskCards: DeskStructuredCards;
   invocations: AgentToolInvocationSummary[];
+}
+
+function splitMatchupTerms(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/\s*(?:@|vs\.?|versus|\/|\bat\b)\s*/i)
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length >= 2);
+}
+
+function matchesScopedTeamOrEvent(
+  eventNameOrTeam: string | null | undefined,
+  eventId: string | null | undefined,
+  teamQuery: string | null | undefined,
+  targetEventId: string | null | undefined
+): boolean {
+  if (targetEventId && eventId && eventId === targetEventId) return true;
+  if (!teamQuery) return true;
+  const hay = (eventNameOrTeam || '').toLowerCase();
+  if (!hay) return false;
+  const terms = splitMatchupTerms(teamQuery);
+  if (terms.length === 0) return hay.includes(teamQuery.toLowerCase());
+  return terms.some(
+    (term) =>
+      hay.includes(term) ||
+      teamsMatchStrict(eventNameOrTeam, term)
+  );
 }
 
 export async function executeDeskAgentTool(
@@ -304,6 +335,7 @@ export async function executeDeskAgentTool(
       const domain = cleanDomain(args.domain, ctx.defaultDomain);
       const slateDate = cleanShortString(args.slateDate, 16);
       const teamQuery = cleanShortString(args.teamQuery, 60)?.toLowerCase() || null;
+      const effectiveTeam = teamQuery || (ctx.targetTeam ? ctx.targetTeam.toLowerCase() : null);
       const booksInput = Array.isArray(args.books)
         ? args.books
             .map((b) => String(b).toLowerCase().trim() as BookKey)
@@ -311,50 +343,119 @@ export async function executeDeskAgentTool(
         : undefined;
 
       const includeLive = args.includeLive === true;
-      const board = await buildArbBoard({
+      const timeZone = ctx.userTimeZone || 'America/New_York';
+      let board = await buildArbBoard({
         domain,
         slateDate,
         books: booksInput && booksInput.length > 0 ? booksInput : undefined,
         includeMiddles: true,
         includeLive,
-        timeZone: ctx.userTimeZone || 'America/New_York',
+        timeZone,
       });
 
-      const matchingBoards = teamQuery
-        ? board.eventBoards.filter((e) => e.eventName.toLowerCase().includes(teamQuery))
-        : board.eventBoards;
+      let calendarWindowNote: string | null = null;
+      if (slateDate && board.eventBoards.length === 0) {
+        const upcoming = await buildArbBoard({
+          domain,
+          slateDate: null,
+          books: booksInput && booksInput.length > 0 ? booksInput : undefined,
+          includeMiddles: true,
+          includeLive,
+          timeZone,
+        });
+        if (upcoming.eventBoards.length > 0) {
+          board = upcoming;
+          const localDates = upcoming.eventBoards
+            .map((ev) => formatEventDateInTimeZone(ev.start, timeZone))
+            .filter((d): d is NonNullable<typeof d> => Boolean(d))
+            .map((d) => d.label);
+          const uniqueDates = Array.from(new Set(localDates));
+          calendarWindowNote = `No ${domain.toUpperCase()} fixtures matched requested date (${slateDate}). Nearest upcoming slate window: ${uniqueDates.slice(0, 4).join(', ')}.`;
+        } else {
+          calendarWindowNote = `No ${domain.toUpperCase()} fixtures scheduled on ${slateDate} or in upcoming feed.`;
+        }
+      }
 
-      ctx.deskCards.arbs = board.arbs.slice(0, 8);
-      ctx.deskCards.middles = board.middles.slice(0, 8);
-      ctx.deskCards.nearArbs = board.nearArbs.slice(0, 8);
-      ctx.deskCards.valueBets = (board.valueBets || []).slice(0, 10);
+      const matchingBoards =
+        effectiveTeam || ctx.targetEventId
+          ? board.eventBoards.filter((e) =>
+              matchesScopedTeamOrEvent(
+                `${e.eventName} ${e.awayName} ${e.homeName}`,
+                e.eventId,
+                effectiveTeam,
+                ctx.targetEventId
+              )
+            )
+          : board.eventBoards;
+
+      const scopedArbs =
+        effectiveTeam || ctx.targetEventId
+          ? board.arbs.filter((a) =>
+              matchesScopedTeamOrEvent(a.eventName, a.eventId, effectiveTeam, ctx.targetEventId)
+            )
+          : board.arbs;
+      const scopedMiddles =
+        effectiveTeam || ctx.targetEventId
+          ? board.middles.filter((m) =>
+              matchesScopedTeamOrEvent(m.eventName, m.eventId, effectiveTeam, ctx.targetEventId)
+            )
+          : board.middles;
+      const scopedNearArbs =
+        effectiveTeam || ctx.targetEventId
+          ? board.nearArbs.filter((n) =>
+              matchesScopedTeamOrEvent(n.eventName, n.eventId, effectiveTeam, ctx.targetEventId)
+            )
+          : board.nearArbs;
+      const scopedValueBets =
+        effectiveTeam || ctx.targetEventId
+          ? (board.valueBets || []).filter((v) =>
+              matchesScopedTeamOrEvent(v.eventName, v.eventId, effectiveTeam, ctx.targetEventId)
+            )
+          : board.valueBets || [];
+
+      ctx.deskCards.arbs = scopedArbs.slice(0, 8);
+      ctx.deskCards.middles = scopedMiddles.slice(0, 8);
+      ctx.deskCards.nearArbs = scopedNearArbs.slice(0, 8);
+      ctx.deskCards.valueBets = scopedValueBets.slice(0, 10);
       ctx.deskCards.booksResponded = board.booksResponded;
       ctx.deskCards.booksUnavailable = board.booksUnavailable;
       if (board.segments && board.segments.length > 0 && !ctx.deskCards.segments?.length) {
-        ctx.deskCards.segments = board.segments.slice(0, 12);
+        const scopedSegments =
+          effectiveTeam || ctx.targetEventId
+            ? board.segments.filter((s) =>
+                matchesScopedTeamOrEvent(s.eventName, s.eventId, effectiveTeam, ctx.targetEventId)
+              )
+            : board.segments;
+        ctx.deskCards.segments = scopedSegments.slice(0, 12);
       }
 
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
         tool: toolName,
-        args: { domain, slateDate, teamQuery, includeLive },
+        args: { domain, slateDate, teamQuery: effectiveTeam, includeLive },
         latencyMs,
-        summary: `Scanned ${board.totalEventsEvaluated} ${includeLive ? 'pre-game + live' : 'pre-game'} events across ${board.booksResponded.length} books: ${board.arbs.length} arbs, ${board.middles.length} middles, ${(board.valueBets || []).length} +EV value bets`,
+        summary: `Scanned ${board.totalEventsEvaluated} ${includeLive ? 'pre-game + live' : 'pre-game'} events across ${board.booksResponded.length} books${effectiveTeam ? ` (scoped to ${effectiveTeam})` : ''}: ${scopedArbs.length} arbs, ${scopedMiddles.length} middles, ${scopedValueBets.length} +EV value bets`,
       });
 
       return {
         domain: board.domain,
         slateDate: board.slateDate,
+        ...(calendarWindowNote ? { calendarWindowNote } : {}),
         includeLive: board.includeLive ?? false,
-        timeZone: board.timeZone || ctx.userTimeZone || 'America/New_York',
+        timeZone: board.timeZone || timeZone,
         booksResponded: board.booksResponded,
         booksUnavailable: board.booksUnavailable,
         totalEventsEvaluated: board.totalEventsEvaluated,
-        arbs: board.arbs.slice(0, 8),
-        middles: board.middles.slice(0, 8),
-        nearArbs: board.nearArbs.slice(0, 6),
-        sharpEdges: board.sharpEdges.slice(0, 8),
-        valueBets: (board.valueBets || []).slice(0, 10),
+        arbs: scopedArbs.slice(0, 8),
+        middles: scopedMiddles.slice(0, 8),
+        nearArbs: scopedNearArbs.slice(0, 6),
+        sharpEdges: (effectiveTeam || ctx.targetEventId
+          ? board.sharpEdges.filter((e) =>
+              matchesScopedTeamOrEvent(e.eventName, e.eventId, effectiveTeam, ctx.targetEventId)
+            )
+          : board.sharpEdges
+        ).slice(0, 8),
+        valueBets: scopedValueBets.slice(0, 10),
         sampleEventMatrix: matchingBoards.slice(0, 8).map((ev) => ({
           eventId: ev.eventId,
           eventName: ev.eventName,
@@ -382,11 +483,14 @@ export async function executeDeskAgentTool(
       const domain = cleanDomain(args.domain, ctx.defaultDomain);
       const eventId = cleanShortString(args.eventId, 64);
       const teamQuery = cleanShortString(args.teamQuery, 60)?.toLowerCase() || null;
+      const effectiveTeam = teamQuery || (ctx.targetTeam ? ctx.targetTeam.toLowerCase() : null);
 
       if (eventId) {
         const deep = await fetchLiveEventAnalysis(eventId, domain === 'all' ? undefined : domain);
         if (deep) {
-          ctx.deskCards.liveSnapshots = [deep.liveState];
+          if (ctx.activeDomains?.includes('live_inplay') || deep.liveState.state === 'in') {
+            ctx.deskCards.liveSnapshots = [deep.liveState];
+          }
           const latencyMs = Date.now() - started;
           ctx.invocations.push({
             tool: toolName,
@@ -406,21 +510,25 @@ export async function executeDeskAgentTool(
       }
 
       const board = await fetchLiveGamesBoard(domain);
-      const filtered = teamQuery
-        ? board.games.filter(
-            (g) =>
-              (g.eventName || '').toLowerCase().includes(teamQuery) ||
-              (g.homeTeam || '').toLowerCase().includes(teamQuery) ||
-              (g.awayTeam || '').toLowerCase().includes(teamQuery)
+      const filtered = effectiveTeam
+        ? board.games.filter((g) =>
+            matchesScopedTeamOrEvent(
+              `${g.eventName || ''} ${g.homeTeam || ''} ${g.awayTeam || ''}`,
+              g.eventId,
+              effectiveTeam,
+              ctx.targetEventId
+            )
           )
         : board.games;
       const inProgress = filtered.filter((g) => g.state === 'in');
-      ctx.deskCards.liveSnapshots = (inProgress.length > 0 ? inProgress : filtered).slice(0, 8);
+      if (ctx.activeDomains?.includes('live_inplay') || inProgress.length > 0) {
+        ctx.deskCards.liveSnapshots = (inProgress.length > 0 ? inProgress : filtered).slice(0, 8);
+      }
 
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
         tool: toolName,
-        args: { domain, teamQuery },
+        args: { domain, teamQuery: effectiveTeam },
         latencyMs,
         summary: `Checked ${filtered.length} games (${inProgress.length} live, ${inProgress.filter((g) => g.staleLiveLine).length} stale-odds flagged)`,
       });
@@ -437,31 +545,38 @@ export async function executeDeskAgentTool(
       const domain = cleanDomain(args.domain, ctx.defaultDomain === 'all' ? 'nfl' : ctx.defaultDomain);
       const player = cleanShortString(args.player, 60);
       const team = cleanShortString(args.team, 60);
+      const effectiveTeam = team || (!player ? ctx.targetTeam || null : null);
       const market = cleanShortString(args.market, 60);
       const query = cleanShortString(args.query, 80);
 
-      const propsRes = await fetchPlayerPropsBoard({ domain, player, team, market, query });
+      const propsRes = await fetchPlayerPropsBoard({ domain, player, team: effectiveTeam, market, query });
       ctx.deskCards.props = propsRes.props.slice(0, 12);
+
+      const hasEntityScope = Boolean(player || effectiveTeam);
       if (propsRes.officialInjuries && propsRes.officialInjuries.length > 0) {
-        const injFiltered = player
-          ? propsRes.officialInjuries.filter((i) =>
-              i.playerName.toLowerCase().includes(player.toLowerCase())
-            )
-          : team
-            ? propsRes.officialInjuries.filter((i) =>
-                i.team.toLowerCase().includes(team.toLowerCase())
-              )
-            : propsRes.officialInjuries;
-        ctx.deskCards.officialInjuries = (injFiltered.length > 0 ? injFiltered : propsRes.officialInjuries).slice(0, 12);
+        const injFiltered = propsRes.officialInjuries.filter((i) => {
+          if (player && !i.playerName.toLowerCase().includes(player.toLowerCase())) {
+            return false;
+          }
+          if (effectiveTeam) {
+            return matchesScopedTeamOrEvent(i.team, null, effectiveTeam, null);
+          }
+          return true;
+        });
+        ctx.deskCards.officialInjuries = hasEntityScope
+          ? injFiltered.slice(0, 12)
+          : propsRes.officialInjuries.slice(0, 12);
+      } else if (hasEntityScope) {
+        ctx.deskCards.officialInjuries = [];
       }
 
       const pricedCount = propsRes.props.filter((p) => p.overPrice != null).length;
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
         tool: toolName,
-        args: { domain, player, team, market },
+        args: { domain, player, team: effectiveTeam, market },
         latencyMs,
-        summary: `Audited ${propsRes.props.length} props (${pricedCount} live priced${propsRes.fallbackUsed ? ', main-line fallback' : ''}) & ${(propsRes.officialInjuries || []).length} official injury alerts`,
+        summary: `Audited ${propsRes.props.length} props (${pricedCount} live priced${propsRes.fallbackUsed ? ', main-line fallback' : ''}) & ${(ctx.deskCards.officialInjuries || []).length} scoped official injury alerts`,
       });
 
       return {
@@ -479,9 +594,12 @@ export async function executeDeskAgentTool(
     if (toolName === 'inspect_game_segments') {
       const domain = cleanDomain(args.domain, ctx.defaultDomain);
       const teamQuery = cleanShortString(args.teamQuery, 60)?.toLowerCase() || null;
+      const effectiveTeam = teamQuery || (ctx.targetTeam ? ctx.targetTeam.toLowerCase() : null);
       const segBoard = await fetchGameSegmentsBoard(domain);
-      const filtered = teamQuery
-        ? segBoard.segments.filter((s) => s.eventName.toLowerCase().includes(teamQuery))
+      const filtered = effectiveTeam
+        ? segBoard.segments.filter((s) =>
+            matchesScopedTeamOrEvent(s.eventName, s.eventId, effectiveTeam, ctx.targetEventId)
+          )
         : segBoard.segments;
 
       ctx.deskCards.segments = filtered.slice(0, 15);
@@ -566,12 +684,23 @@ export async function executeDeskAgentTool(
         }).catch(() => null);
       }
 
+      const legDescriptors = legs.map((l) => ({
+        label: l.label,
+        odds: l.odds,
+        marketType: l.marketType,
+        side: l.side ?? null,
+        team: l.team ?? null,
+      }));
+      const legSummary = legDescriptors
+        .map((l) => `${l.label} (${l.odds != null ? (l.odds > 0 ? `+${l.odds}` : l.odds) : 'unpriced'})`)
+        .join(' + ');
+
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
         tool: toolName,
-        args: { legCount: legs.length, quotedSgp, windKph, eventId },
+        args: { legs: legDescriptors, legCount: legs.length, quotedSgp, windKph, eventId },
         latencyMs,
-        summary: `Evaluated ${legs.length}-leg SGP: net=${sgpRes.netCorrelation}, tax=${sgpRes.correlationTaxPct}%${
+        summary: `Evaluated ${legs.length}-leg SGP [${legSummary}]: net=${sgpRes.netCorrelation}, tax=${sgpRes.correlationTaxPct}%${
           nativeWorkerSgp?.ok && nativeWorkerSgp.correlated
             ? ` (Worker SGP ${nativeWorkerSgp.correlated.american > 0 ? '+' : ''}${nativeWorkerSgp.correlated.american})`
             : ''
@@ -580,6 +709,7 @@ export async function executeDeskAgentTool(
 
       return {
         ...(sgpRes as unknown as Record<string, unknown>),
+        evaluatedLegs: legDescriptors,
         ...(nativeWorkerSgp ? { nativeWorkerSgp } : {}),
       };
     }
@@ -616,12 +746,18 @@ export async function executeDeskAgentTool(
         ? normalizedCtxState
         : cleanShortString(args.stateCode, 4)?.toUpperCase() || normalizedCtxState || 'US';
       const newsDomain = cleanDomain(args.newsDomain, ctx.defaultDomain);
+      const shouldFetchCatalysts =
+        Boolean(ctx.activeDomains?.includes('news_signals')) &&
+        (!ctx.deskCards.catalysts || ctx.deskCards.catalysts.length === 0);
+
       const [report, newsRes] = await Promise.all([
         buildTelemetryComplianceReport(stateCode),
-        fetchAttributedNewsCatalysts({ domain: newsDomain }).catch(() => ({
-          catalysts: [],
-          telemetry: [],
-        })),
+        shouldFetchCatalysts
+          ? fetchAttributedNewsCatalysts({ domain: newsDomain }).catch(() => ({
+              catalysts: [],
+              telemetry: [],
+            }))
+          : Promise.resolve({ catalysts: [], telemetry: [] }),
       ]);
 
       // Hard guardrail assertion: auditor compliance state must match the selected dropdown state
@@ -631,7 +767,9 @@ export async function executeDeskAgentTool(
 
       ctx.deskCards.compliance = report.compliance;
       ctx.deskCards.telemetry = report.telemetry;
-      ctx.deskCards.catalysts = (newsRes.catalysts.length > 0 ? newsRes.catalysts : report.catalysts).slice(0, 10);
+      if (shouldFetchCatalysts) {
+        ctx.deskCards.catalysts = (newsRes.catalysts.length > 0 ? newsRes.catalysts : report.catalysts).slice(0, 10);
+      }
 
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
@@ -652,7 +790,7 @@ export async function executeDeskAgentTool(
           fails: t.fails,
           note: t.note,
         })),
-        catalysts: ctx.deskCards.catalysts.slice(0, 8),
+        catalysts: (ctx.deskCards.catalysts || []).slice(0, 8),
       };
     }
 
@@ -700,7 +838,7 @@ export async function executeDeskAgentTool(
         includeShadowWhenUndeployed,
         limit: 10,
       });
-      ctx.deskCards.rlSignals = signalsRes.signals.slice(0, 8);
+      ctx.deskCards.rlSignals = signalsRes.signals.slice(0, 10);
       const latencyMs = Date.now() - started;
       ctx.invocations.push({
         tool: toolName,

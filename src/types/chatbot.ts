@@ -26,7 +26,8 @@ export type DeskDomain =
   | 'news_signals'
   | 'futures_crossvenue'
   | 'data_telemetry'
-  | 'risk_regulation';
+  | 'risk_regulation'
+  | 'rl_policy';
 
 export const DESK_DOMAIN_LABELS: Record<DeskDomain, string> = {
   odds_arb: 'Cross-Book Odds & Arb',
@@ -37,6 +38,7 @@ export const DESK_DOMAIN_LABELS: Record<DeskDomain, string> = {
   futures_crossvenue: 'Futures & Prediction Markets',
   data_telemetry: 'Data Quality & Telemetry',
   risk_regulation: 'Compliance & State Rules',
+  rl_policy: 'RL & GBDT Policy Consensus',
 };
 
 export type ChatResponseMode =

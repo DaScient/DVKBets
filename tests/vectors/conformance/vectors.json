@@ -8737,5 +8737,74 @@
    "units": 0,
    "cappedBy": "provenance_halt"
   }
+ },
+ {
+  "id": "dvk.arb.middle_double_win_1pt",
+  "group": "arb.middle",
+  "rule": "arb.middle_economics",
+  "kind": "house",
+  "description": "1.0-pt cross-book middle (-115 / -110 -> 1.87 / 1.909) produces double_win window with $50.52/$49.48 split, $5.54 miss loss, $88.93 window net, and 5.86% break-even hit rate",
+  "input": {
+   "decimalA": 1.87,
+   "decimalB": 1.909,
+   "gapPoints": 1.0
+  },
+  "expected": {
+   "windowType": "double_win",
+   "stakeA100": 50.52,
+   "stakeB100": 49.48,
+   "missLossWorst": 5.54,
+   "windowNetProfit": 88.93,
+   "breakevenWindowProbPct": 5.86
+  }
+ },
+ {
+  "id": "dvk.arb.middle_win_push_half_pt",
+  "group": "arb.middle",
+  "rule": "arb.middle_economics",
+  "kind": "house",
+  "description": "0.5-pt half-middle (-115 / -115 -> 1.87 / 1.87, pushLeg B) produces win_push window with 2x payout penalty and 13% break-even hit rate",
+  "input": {
+   "decimalA": 1.87,
+   "decimalB": 1.87,
+   "gapPoints": 0.5,
+   "pushLeg": "B"
+  },
+  "expected": {
+   "windowType": "win_push",
+   "stakeA100": 50,
+   "stakeB100": 50,
+   "missLossWorst": 6.5,
+   "windowNetProfit": 43.5,
+   "breakevenWindowProbPct": 13
+  }
+ },
+ {
+  "id": "dvk.futures.kalshi_taker_fee",
+  "group": "futures.kalshi_fee",
+  "rule": "futures.kalshi_fee",
+  "kind": "house",
+  "description": "Kalshi quadratic taker fee for 100 contracts at $0.50 (coeff 0.07) equals $1.75",
+  "input": {
+   "contracts": 100,
+   "priceDollars": 0.5,
+   "role": "taker",
+   "multiplier": 1
+  },
+  "expected": 1.75
+ },
+ {
+  "id": "dvk.futures.kalshi_maker_fee",
+  "group": "futures.kalshi_fee",
+  "rule": "futures.kalshi_fee",
+  "kind": "house",
+  "description": "Kalshi quadratic maker fee for 100 contracts at $0.50 (coeff 0.0175) equals $0.4375",
+  "input": {
+   "contracts": 100,
+   "priceDollars": 0.5,
+   "role": "maker",
+   "multiplier": 1
+  },
+  "expected": 0.4375
  }
 ]

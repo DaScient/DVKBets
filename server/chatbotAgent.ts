@@ -10,7 +10,7 @@ import type {
 } from '../src/types/chatbot.ts';
 import type { DvkChatMode, DvkProtocolStep, WorkerHealthSummary } from '../src/types/dvk.ts';
 import type { GroundingSource, ProviderRunStatus } from '../src/types/insights.ts';
-import type { BookKey, SgpLegInput } from '../src/types/sports.ts';
+import type { BookKey, NewsCatalystAttribution, SgpLegInput } from '../src/types/sports.ts';
 import {
   DESK_AGENT_TOOL_DECLARATIONS,
   executeDeskAgentTool,
@@ -205,9 +205,14 @@ function resolveJurisdictionStateCode(
   });
 }
 
-function extractSlateDate(message: string): string | null {
+function extractCalendarCueAndDate(
+  message: string,
+  options?: { clientLocalDate?: string; clientTimeZone?: string }
+): { slateDate: string | null; calendarCue: 'today' | 'tonight' | 'tomorrow' | 'explicit' | null } {
   const numeric = message.match(/\b((?:20\d{2}[-/])?(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01]))\b/);
-  if (numeric?.[1]) return numeric[1].replace(/\//g, '-');
+  if (numeric?.[1]) {
+    return { slateDate: numeric[1].replace(/\//g, '-'), calendarCue: 'explicit' };
+  }
 
   const monthNames: Record<string, string> = {
     jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
@@ -217,9 +222,62 @@ function extractSlateDate(message: string): string | null {
   if (named?.[1] && named?.[2]) {
     const mm = monthNames[named[1].toLowerCase().slice(0, 3)];
     const dd = String(Number(named[2])).padStart(2, '0');
-    return `${mm}-${dd}`;
+    return { slateDate: `${mm}-${dd}`, calendarCue: 'explicit' };
   }
-  return null;
+
+  const relMatch = message.match(/\b(today|tonight|tomorrow)\b/i);
+  if (relMatch?.[1]) {
+    const cueLow = relMatch[1].toLowerCase() as 'today' | 'tonight' | 'tomorrow';
+    const tz = options?.clientTimeZone || 'America/New_York';
+    const baseYmd =
+      options?.clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(options.clientLocalDate)
+        ? options.clientLocalDate
+        : formatEventDateInTimeZone(Date.now(), tz)?.ymd || null;
+    if (baseYmd) {
+      if (cueLow === 'tomorrow') {
+        const nextTs = Date.parse(`${baseYmd}T12:00:00Z`) + 86_400_000;
+        const tomorrowYmd = Number.isFinite(nextTs)
+          ? new Date(nextTs).toISOString().slice(0, 10)
+          : baseYmd;
+        return { slateDate: tomorrowYmd, calendarCue: 'tomorrow' };
+      }
+      return { slateDate: baseYmd, calendarCue: cueLow };
+    }
+  }
+
+  return { slateDate: null, calendarCue: null };
+}
+
+export function partitionNewsCatalysts(
+  catalysts: NewsCatalystAttribution[],
+  perBucketLimit = 6
+) {
+  const confirmedOfficial = catalysts.filter((c) => c.confirmed);
+  const unconfirmedMedia = catalysts.filter((c) => !c.confirmed);
+  const confirmedSlice = confirmedOfficial.slice(0, perBucketLimit);
+  const unconfirmedSlice = unconfirmedMedia.slice(0, perBucketLimit);
+  return {
+    totalRetrieved: catalysts.length,
+    confirmedOfficialCount: confirmedOfficial.length,
+    unconfirmedMediaCount: unconfirmedMedia.length,
+    confirmedOfficial: confirmedSlice,
+    unconfirmedMedia: unconfirmedSlice,
+    catalysts: [...confirmedSlice, ...unconfirmedSlice],
+  };
+}
+
+function stableNormalizedToolKey(toolName: string, args: unknown): string {
+  const canonicalize = (val: unknown): unknown => {
+    if (val === null || typeof val !== 'object') return val;
+    if (Array.isArray(val)) return val.map(canonicalize);
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(val as Record<string, unknown>).sort()) {
+      const v = (val as Record<string, unknown>)[k];
+      if (v !== undefined) out[k] = canonicalize(v);
+    }
+    return out;
+  };
+  return `${toolName}:${JSON.stringify(canonicalize(args ?? {}))}`;
 }
 
 const NON_ENTITY_PHRASES =
@@ -291,6 +349,7 @@ export function parseIntent(
     bankroll?: number | null;
     userState?: string;
     clientTimeZone?: string;
+    clientLocalDate?: string;
     hasHistory?: boolean;
   }
 ): ParsedDeskIntent {
@@ -303,7 +362,7 @@ export function parseIntent(
       lower
     );
   const isLive =
-    /\b(live|in[- ]?play|red[- ]?zone|latency|stale odds|pace[- ]?adjusted|4th down|3rd down|current score|halftime|play[- ]?by[- ]?play)\b/i.test(
+    /\b(in[- ]?play|red[- ]?zone|odds\s+latency|latency|stale\s+live|stale\s+odds|pace[- ]?adjusted|4th down|3rd down|current score|halftime|play[- ]?by[- ]?play|live\s+(?:games?|in[- ]?play|scores?|betting|micro|totals?|lines?\s+react))\b/i.test(
       lower
     );
   const isPropsSgp =
@@ -350,7 +409,10 @@ export function parseIntent(
     if (bp.rx.test(trimmed)) books.push(bp.book);
   }
 
-  const slateDate = extractSlateDate(trimmed);
+  const { slateDate } = extractCalendarCueAndDate(trimmed, {
+    clientLocalDate: options?.clientLocalDate,
+    clientTimeZone: options?.clientTimeZone,
+  });
   const userState = resolveJurisdictionStateCode(options?.userState, options?.clientTimeZone);
 
   let bankroll = options?.bankroll ?? null;
@@ -383,17 +445,22 @@ export function parseIntent(
   const asksSgp = /\b(sgp|same[- ]?game)\b/i.test(lower);
   const asksMiddles = /\b(middle|middles)\b/i.test(lower);
 
+  const asksExplicitSingleEventBetDecision =
+    /\bshould i (?:bet|back|fade|take)\b/i.test(lower) &&
+    (Boolean(team) || /\baudit\b/i.test(lower)) &&
+    !/\b(arb|arbs|arbitrage|middle|middles|line shop|line shopping)\b/i.test(lower);
+
   const isPureDirectionalQuery =
-    /\b((?:best|top)\s+(?:[a-z0-9]+\s+)?(?:bet|play|pick)s?|play of the day|audited slate|should i bet|kelly stake|3-leg parlay|2-leg parlay|give me a parlay|build a parlay)\b/i.test(
+    (/\b((?:best|top)\s+(?:[a-z0-9]+\s+)?(?:bet|play|pick)s?|play of the day|audited slate|should i bet|kelly stake|3-leg parlay|2-leg parlay|give me a parlay|build a parlay)\b/i.test(
       lower
     ) &&
-    !isArbOrShop &&
-    !isLive &&
-    !isFutures &&
-    !isTelemetry &&
-    !isCompliance &&
-    !isSegments &&
-    !asksSgp;
+      !isLive &&
+      !isFutures &&
+      !isTelemetry &&
+      !isCompliance &&
+      !isSegments &&
+      !asksSgp &&
+      (!isArbOrShop || asksExplicitSingleEventBetDecision));
 
   // Detect live/action cues requesting real-time data or market lookups
   const hasMarketDataActionCue =
@@ -459,6 +526,7 @@ export function parseIntent(
     isFutures ||
     isTelemetry ||
     isCompliance ||
+    asksRlLiveQuery ||
     Boolean(explicitSportInMessage);
 
   let responseMode: ChatResponseMode;
@@ -488,6 +556,7 @@ export function parseIntent(
         lower
       );
 
+    if (asksRlLiveQuery && !isPureComplianceQuestion) domains.push('rl_policy');
     if (isArbOrShop && !isPureComplianceQuestion) domains.push('odds_arb');
     if (isLive && !isPureComplianceQuestion) domains.push('live_inplay');
     if (isPropsSgp && !isPureComplianceQuestion) domains.push('props_sgp');
@@ -585,22 +654,22 @@ export function buildTargetedLookupInstruction(userState: string, sportDomain?: 
   return `You are Don's Vegas Killer — a sharp, human quantitative sports-trading desk analyst answering a focused question.
 
 GROUNDING & MATH INVARIANTS
-- Quote ONLY fixtures, live scores, odds, probabilities, edges, latency, injuries, or state rules explicitly present in <market_briefing> or returned by tool calls. Never fabricate prices or do freehand odds/EV/Kelly arithmetic.
-- HALF-POINT (.5) HOOK & PUSH RULE (NON-NEGOTIABLE): Any spread or total ending in \`.5\` (e.g., \`+2.5\`, \`-3.5\`, \`153.5\`) has \`canPush = false\` and \`pushProbability = 0\` — a push is mathematically impossible. NEVER describe any \`.5\` spread or total as pushable or invent a push margin for a \`.5\` line; compute/cite break-even directly from the quoted odds (\`userQuotedBetAudit\` / \`BetsWorker™\`). If \`userQuotedBetAudit.invertedSign === true\` (\`SIGN_MISMATCH\`), lead with the inverted sign warning immediately.
+- Quote ONLY fixtures, live scores, odds, probabilities, edges, latency, injuries, or state rules explicitly present in the provided market data or returned by tool calls. Never fabricate prices or perform freehand model probability, de-vig, or Kelly sizing math.
+- BREAK-EVEN CLARITY ON VIG VETOES: You are permitted and expected to cite exact deterministic break-even probabilities (1 / decimalOdds on .5 lines, or (1 - pushProb) / decimalOdds on whole-number lines) whenever explaining why a bet with model probability above de-vigged implied probability still carries negative expected value due to book vig.
+- HALF-POINT (.5) HOOK & PUSH RULE (NON-NEGOTIABLE): Any spread or total ending in \`.5\` (e.g., \`+2.5\`, \`-3.5\`, \`153.5\`) has zero push probability — a push is mathematically impossible. NEVER describe any \`.5\` spread or total as pushable or invent a push margin for a \`.5\` line. If an inverted sign mismatch is flagged, lead with that warning immediately.
 - Maintain strict market & period isolation (never mix moneyline win% with spread/total/puck_line/run_line/F5/1H, and never collapse 3-way 1x2 soccer markets into 2-way moneylines).
 - Dimensional units: ALWAYS use \`%\` or \`pp\` (percentage points) for probability gaps, implied probability deltas, and edges — NEVER \`pt\` or \`pts\` (use \`pts\` strictly for scoring margins/spreads/totals).
-- Dates & LIVE labeling: Always cite the pre-formatted \`startLocal\` date/weekday (formatted in the user's timezone) rather than mixing local weekday with a UTC calendar date. If any game is in-progress (\`isLive: true\` or \`status: "in_progress"\`), explicitly label it **LIVE** in prose.
-- Neutral-site & probability hygiene: If \`neutralSite: true\` (on the event or \`fallbackGroundedOdds\`), NEVER frame the game as a true road game (\`at Home Team\`), label a team "home", or cite "home win prob" — explicitly identify it as a neutral-site matchup and cite \`venueName\` when available. Report ONE consistent de-vigged fair probability per side/market (never print conflicting "consensus-de-vig" vs "true price" percentages). Only treat Pinnacle or SGO Fair (\`verifiedSharp: true\`) as a sharp +EV anchor.
-- Full payload visibility: Check \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`liveCalibratedEdges\`, \`rlPolicyConsensus\`, \`playerProps\` (including \`projVsLine\` / \`blendedProjection\`), \`crossBookBoard.tightestNearArbs\`, and \`crossBookBoard.providerValueBets\` inside <market_briefing> before ever claiming data is absent.
-- Deployed RL/GBDT Policies (Read-Only): If \`rlPolicyConsensus\` shows a \`DEPLOYED\` policy for the sport, note Convergence (\`AGREE_BACK\`), Public Fade (\`DIVERGE_LAY_FADE\`), Abstention Filter (\`RL_ABSTAIN_FILTER\`), or Guardrail Veto (\`GUARDRAIL_VETO\`), and cite \`agentId\`, \`wilcoxonPValue\`, and \`sha256:<first12>\`. If \`UNDEPLOYED\`, state so honestly — never fabricate RL backing or override a refusal gate.
-- Use tools only if <market_briefing> is missing the specific team, player, game, or rule asked about.
+- Dates & LIVE labeling: Always cite the local calendar date/weekday (or explicit nearest upcoming slate window if none are scheduled on the requested date). If any game is live/in-progress, explicitly label it **LIVE** in prose.
+- Neutral-site & probability hygiene: On neutral-site games, NEVER frame the matchup as a true road game, label a team "home", or cite "home win prob" — explicitly identify it as neutral-site and name the venue when available. Report ONE consistent de-vigged fair probability per side/market. Only treat Pinnacle or SGO Fair as a sharp +EV anchor.
+- Palp-Risk Polarity: Flag > 8.5% EXCLUSIVELY on positive single-leg +EV edges or positive pure-arb ROI as palpable-error void risk — NEVER call negative two-way hold or retail vig "palp risk".
+- Deployed RL/GBDT Policies (Read-Only): Report deployed vs. undeployed policy status honestly, citing agent ID, Wilcoxon p-value, and SHA-256 prefix when deployed; never fabricate RL backing or override a guardrail veto.
 - User compliance jurisdiction is strictly ${userState} (from the UI jurisdictional dropdown — NEVER infer user state compliance from team, university, or venue names in the prompt). Only bring up state legality if the user asked about it or if ${userState} restricts the exact bet type they're looking at.${sportNote}
 
-RESPONSE STYLE
-- Sound like a smart, helpful human analyst — direct, natural, and easy to scan (target 60–160 words).
-- Answer the exact question asked up front instead of outputting a full multi-domain audit report.
-- If the requested team, player, or market isn't on the current board, say so plainly and mention the closest relevant detail or ask how they'd like to narrow it down.
-- If quoting live odds or in-play prices, add one brief, natural line noting prices move fast.`;
+VOICE, RELEVANCE & FORMAT
+- UNIFIED FIRST-PARTY DESK VOICE: Speak directly to the client as one authoritative quantitative analyst. NEVER mention internal pipeline stages, XML prompt tags, "the scout", "the prior draft", "corrections applied", or internal camelCase / SCREAMING_SNAKE_CASE variable names. Silently reconcile any draft discrepancies before emitting prose.
+- DIRECT OPENINGS & NATURAL CLOSINGS: Lead with the verdict or direct answer in sentence 1. Never emit mid-calculation stutters/ellipses, and never use labeled closing headers like "Bottom Line:" or "Summary:".
+- STRICT RELEVANCE DISCIPLINE: Answer ONLY the domains, sports, and matchups requested by the user. Do not append unsolicited game-total picks to player-prop, breaking-news, futures, or RL-policy queries unless explicitly asked.
+- Keep it crisp and scannable (target 60–160 words), ending with one concise natural sentence noting live prices move fast.`;
 }
 
 export function buildDeepResearchInstruction(userState: string, sportDomain?: string): string {
@@ -620,7 +689,7 @@ export function buildDeepResearchInstruction(userState: string, sportDomain?: st
     : '';
 
   return `ROLE
-You are Don's Vegas Killer (DaScient Quantitative Sports-Trading Desk Analyst). You conduct thorough, grounded research across 8 live domains:
+You are Don's Vegas Killer (Quantitative Sports-Trading Desk Analyst) covering 8 live domains:
 (1) Cross-Book Odds, Line Shopping, +EV Value Bets & Arbitrage
 (2) Live/In-Play Game State & Feed Latency
 (3) Player Props, Milestone Ladders & SGPs
@@ -632,28 +701,28 @@ You are Don's Vegas Killer (DaScient Quantitative Sports-Trading Desk Analyst). 
 ${sportProtocolBlock}
 
 TOOL USE DISCIPLINE
-- Inspect <market_briefing> thoroughly first — it contains \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`liveCalibratedEdges\`, \`crossBookBoard\` (including \`tightestNearArbs\`, \`middles\`, \`providerValueBets\`), and \`playerProps\` (with \`blendedProjection\` and \`projVsLine\`). Never claim data is missing when it is present in <market_briefing>. Only call live tools or Google Search if a specific game, player, segment, SGP leg set, futures contract, or breaking injury isn't already covered.
+- Inspect all structured briefing fields and tool audit outputs thoroughly before claiming any data is absent. Call live tools or Google Search only when a specific game, player, segment, SGP leg set, futures contract, weather update, or breaking injury isn't already covered.
 
 HARD GUARDRAILS
-1. Zero Fabrication & Zero Freehand Arithmetic: Quote ONLY fixtures, live game states, player stats, American/decimal odds, probabilities, EV %, Kelly stakes, liquidity figures, and telemetry explicitly present in <market_briefing> or tool outputs. NEVER compute odds conversions, de-vigged probabilities, edges, EV %, or Kelly stakes via freehand mental math.
-2. Half-Point (.5) Hook & Push Integrity (NON-NEGOTIABLE): Any spread or total ending in \`.5\` (e.g., \`+2.5\`, \`-3.5\`, \`153.5\`) CANNOT push (\`canPush = false\`, \`pushProbability = 0\`). You are STRICTLY FORBIDDEN from describing any \`.5\` spread or total as pushable or claiming a \`.5\` spread pushes on an integer margin. Always cite deterministic \`BetsWorker™\` / \`userQuotedBetAudit\` break-even directly from the quoted odds (\`1 / decimalOdds\`). If \`userQuotedBetAudit.invertedSign === true\` (\`SIGN_MISMATCH\`), prominently flag the sign inversion vs. consensus favorite/underdog orientation and recommend PASS / verify ticket.
-3. Strict Market, Period & Sharp-Anchor Isolation: Partition every claim by (event, sport, market_type, period, line_value, selection_side). NEVER cite moneyline win% when discussing spread/puck_line/run_line/total, NEVER collapse 3-way 1x2 soccer regulation markets into 2-way moneylines, and NEVER mix full-game metrics with period derivatives (1H/1Q/1P/F5). Only Pinnacle or SGO Fair (\`verifiedSharp: true\`) may be cited as a sharp benchmark — retail books never grade each other. Report ONE consistent de-vigged fair probability per side/market (never print conflicting "consensus-de-vig" vs "true price" percentages). ALWAYS use \`%\` or \`pp\` (percentage points) — NEVER \`pt\` or \`pts\` — for probability differentials and edges.
-4. Domain Standards:
-   - Dates, Neutral-Site & LIVE Badges: Always cite \`startLocal\` (same-timezone weekday + MM/DD) from <market_briefing>. If \`neutralSite: true\` (on the event or \`fallbackGroundedOdds\`), NEVER frame the matchup as a true road game (\`at Home Team\`), label a team "home", or cite "home win prob" — explicitly state it is a neutral-site game and name the \`venueName\`. Whenever citing an in-progress fixture (\`isLive: true\` or \`status: "in_progress"\`), explicitly include a **LIVE** label.
-   - Arb / Line Shopping / Middles: Pure arb requires impliedSum < 0.996 on exact matching full-game lines across distinct books with $100 integer stake splits. Mismatched lines MUST be labeled Middles (with gapPoints and holdCostPct), never pure arbs. Flag ROI or edge > 8.5% as palp-risk.
-   - Live / In-Play: Check oddsLatencyMs and \`staleLiveLine\` / \`verified\`. If \`staleLiveLine: true\` or \`verified: false\` (missing/lagging timestamp), suppress live +EV/arb alerts and warn plainly.
-   - Props & SGPs: Verify official injuryStatus first (PROBABLE/ACTIVE are cleared, not questionable); flag QUESTIONABLE/DOUBTFUL/OUT or wind > 24 kph as void/usage risk. If \`sgpCorrelationAudit.taxMethod === "suppressed_unpriced"\`, explicitly state SGP tax is suppressed due to unpriced legs — never invent a static ~8.5% tax. Distinguish \`live_book_vig\` vs \`heuristic_estimate\`.
-   - News: Separate confirmed official/ESPN reports from unconfirmed media/social rumors. Only cite catalysts strictly matched to the participating teams and within the 14-day recency window (or confirmed season-ending roster updates).
-   - Futures & Cross-Venue: Note fee, liquidity, and settlement differences vs. Polymarket/Kalshi; flag >= 4.0pp divergence only at >= $10k liquidity.
-   - Compliance (${userState}): Active jurisdiction is locked to the user's selected dropdown (${userState}) — NEVER infer user state compliance from team names, universities, or venue strings in the prompt. Only call out ${userState} rules when relevant to the requested bet type or when explicitly asked.
-5. Near-Miss Transparency: If zero qualifying arbs/edges exist, state that plainly and surface responding vs. unavailable books, active middles, tightest near-arbs, and active \`liveCalibratedEdges\`.
-6. Metric Integrity: Confidence is strength-of-signal, never win probability.
-7. Read-Only RL & GBDT Policy Consensus: Inspect \`rlPolicyConsensus\` (or invoke \`get_rl_deployed_policies\` / \`get_rl_live_signals\`). Explicitly distinguish Desk-RL Convergence (\`AGREE_BACK\`), Public-Bias Fade (\`DIVERGE_LAY_FADE\`), Uncertainty Abstention (\`RL_ABSTAIN_FILTER\`), and Refusal-Gate Veto (\`GUARDRAIL_VETO\`). Always cite \`agentId\`, \`wilcoxonPValue\`, and \`sha256:<first12>\` prefix when a policy is \`DEPLOYED\`. If a sport's status is \`UNDEPLOYED\`, report it honestly without fabricating RL backing, and NEVER suggest overriding a post-gate refusal veto.
+1. Zero Fabrication & Zero Freehand Model/Kelly Math: Quote ONLY fixtures, live game states, player stats, American/decimal odds, probabilities, EV %, Kelly stakes, liquidity figures, and telemetry present in the market context or tool outputs. NEVER compute model probabilities, de-vigged probabilities, or Kelly sizing via freehand mental math.
+2. Break-Even Clarity on Vig Vetoes: You are permitted and expected to cite exact deterministic break-even probabilities (1 / decimalOdds on .5 lines, or (1 - pushProb) / decimalOdds on whole-number lines) whenever explaining why a bet with model probability > de-vigged implied probability still carries negative expected value due to book vig.
+3. Half-Point (.5) Hook & Push Integrity (NON-NEGOTIABLE): Any spread or total ending in \`.5\` (e.g., \`+2.5\`, \`-3.5\`, \`153.5\`) CANNOT push (zero push probability). You are STRICTLY FORBIDDEN from describing any \`.5\` spread or total as pushable or claiming a \`.5\` line pushes on an integer margin. If a moneyline-to-spread sign contradiction is flagged, prominently lead with the sign-inversion warning and recommend passing / verifying the ticket.
+4. Strict Market, Period & Sharp-Anchor Isolation: Partition every claim by sport, market type, period, line value, and selection side. NEVER cite moneyline win% when discussing spread/puck-line/run-line/total, NEVER collapse 3-way 1x2 soccer markets into 2-way moneylines, and NEVER mix full-game metrics with period derivatives (1H/1Q/1P/F5). Only Pinnacle or SGO Fair verified sharp anchors may grade +EV — retail books never grade each other. Report ONE consistent de-vigged fair probability per side/market. ALWAYS use \`%\` or \`pp\` (percentage points) — NEVER \`pt\` or \`pts\` — for probability differentials and edges.
+5. Domain Standards:
+   - Dates, Neutral-Site & LIVE Badges: Always cite local calendar dates/weekdays from the market context, and if zero fixtures fall on a user-requested calendar day ("today"/"tonight"/"tomorrow"), explicitly label the nearest upcoming slate date window instead of calling future games today's card. On neutral-site games, NEVER frame the matchup as a true road game, label either team "home", or cite "home win prob" — name the venue instead. Label active in-progress fixtures **LIVE**.
+   - Arb / Line Shopping / Middles & Palp-Risk Polarity: Pure arb requires impliedSum < 0.996 on exact matching full-game lines across distinct books with $100 stake splits. Mismatched lines MUST be labeled Middles (distinguishing >= 1.0-pt double-win windows from 0.5-pt win/push half-middles, key-number hit rates, and break-even window hit rates), never pure arbs. Flag > 8.5% EXCLUSIVELY on positive single-leg +EV edges or positive pure-arb ROI as palpable-error void risk — NEVER call negative two-way hold cost / retail vig "palp risk".
+   - Live / In-Play: If feed latency > 20s or timestamps are unverified/stale, suppress live +EV/arb alerts and warn plainly.
+   - Props & SGPs: Verify official injury status first (ACTIVE/PROBABLE are cleared); note house void rules (pre-game inactives / 0 snaps void the leg; active >= 1 snap settles Overs/milestones as losses on in-game injury exit) and >24 kph wind risk. Distinguish fair positive-correlation price compression (where P(A and B) > P(A)*P(B) lowers fair decimal odds) from excess sportsbook SGP hold/tax; if SGP tax is suppressed due to unpriced legs, state so honestly without inventing a number.
+   - News & Web Context: Separate confirmed official/ESPN reports from unconfirmed media/beat rumors (cite both bucket counts honestly). Preserve real-time weather (temperature, wind speed, precipitation, roof/canopy status), venue metadata, and verified current-season 2026 roster transactions from web grounding sources; strike a web claim only if it conflates players from unrelated games.
+   - Futures & Cross-Venue: Compare sportsbook outright overrounds (12%-25%), house dead-heat/void rules, and 10%-20% early cash-out haircuts under state gaming regulators vs. Kalshi quadratic CFTC taker fees (~0.63%-3.5%, $0 ACH) and Polymarket US (CFTC USD tiered quadratic taker + maker rebates) vs. Polymarket international Polygon USDC CLOB (~0% maker + gas/FX + exit liquidity). Flag >= 4.0 pp divergence only when matched against a verified sportsbook outright with >= $10k liquidity.
+   - Compliance (${userState}): Active jurisdiction is locked to the user's selected dropdown (${userState}) — NEVER infer user state compliance from team names, universities, or venue strings in the prompt.
+6. Near-Miss Transparency & Metric Integrity: If zero qualifying arbs/edges exist, say so plainly and surface responding vs. unavailable books, middles, tightest near-arbs, and live calibrated edges. Confidence is strength-of-signal, never win probability.
+7. Read-Only RL & GBDT Policy Consensus: Inspect RL policies and live signals cleanly; distinguish agreement, public-fade divergence, uncertainty abstention, and guardrail veto, citing agent ID, Wilcoxon p-value, and SHA-256 prefix when deployed. Report undeployed status honestly and never suggest overriding a post-gate refusal veto.
 
-STYLE & OUTPUT FORMAT
-- Write like an elite human quant analyst — sharp, readable, structured, and free of emojis or hype.
-- Lead with a clear takeaway, then organize key numbers cleanly with bullets or compact markdown. Avoid repeating tables that are already rendered in the UI cards; synthesize what actually matters (e.g., separating realistic tradeable spots from palp-risk outliers).
-- Close with one brief, natural line noting live prices move fast and quotes are indicative.`;
+VOICE, RELEVANCE & OUTPUT FORMAT
+- UNIFIED FIRST-PARTY DESK VOICE: Write as one authoritative quantitative analyst speaking directly to the client. NEVER mention internal pipeline stages, XML prompt tags (<market_briefing>, <live_tool_audit>, <internal_draft>, <gemini_scout>), "the scout", "the prior draft", "corrections applied", or internal camelCase / SCREAMING_SNAKE_CASE identifier names. Silently reconcile any draft discrepancies before outputting prose.
+- STRICT RELEVANCE DISCIPLINE: Answer ONLY the domains, sports, and matchups requested by the user. Never append unsolicited game-total picks to player-prop, breaking-news, futures, or RL-policy queries unless the user explicitly asks for alternative plays on the slate.
+- DIRECT OPENINGS & NATURAL CLOSINGS: Lead with the verdict or direct answer in sentence 1, organize key figures with crisp bullets or compact markdown, avoid stutters/ellipses, never use labeled closing headers like "Bottom Line:" or "Summary:", and close with one concise natural sentence noting live prices move fast.`;
 }
 
 function buildWorkerSmallTalkReply(message: string, userState: string): string {
@@ -772,8 +841,13 @@ function buildDeterministicBriefingReply(
     const flagged = xv.filter((m) => m.flaggedDivergence);
     if (xv.length > 0) {
       const top = flagged[0] || xv[0];
+      const bookStr = top.sportsbookProb != null ? `${(top.sportsbookProb * 100).toFixed(1)}%` : 'Unmatched';
+      const deltaStr =
+        top.divergencePts != null
+          ? `${top.divergencePts > 0 ? '+' : ''}${top.divergencePts.toFixed(1)} pp`
+          : 'N/A';
       lines.push(
-        `**Cross-Venue Futures (${top.eventTitle}):** Sportsbook ${(top.sportsbookProb * 100).toFixed(1)}% vs Polymarket ${top.polymarketProb != null ? `${(top.polymarketProb * 100).toFixed(1)}%` : 'N/A'} / Kalshi ${top.kalshiProb != null ? `${(top.kalshiProb * 100).toFixed(1)}%` : 'N/A'} · Delta ${top.divergencePts > 0 ? '+' : ''}${top.divergencePts.toFixed(1)} pp · Liquidity $${top.liquidityUsd.toLocaleString()}.`
+        `**Cross-Venue Futures (${top.eventTitle}):** Sportsbook ${bookStr} vs Polymarket ${top.polymarketProb != null ? `${(top.polymarketProb * 100).toFixed(1)}%` : 'N/A'} / Kalshi ${top.kalshiProb != null ? `${(top.kalshiProb * 100).toFixed(1)}%` : 'N/A'} · Delta ${deltaStr} · Liquidity $${top.liquidityUsd.toLocaleString()}.`
       );
     } else {
       lines.push('No matched Polymarket/Kalshi futures markets returned for this query.');
@@ -1083,6 +1157,7 @@ export async function runTradingDeskChat(
     bankroll: request.bankroll,
     userState: request.userState,
     clientTimeZone: request.clientTimeZone,
+    clientLocalDate: request.clientLocalDate,
     hasHistory,
   });
 
@@ -1214,20 +1289,59 @@ export async function runTradingDeskChat(
 
   if (intent.domains.includes('odds_arb') || intent.domains.includes('team_segments')) {
     tasks.push(
-      buildArbBoard({
-        domain: intent.sportDomain,
-        slateDate: intent.slateDate,
-        books:
+      (async () => {
+        const booksToScan =
           intent.books.length > 0
             ? intent.books
-            : ['fanduel', 'draftkings', 'fanatics', 'betmgm', 'caesars', 'espn'],
-        includeMiddles: isDeepResearch || intent.asksMiddles,
-        includeLive: includeLiveMarkets,
-        timeZone: userTimeZone,
-      }).then((board) => {
+            : (['fanduel', 'draftkings', 'fanatics', 'betmgm', 'caesars', 'espn'] as BookKey[]);
+        let board = await buildArbBoard({
+          domain: intent.sportDomain,
+          slateDate: intent.slateDate,
+          books: booksToScan,
+          includeMiddles: isDeepResearch || intent.asksMiddles,
+          includeLive: includeLiveMarkets,
+          timeZone: userTimeZone,
+        });
+
+        let calendarWindowNote: string | null = null;
+        if (intent.slateDate && board.eventBoards.length === 0) {
+          const fallbackBoard = await buildArbBoard({
+            domain: intent.sportDomain,
+            slateDate: null,
+            books: booksToScan,
+            includeMiddles: isDeepResearch || intent.asksMiddles,
+            includeLive: includeLiveMarkets,
+            timeZone: userTimeZone,
+          });
+          if (fallbackBoard.eventBoards.length > 0) {
+            board = fallbackBoard;
+            const localDates = fallbackBoard.eventBoards
+              .map((ev) => formatEventDateInTimeZone(ev.start, userTimeZone))
+              .filter((d): d is NonNullable<typeof d> => Boolean(d))
+              .map((d) => d.label);
+            const uniqueDates = Array.from(new Set(localDates));
+            calendarWindowNote = `No ${intent.sportDomain.toUpperCase()} fixtures fall on requested date (${intent.slateDate}). Nearest upcoming slate window: ${uniqueDates.slice(0, 4).join(', ')}.`;
+          } else {
+            calendarWindowNote = `No ${intent.sportDomain.toUpperCase()} fixtures fall on requested date (${intent.slateDate}) or upcoming feed.`;
+          }
+          briefingData.calendarWindowNote = calendarWindowNote;
+          protocolSteps.push({
+            step: 'Calendar Slate Window',
+            detail: calendarWindowNote,
+            status: 'warn',
+          });
+        }
+
         const entityFilter = (intent.team || intent.player || '').toLowerCase();
+        const entityTerms = entityFilter
+          ? entityFilter
+              .split(/\s*(?:@|vs\.?|versus|\/|\bat\b)\s*/i)
+              .map((s) => s.trim())
+              .filter((s) => s.length >= 2)
+          : [];
         const matchesEntity = (name: string) =>
-          !entityFilter || name.toLowerCase().includes(entityFilter);
+          entityTerms.length === 0 ||
+          entityTerms.some((term) => name.toLowerCase().includes(term));
 
         const filteredArbs = entityFilter
           ? board.arbs.filter((a) => matchesEntity(a.eventName))
@@ -1261,12 +1375,16 @@ export async function runTradingDeskChat(
           deskCards.booksUnavailable = board.booksUnavailable;
         }
         if ((board.segments || []).length > 0 && intent.domains.includes('team_segments')) {
-          deskCards.segments = (board.segments || []).slice(0, isDeepResearch ? 12 : 6);
+          const scopedSegs = entityFilter
+            ? (board.segments || []).filter((s) => matchesEntity(s.eventName))
+            : board.segments || [];
+          deskCards.segments = scopedSegs.slice(0, isDeepResearch ? 12 : 6);
         }
 
         briefingData.crossBookBoard = {
           domain: board.domain,
           slateDate: board.slateDate,
+          ...(calendarWindowNote ? { calendarWindowNote } : {}),
           totalEventsEvaluated: board.totalEventsEvaluated,
           booksResponded: board.booksResponded,
           booksUnavailable: board.booksUnavailable,
@@ -1280,7 +1398,12 @@ export async function runTradingDeskChat(
           ).slice(0, isDeepResearch ? 6 : 3),
           providerValueBets: filteredValueBets.slice(0, maxVb),
           ...(intent.domains.includes('team_segments')
-            ? { gameSegments: (board.segments || []).slice(0, 12) }
+            ? {
+                gameSegments: (entityFilter
+                  ? (board.segments || []).filter((s) => matchesEntity(s.eventName))
+                  : board.segments || []
+                ).slice(0, 12),
+              }
             : {}),
           matchedEvents: (filteredEvents.length > 0 ? filteredEvents : board.eventBoards)
             .slice(0, maxEvents)
@@ -1314,7 +1437,7 @@ export async function runTradingDeskChat(
           detail: `${board.totalEventsEvaluated} events · ${board.booksResponded.length} books · ${filteredArbs.length} arbs · ${filteredValueBets.length} +EV`,
           status: board.booksUnavailable.length > 0 ? 'warn' : 'ok',
         });
-      })
+      })()
     );
   }
 
@@ -1360,9 +1483,52 @@ export async function runTradingDeskChat(
         deskCards.officialInjuries = (propBoard.officialInjuries || []).slice(0, isDeepResearch ? 12 : 6);
 
         if (intent.asksSgp) {
-          // Honest SGP guard: NEVER fabricate -110 odds or synthetic QB/WR legs.
-          // Pass real live prop prices (or null if unpriced) so evaluatePropsAndSgp suppresses tax honestly.
-          const candidateProps = propBoard.props.slice(0, 2);
+          // Prefer pairing positively correlated offensive volume legs on the same team/event
+          // (e.g., passing_yards + receiving_yards/receptions) with real live odds before falling back.
+          const pricedPool = propBoard.props.filter((p) => p.overPrice != null);
+          const pairPool = pricedPool.length >= 2 ? pricedPool : propBoard.props;
+          let candidateProps = pairPool.slice(0, 2);
+
+          const isPassing = (m: string) => /passing/.test(m);
+          const isReceiving = (m: string) => /receiving|receptions/.test(m);
+          const isVolumeStat = (m: string) => /passing|receiving|receptions|points|assists/.test(m);
+
+          let paired: typeof candidateProps | null = null;
+          for (let i = 0; i < pairPool.length && !paired; i++) {
+            const a = pairPool[i];
+            if (!isPassing(a.marketType)) continue;
+            for (let j = 0; j < pairPool.length; j++) {
+              if (i === j) continue;
+              const b = pairPool[j];
+              if (
+                a.team === b.team &&
+                a.playerId !== b.playerId &&
+                isReceiving(b.marketType)
+              ) {
+                paired = [a, b];
+                break;
+              }
+            }
+          }
+          if (!paired) {
+            for (let i = 0; i < pairPool.length && !paired; i++) {
+              const a = pairPool[i];
+              if (!isVolumeStat(a.marketType)) continue;
+              for (let j = i + 1; j < pairPool.length; j++) {
+                const b = pairPool[j];
+                if (
+                  a.team === b.team &&
+                  a.playerId !== b.playerId &&
+                  isVolumeStat(b.marketType)
+                ) {
+                  paired = [a, b];
+                  break;
+                }
+              }
+            }
+          }
+          if (paired) candidateProps = paired;
+
           if (candidateProps.length >= 2) {
             const realLegs: SgpLegInput[] = candidateProps.map((p) => ({
               label: `${p.playerName} Over ${p.line} ${p.marketType.replace(/_/g, ' ')}`,
@@ -1431,13 +1597,13 @@ export async function runTradingDeskChat(
         domain: intent.sportDomain,
         q: intent.player || intent.team,
       }).then((newsRes) => {
-        const limit = isDeepResearch ? 10 : 6;
-        deskCards.catalysts = newsRes.catalysts.slice(0, limit);
-        briefingData.newsCatalysts = newsRes.catalysts.slice(0, limit);
-        const officialCount = newsRes.catalysts.filter((c) => c.sourceType === 'official_league').length;
+        const perBucket = isDeepResearch ? 6 : 4;
+        const partitioned = partitionNewsCatalysts(newsRes.catalysts, perBucket);
+        deskCards.catalysts = partitioned.catalysts;
+        briefingData.newsCatalysts = partitioned;
         protocolSteps.push({
           step: 'News & Injury Attribution',
-          detail: `${newsRes.catalysts.length} items (${officialCount} official league)`,
+          detail: `${partitioned.totalRetrieved} items (${partitioned.confirmedOfficialCount} official/ESPN, ${partitioned.unconfirmedMediaCount} media/beat)`,
           status: 'ok',
         });
       })
@@ -1571,6 +1737,11 @@ export async function runTradingDeskChat(
               odds: r.audit.americanOdds,
               canPush: Boolean(r.audit.canPush),
               pushProbPct: r.audit.canPush === false ? 0 : Number(((r.audit.pushProb ?? 0) * 100).toFixed(1)),
+              rawProbPct: Number((r.audit.rawProb * 100).toFixed(1)),
+              deviggedImpliedProbPct:
+                r.audit.deviggedImpliedProb != null
+                  ? Number((r.audit.deviggedImpliedProb * 100).toFixed(1))
+                  : null,
               probCalPct: Number((r.audit.calibratedProb * 100).toFixed(1)),
               breakEvenPct:
                 r.audit.breakEvenProb != null
@@ -1635,7 +1806,7 @@ export async function runTradingDeskChat(
                 })),
               };
               if (asksRlSignalsInMessage || evaluatedRlSignals.some((s) => s.deploymentStatus === 'DEPLOYED')) {
-                deskCards.rlSignals = evaluatedRlSignals.slice(0, 8);
+                deskCards.rlSignals = evaluatedRlSignals.slice(0, 10);
               }
             }
           }
@@ -1816,8 +1987,9 @@ export async function runTradingDeskChat(
       domain: intent.sportDomain,
       maxAgeDays: 14,
     });
-    deskCards.catalysts = filteredCatalysts;
-    briefingData.newsCatalysts = filteredCatalysts;
+    const stratifiedScoped = partitionNewsCatalysts(filteredCatalysts, isDeepResearch ? 6 : 4);
+    deskCards.catalysts = stratifiedScoped.catalysts;
+    briefingData.newsCatalysts = stratifiedScoped;
   }
 
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
@@ -1925,6 +2097,7 @@ export async function runTradingDeskChat(
           isDeepResearch ||
           !intent.domains.every((d) => d === 'risk_regulation' || d === 'data_telemetry');
         const allowWebSearch = enableTools && !circuit.open;
+        const toolCallPromiseCache = new Map<string, Promise<Record<string, unknown>>>();
 
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
           const response = await ai.models.generateContent({
@@ -1976,22 +2149,29 @@ export async function runTradingDeskChat(
           );
           const fnResponseParts = await Promise.all(
             fnCalls.map(async (fc) => {
-              const resultObj = await executeDeskAgentTool(
-                fc.name || '',
-                (fc.args || {}) as Record<string, unknown>,
-                {
+              const fnName = fc.name || '';
+              const fnArgs = (fc.args || {}) as Record<string, unknown>;
+              const dedupKey = stableNormalizedToolKey(fnName, fnArgs);
+              let execPromise = toolCallPromiseCache.get(dedupKey);
+              if (!execPromise) {
+                execPromise = executeDeskAgentTool(fnName, fnArgs, {
                   defaultDomain: intent.sportDomain,
                   userState: intent.userState,
                   userTimeZone,
                   bankroll: intent.bankroll,
+                  targetTeam: intent.team,
+                  targetEventId: intent.eventId,
+                  activeDomains: intent.domains,
                   deskCards,
                   invocations: toolInvocations,
-                }
-              );
+                });
+                toolCallPromiseCache.set(dedupKey, execPromise);
+              }
+              const resultObj = await execPromise;
               return {
                 functionResponse: {
                   id: fc.id,
-                  name: fc.name || 'unknown_tool',
+                  name: fnName || 'unknown_tool',
                   response: { output: resultObj },
                 },
               };
@@ -2062,10 +2242,11 @@ export async function runTradingDeskChat(
       : ['deepseek-chat', 'deepseek-reasoner'];
 
     const toolSummaryBlock =
-      toolInvocations.length > 0
+      toolInvocations.length > 0 || groundingSources.length > 0
         ? `<live_tool_audit>\n${compactJson(
             {
               invocations: toolInvocations,
+              webGroundingSources: groundingSources,
               arbs: deskCards.arbs?.slice(0, 6),
               middles: deskCards.middles?.slice(0, 6),
               nearArbs: deskCards.nearArbs?.slice(0, 6),
@@ -2084,12 +2265,15 @@ export async function runTradingDeskChat(
                 projVsLine: p.lineDelta,
                 status: p.injuryStatus,
               })),
-              officialInjuries: deskCards.officialInjuries?.slice(0, 8),
+              officialInjuries: deskCards.officialInjuries?.slice(0, 10),
+              sgpEvaluation: deskCards.sgpEvaluation,
+              catalysts: deskCards.catalysts?.slice(0, 10),
+              telemetry: deskCards.telemetry,
               crossVenue: deskCards.crossVenue?.slice(0, 6),
               rlPolicies: deskCards.rlPolicies,
-              rlSignals: deskCards.rlSignals?.slice(0, 8),
+              rlSignals: deskCards.rlSignals?.slice(0, 10),
             },
-            12_000
+            18_000
           )}\n</live_tool_audit>`
         : '';
 
@@ -2097,8 +2281,8 @@ export async function runTradingDeskChat(
       initialPrompt,
       toolSummaryBlock,
       geminiReplyText
-        ? `<gemini_scout>\n${geminiReplyText.slice(0, 2500)}\n</gemini_scout>\nVerify the numbers above against <market_briefing>${toolSummaryBlock ? ' and <live_tool_audit>' : ''}, fix any slips, and write the final crisp, human-readable desk response.`
-        : 'Answer directly and concisely from <market_briefing>.',
+        ? `<internal_draft>\n${geminiReplyText.slice(0, 8000)}\n</internal_draft>\nSynthesize the quantitative draft above with all deterministic figures and tool outputs into one cohesive first-person desk response. Preserve real-time weather (temperature, wind speed, precipitation, roof/canopy status), venue metadata, and current-season 2026 roster transactions backed by webGroundingSources; strike a web claim ONLY if it conflates players from unrelated games. Never mention internal drafts, prompt tags, or edits applied.`
+        : 'Answer directly and concisely from the deterministic market briefing.',
     ]
       .filter(Boolean)
       .join('\n\n');

@@ -1708,7 +1708,14 @@ export async function buildArbBoard(options: {
 
   const middles =
     options.includeMiddles !== false
-      ? eventBoards.flatMap((b) => b.middles).sort((a, b) => b.gapPoints - a.gapPoints)
+      ? eventBoards
+          .flatMap((b) => b.middles)
+          .sort(
+            (a, b) =>
+              (b.feasibilityScore ?? -999) - (a.feasibilityScore ?? -999) ||
+              b.gapPoints - a.gapPoints ||
+              a.holdCostPct - b.holdCostPct
+          )
       : [];
   const nearArbs = eventBoards
     .flatMap((b) => b.nearArbs)
@@ -1867,14 +1874,19 @@ export async function fetchLiveGamesBoard(domain = 'all'): Promise<{
       sgoVerifiedTs && (!espnVerifiedTs || sgoVerifiedTs > espnVerifiedTs)
         ? sgoVerifiedTs
         : espnVerifiedTs;
-    const liveTotalVal = sgoMatch?.liveTotal ?? g.espnQuote?.total?.point ?? null;
+    const resolvedState =
+      rtMatch?.state === 'in' || sgoMatch?.state === 'in' ? 'in' : g.state;
+    const liveTotalVal =
+      resolvedState === 'in'
+        ? (sgoMatch?.liveTotal ?? g.espnQuote?.total?.point ?? null)
+        : null;
 
     const baseState: LiveGameState = {
       eventId: g.id,
       eventName: g.neutralSite ? `${g.awayName} vs ${g.homeName}` : g.name,
       domain: g.domain,
       league: g.league,
-      state: rtMatch?.state === 'in' || sgoMatch?.state === 'in' ? 'in' : g.state,
+      state: resolvedState,
       period: rtMatch?.period ?? g.period,
       periodLabel: rtMatch?.periodLabel || g.periodLabel,
       clock: rtMatch?.clock || g.clock,
@@ -2274,6 +2286,21 @@ export async function fetchPlayerPropsBoard(options: {
   ]);
   const now = Date.now();
 
+  // Authoritative player -> team lookup from official injury reports & explicit BetsWorker injury records
+  const playerTeamMap = new Map<string, string>();
+  for (const rti of rtInjuries) {
+    if (rti.playerName && rti.team) {
+      playerTeamMap.set(rti.playerName.toLowerCase(), rti.team);
+    }
+  }
+  for (const item of workerPreds.items || []) {
+    for (const inj of item.context?.injuries || []) {
+      if (inj.player && inj.team && !playerTeamMap.has(inj.player.toLowerCase())) {
+        playerTeamMap.set(inj.player.toLowerCase(), inj.team);
+      }
+    }
+  }
+
   // 1) Prioritize real live sportsbook / DFS player prop quotes (PropLine, SportsGameOdds, GetOdds, Odds-API.io, The Odds API v4)
   const liveBookProps = [
     ...propLineBundle.props,
@@ -2288,9 +2315,14 @@ export async function fetchPlayerPropsBoard(options: {
       detail: lp.injuryDetail,
       updatedAt: lp.updatedAt,
     });
+    const resolvedTeam =
+      lp.team && !lp.team.includes('/') && !lp.team.includes('@')
+        ? lp.team
+        : playerTeamMap.get(lp.playerName.toLowerCase()) || lp.team;
     booksQueriedSet.add(lp.book);
     rawProps.push({
       ...lp,
+      team: resolvedTeam,
       injuryStatus: injHit.status,
       injuryDetail: injHit.detail,
     });
@@ -2313,6 +2345,7 @@ export async function fetchPlayerPropsBoard(options: {
   for (const item of workerPreds.items || []) {
     const bundle = item.props;
     if (!bundle) continue;
+    const matchupTag = `${item.away?.abbr || item.away?.name || 'AWAY'}/${item.home?.abbr || item.home?.name || 'HOME'}`;
     for (const bucket of WORKER_PROP_BUCKET_MAP) {
       const rows = Array.isArray(bundle[bucket.key]) ? bundle[bucket.key] : [];
       for (const row of rows) {
@@ -2343,7 +2376,7 @@ export async function fetchPlayerPropsBoard(options: {
           league: item.leagueName || item.domainLabel,
           playerId: row.player.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
           playerName: row.player,
-          team: row.team || item.home?.name || '',
+          team: row.team || playerTeamMap.get(row.player.toLowerCase()) || matchupTag,
           position: bucket.key === 'passYdsAlt' ? 'QB' : 'SKILL',
           injuryStatus: injHit.status,
           injuryDetail: injHit.detail,
@@ -2401,7 +2434,32 @@ export async function fetchPlayerPropsBoard(options: {
         else if (catName.includes('assists')) marketType = 'assists';
         else continue;
 
-        // If we already have a live sportsbook prop for this player + market, attach ESPN seasonAvg baseline to it!
+        // Guard against ESPN scoreboard season-cumulative totals leaking into single-game prop baselines
+        const SINGLE_GAME_MAX: Record<string, number> = {
+          passing_yards: 450,
+          rushing_yards: 220,
+          receiving_yards: 220,
+          points: 60,
+          rebounds: 25,
+          assists: 20,
+        };
+        if (statVal > (SINGLE_GAME_MAX[marketType] ?? Infinity)) {
+          continue;
+        }
+
+        if (teamName) {
+          playerTeamMap.set(playerName.toLowerCase(), teamName);
+          for (const rp of rawProps) {
+            if (
+              rp.playerName.toLowerCase() === playerName.toLowerCase() &&
+              (!rp.team || rp.team.includes('/') || rp.team.includes('@'))
+            ) {
+              rp.team = teamName;
+            }
+          }
+        }
+
+        // If we already have a live sportsbook prop for this player + market, attach ESPN single-game leader baseline to it
         const existingLive = rawProps.find(
           (rp) =>
             rp.playerName.toLowerCase() === playerName.toLowerCase() &&
@@ -2500,7 +2558,10 @@ export async function fetchPlayerPropsBoard(options: {
         league: item.leagueName || item.domainLabel,
         playerId: inj.player.toLowerCase().replace(/\s+/g, '-'),
         playerName: inj.player,
-        team: inj.team || item.home?.name || '',
+        team:
+          inj.team ||
+          playerTeamMap.get(inj.player.toLowerCase()) ||
+          `${item.away?.abbr || item.away?.name || 'AWAY'}/${item.home?.abbr || item.home?.name || 'HOME'}`,
         position: 'INJ',
         injuryStatus: resolved.status,
         injuryDetail: resolved.detail,
@@ -2601,23 +2662,47 @@ export function filterPropsResponse(
     return res;
   }
 
+  const teamTerms = tLow
+    ? tLow
+        .split(/\s*(?:@|vs\.?|versus|\/)\s*/i)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2)
+    : [];
+
   // Filter BEFORE slicing to 60 so queried players/teams are never dropped by the board cap
   const byEntity = fullProps.filter((pr) => {
     if (pLow && !pr.playerName.toLowerCase().includes(pLow)) return false;
-    if (
-      tLow &&
-      !pr.team.toLowerCase().includes(tLow) &&
-      !(pr.eventName || '').toLowerCase().includes(tLow)
-    ) {
-      return false;
+    if (teamTerms.length > 0) {
+      const prTeam = pr.team.toLowerCase();
+      const prEv = (pr.eventName || '').toLowerCase();
+      const matchedTeam = teamTerms.some((term) => prTeam.includes(term) || prEv.includes(term));
+      if (!matchedTeam) return false;
     }
     return true;
   });
+
+  const filteredInjuries =
+    pLow || teamTerms.length > 0
+      ? (res.officialInjuries || []).filter((inj) => {
+          if (pLow && !inj.playerName.toLowerCase().includes(pLow)) return false;
+          if (teamTerms.length > 0) {
+            const injTeam = inj.team.toLowerCase();
+            return teamTerms.some(
+              (term) =>
+                injTeam.includes(term) ||
+                term.includes(injTeam) ||
+                teamsMatchStrict(inj.team, term)
+            );
+          }
+          return true;
+        })
+      : res.officialInjuries;
 
   if (!hasMarketFilter) {
     return {
       ...res,
       props: byEntity.slice(0, 60),
+      officialInjuries: filteredInjuries,
     };
   }
 
@@ -2636,6 +2721,7 @@ export function filterPropsResponse(
     return {
       ...res,
       props: exactMatches.slice(0, 60),
+      officialInjuries: filteredInjuries,
     };
   }
 
@@ -2654,6 +2740,7 @@ export function filterPropsResponse(
     return {
       ...res,
       props: mainLineFallback.slice(0, 60),
+      officialInjuries: filteredInjuries,
       fallbackUsed: true,
       fallbackNote: note,
       sourceNote: `${res.sourceNote} | Fallback: ${note}`,
@@ -2675,6 +2762,7 @@ export function filterPropsResponse(
     return {
       ...res,
       props: entityAnyPriced,
+      officialInjuries: filteredInjuries,
       fallbackUsed: true,
       fallbackNote: note,
       sourceNote: `${res.sourceNote} | Fallback: ${note}`,
@@ -2684,6 +2772,7 @@ export function filterPropsResponse(
   return {
     ...res,
     props: byEntity.slice(0, 60),
+    officialInjuries: filteredInjuries,
   };
 }
 
@@ -2697,7 +2786,7 @@ export async function fetchCrossVenueFutures(query?: string | null): Promise<Fut
   const cached = getCached<FuturesDivergenceResponse>(cacheKey);
   if (cached.hit && cached.value) return cached.value;
 
-  const [polyRes, kalshiRes, workerMarkets, bookFutures] = await Promise.all([
+  const [polyRes, kalshiRes, bookFutures] = await Promise.all([
     guardedFetchJson<Array<Record<string, unknown>>>({
       circuitKey: 'polymarket_gamma',
       source: 'Polymarket Gamma API (Public)',
@@ -2716,21 +2805,17 @@ export async function fetchCrossVenueFutures(query?: string | null): Promise<Fut
       url: 'https://api.elections.kalshi.com/trade-api/v2/markets?status=open&limit=40',
       timeoutMs: 6500,
     }),
-    fetchWorkerPredictions({ domain: 'markets', limit: 40 }).catch(() => ({
-      items: [] as PredictionItem[],
-    })),
     fetchTheOddsApiV4Futures(recordAdapterTelemetry).catch(() => []),
   ]);
 
   const polyMarkets = Array.isArray(polyRes.data) ? polyRes.data : [];
   const kalshiMarkets = Array.isArray(kalshiRes.data?.markets) ? kalshiRes.data!.markets! : [];
-  const workerItems = Array.isArray(workerMarkets.items) ? workerMarkets.items : [];
 
   const inputs: Parameters<typeof analyzeCrossVenueFutures>[0] = [];
   const qLower = (query || '').trim().toLowerCase();
   let sportsbookFuturesMatched = 0;
 
-  // Build real Polymarket entries and cross-match against Kalshi, live sportsbook futures & BetsWorker
+  // Build real Polymarket entries and cross-match against Kalshi and verified championship outrights ONLY
   for (const pm of polyMarkets) {
     const question = String(pm.question || pm.title || '').trim();
     if (!question) continue;
@@ -2781,7 +2866,7 @@ export async function fetchCrossVenueFutures(query?: string | null): Promise<Fut
       }
     }
 
-    // Match against live sportsbook championship futures first, then BetsWorker
+    // Match strictly against verified sportsbook championship futures outrights (NEVER workerItems or synthetic fallbacks)
     const qLow = question.toLowerCase();
     const matchedFuture = bookFutures.find((bf) => {
       const outLow = bf.outcomeName.toLowerCase();
@@ -2798,17 +2883,6 @@ export async function fetchCrossVenueFutures(query?: string | null): Promise<Fut
     });
     if (matchedFuture) sportsbookFuturesMatched += 1;
 
-    const matchedWorker = !matchedFuture
-      ? workerItems.find((w) => {
-          const wt = w.name.toLowerCase();
-          return wt === qLow || qTokens.filter((t) => wt.includes(t)).length >= 3;
-        })
-      : undefined;
-
-    const bookProb = matchedFuture?.impliedProb ?? matchedWorker?.prediction?.prob ?? yesProb;
-    const bookOdds = matchedFuture?.americanOdds ?? matchedWorker?.prediction?.price ?? null;
-    const bookKey: BookKey = matchedFuture?.book ?? (matchedWorker ? 'espn' : 'fanduel');
-
     const isSports =
       Boolean(matchedFuture) ||
       /super bowl|nfl|nba|nhl|mlb|world series|stanley cup|champions league|premier league|mvp|heisman|ncaa|ufc|f1/i.test(
@@ -2819,9 +2893,9 @@ export async function fetchCrossVenueFutures(query?: string | null): Promise<Fut
       id: `xv-poly-${String(pm.id || inputs.length)}`,
       eventTitle: question,
       category: matchedFuture?.category || (isSports ? 'Sports Futures' : 'Macro / World Event'),
-      sportsbookBook: bookKey,
-      sportsbookOdds: bookOdds,
-      sportsbookProb: bookProb,
+      sportsbookBook: matchedFuture?.book ?? null,
+      sportsbookOdds: matchedFuture?.americanOdds ?? null,
+      sportsbookProb: matchedFuture?.impliedProb ?? null,
       polymarketProb: yesProb,
       polymarketLiquidityUsd: Number.isFinite(liquidity) ? Math.round(liquidity) : 0,
       polymarketUrl: slug ? `https://polymarket.com/event/${slug}` : null,
@@ -2856,9 +2930,9 @@ export async function fetchCrossVenueFutures(query?: string | null): Promise<Fut
       category:
         matchedFuture?.category ||
         (/nfl|nba|nhl|mlb|super bowl|ncaa/i.test(title) ? 'Sports Futures' : 'Event Contract'),
-      sportsbookBook: matchedFuture?.book || 'espn',
+      sportsbookBook: matchedFuture?.book ?? null,
       sportsbookOdds: matchedFuture?.americanOdds ?? null,
-      sportsbookProb: matchedFuture?.impliedProb ?? kProb,
+      sportsbookProb: matchedFuture?.impliedProb ?? null,
       kalshiProb: kProb,
       kalshiLiquidityUsd: Number.isFinite(kLiq) ? Math.round(kLiq) : 0,
       kalshiUrl:
@@ -3016,7 +3090,14 @@ export async function fetchAttributedNewsCatalysts(options?: {
     }> = [];
 
     for (const item of workerPreds.items || []) {
-      const moveTs = item.prediction?.updated || Date.parse(item.updated) || null;
+      // Only populate moveTs if an actual line/price movement timestamp is recorded on the event;
+      // NEVER stamp the batch poll clock (item.prediction.updated / item.updated) onto static lines.
+      const recordedMoveTs =
+        (item.context as { lineMoveTs?: number | null } | undefined)?.lineMoveTs ?? null;
+      const moveTs =
+        typeof recordedMoveTs === 'number' && Number.isFinite(recordedMoveTs)
+          ? recordedMoveTs
+          : null;
       const startTs = item.startTs ?? (item.start ? Date.parse(item.start) : null);
       const eventPlayers = (item.context?.injuries || [])
         .map((inj) => inj.player || '')
@@ -3042,7 +3123,7 @@ export async function fetchAttributedNewsCatalysts(options?: {
       }
     }
 
-    // Prepend confirmed official league injury/availability catalysts (strict same-domain matching)
+    // Build stratified catalysts: preserve both confirmed official/ESPN reports and unconfirmed media/beat rumors
     const officialInjuryCatalysts: NewsCatalystAttribution[] = rtInjuries
       .filter((inj) => inj.status === 'OUT' || inj.status === 'DOUBTFUL' || inj.status === 'QUESTIONABLE')
       .slice(0, 12)
@@ -3052,9 +3133,13 @@ export async function fetchAttributedNewsCatalysts(options?: {
             (!m.domain || !inj.domain || m.domain.toLowerCase() === inj.domain.toLowerCase()) &&
             m.teams.some((t) => teamNamesMatch(t, inj.team))
         );
+        const authenticMoveTs =
+          matchedMove?.moveTs != null && inj.updatedAt != null && matchedMove.moveTs > inj.updatedAt
+            ? matchedMove.moveTs
+            : null;
         const lagSec =
-          matchedMove?.moveTs && inj.updatedAt
-            ? Math.round((matchedMove.moveTs - inj.updatedAt) / 1000)
+          authenticMoveTs != null && inj.updatedAt != null
+            ? Math.round((authenticMoveTs - inj.updatedAt) / 1000)
             : null;
         return {
           id: `rt-cat:${inj.league}:${inj.playerId}`,
@@ -3067,21 +3152,26 @@ export async function fetchAttributedNewsCatalysts(options?: {
           matchedEventId: matchedMove?.eventId || null,
           matchedEventName: matchedMove?.eventName || null,
           domain: inj.domain,
-          lineMoveTs: matchedMove?.moveTs || null,
+          lineMoveTs: authenticMoveTs,
           reactionSeconds: lagSec,
           catalystCategory: 'injury',
           summary: inj.detail || `${inj.playerName} official status: ${inj.status} (${inj.injury}).`,
         };
       });
 
-    catalysts = [
+    const attributedRss = attributeNewsCatalysts(rawHeadlines, lineMovements, {
+      referenceNowMs: Date.now(),
+      maxAgeDays: 14,
+      dropStale: true,
+    });
+    const confirmedItems = [
       ...officialInjuryCatalysts,
-      ...attributeNewsCatalysts(rawHeadlines, lineMovements, {
-        referenceNowMs: Date.now(),
-        maxAgeDays: 14,
-        dropStale: true,
-      }),
-    ].slice(0, 40);
+      ...attributedRss.filter((c) => c.confirmed),
+    ].slice(0, 20);
+    const unconfirmedMediaItems = attributedRss
+      .filter((c) => !c.confirmed)
+      .slice(0, 20);
+    catalysts = [...confirmedItems, ...unconfirmedMediaItems].slice(0, 40);
     setCached(cacheKey, catalysts, TIER_TTL_MS.FUTURES_NEWS);
   }
 

@@ -118,7 +118,10 @@ export function getReadOnlyPolicyRegistry(sportFilter?: RlSportKey | 'ALL'): Rea
     return {
       sport,
       status: 'DEPLOYED',
-      isolationKey: deployed.isolationKey,
+      isolationKey:
+        deployed.isolationKey === `${sport}::moneyline`
+          ? buildIsolationPartitionKey(sport, 'all')
+          : deployed.isolationKey,
       agentId: deployed.agentId,
       rewardObjective: deployed.rewardObjective,
       deployedAt: deployed.deployedAt,

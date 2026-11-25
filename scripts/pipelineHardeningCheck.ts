@@ -17,7 +17,7 @@ import {
   projectStreamMoverFromAudit,
   resolveSelectedMarketDevig,
 } from '../server/dvkMath.ts';
-import { attachSharpBenchmarksToItems } from '../server/multiTierFeeds.ts';
+import { attachSharpBenchmarksToItems, filterPropsResponse } from '../server/multiTierFeeds.ts';
 import { sanitizeIngestedBookQuote } from '../server/providerAdapters.ts';
 import {
   getGroundingCircuitState,
@@ -28,6 +28,10 @@ import {
 import { getEngineStatus } from '../server/intelligence.ts';
 import { enforceMarketIsolationOnItem, isPregameCutoffExpired } from '../src/lib/marketIsolation.ts';
 import { DEFAULT_CALIBRATION_TEMPERATURE } from '../src/lib/spec/devig.ts';
+import { evaluateMiddleEconomics, kalshiTradeFeeUsd } from '../src/lib/spec/arb.ts';
+import { buildIsolationPartitionKey } from '../src/lib/rl/replayBuffer.ts';
+import { parseIntent, partitionNewsCatalysts } from '../server/chatbotAgent.ts';
+import { analyzeCrossVenueFutures } from '../server/predictionsQuant.ts';
 import { __internals as workerInternals } from '../bets_worker.js';
 
 function makeAnonItem(overrides: Partial<PredictionItem> = {}): PredictionItem {
@@ -684,6 +688,142 @@ console.log('=== Pipeline Hardening Check (Anonymized Team A vs Team B) ===');
   );
 
   console.log('✓ Item 5 PASSED: Calibrated base weights/temperature & damped blowout margin compression');
+}
+
+// ---------------------------------------------------------------------------
+// ITEM 7: Intent Routing, Stratified News, Scoped Injuries, Futures Quarantine,
+//         Middle Economics, Kalshi Fee Schedule & RL Partition Keys
+// ---------------------------------------------------------------------------
+{
+  // 7a. Pre-game audit with "live injury/news catalysts" must NOT trip live_inplay and MUST keep bypassDirectionalGates = false
+  const auditIntent = parseIntent(
+    'Audit Buffalo Bills @ Kansas City Chiefs — check weather, live injury/news catalysts, and sharp consensus. Should I bet Chiefs -2.5 or pass?'
+  );
+  assert.equal(
+    auditIntent.domains.includes('live_inplay'),
+    false,
+    '"live injury/news catalysts" must not route into live_inplay'
+  );
+  assert.equal(
+    auditIntent.bypassDirectionalGates,
+    false,
+    'Single-event "Audit ... Should I bet ... or pass?" must route through runDvkChat (bypassDirectionalGates = false)'
+  );
+  assert.equal(auditIntent.responseMode, 'deep_research');
+
+  // 7b. RL policy query routes to rl_policy without defaulting to odds_arb
+  const rlIntent = parseIntent('What RL/GBDT policies are deployed right now and what are top RL signals?');
+  assert.ok(rlIntent.domains.includes('rl_policy'), 'RL query must include rl_policy domain');
+  assert.equal(rlIntent.domains.includes('odds_arb'), false, 'RL query must not default to odds_arb');
+
+  // 7c. Stratified news partitioning prevents official items from crowding out 100% of media rumors
+  const nowMs = Date.now();
+  const fakeCats = [
+    ...Array.from({ length: 12 }, (_, i) => ({
+      id: `off-${i}`,
+      headline: `Official injury report ${i}`,
+      source: 'ESPN',
+      sourceType: 'official_league' as const,
+      publishedAt: nowMs,
+      domain: 'nfl',
+      matchedEventId: null,
+      matchedEventName: null,
+      catalystCategory: 'injury' as const,
+      summary: `Official injury update ${i}`,
+      lineMoveTs: null,
+      reactionSeconds: null,
+      confirmed: true,
+      url: null,
+    })),
+    ...Array.from({ length: 4 }, (_, i) => ({
+      id: `rumor-${i}`,
+      headline: `Beat reporter rumor ${i}`,
+      source: 'BeatFeed',
+      sourceType: 'rss_media' as const,
+      publishedAt: nowMs,
+      domain: 'nfl',
+      matchedEventId: null,
+      matchedEventName: null,
+      catalystCategory: 'market_news' as const,
+      summary: `Beat reporter rumor summary ${i}`,
+      lineMoveTs: null,
+      reactionSeconds: null,
+      confirmed: false,
+      url: null,
+    })),
+  ];
+  const stratified = partitionNewsCatalysts(fakeCats, 6);
+  assert.equal(stratified.totalRetrieved, 16);
+  assert.equal(stratified.confirmedOfficialCount, 12);
+  assert.equal(stratified.unconfirmedMediaCount, 4);
+  assert.equal(stratified.unconfirmedMedia.length, 4, 'Stratified partition must preserve all unconfirmed media rumors up to bucket limit');
+  assert.ok(stratified.catalysts.some((c) => !c.confirmed), 'Sampled catalysts must include unconfirmed media rumors');
+
+  // 7d. Scoped injury filter never falls back to unrelated Arizona Cardinals rows when 0 injuries match
+  const mockPropsBoard = {
+    ok: true,
+    generatedAt: new Date().toISOString(),
+    domain: 'nfl',
+    sourceNote: 'test',
+    props: [],
+    officialInjuries: [
+      {
+        playerId: 'az-1',
+        playerName: 'Unrelated Cardinal',
+        team: 'Arizona Cardinals',
+        league: 'NFL',
+        domain: 'nfl',
+        position: 'WR',
+        status: 'OUT' as const,
+        injury: 'Knee',
+        detail: 'Knee injury',
+        updatedAt: nowMs,
+        sourceProvider: 'ESPN Injuries',
+      },
+    ],
+    telemetry: [],
+    disclaimer: 'test',
+  };
+  const scopedInjRes = filterPropsResponse(mockPropsBoard, [], null, 'Buffalo Bills @ Kansas City Chiefs', null, null);
+  assert.equal(
+    scopedInjRes.officialInjuries?.length ?? 0,
+    0,
+    'Scoped team injury filter must return [] rather than unrelated Arizona Cardinals rows'
+  );
+
+  // 7e. Cross-venue futures without matched sportsbook outright must emit null/false instead of synthetic fallback odds
+  const unmatchedFutures = analyzeCrossVenueFutures([
+    {
+      id: 'poly-unmatched',
+      eventTitle: 'Will Team A win Championship?',
+      category: 'Futures',
+      polymarketProb: 0.25,
+      polymarketLiquidityUsd: 100_000,
+      kalshiProb: 0.24,
+      kalshiLiquidityUsd: 50_000,
+      sportsbookProb: null,
+      sportsbookOdds: null,
+      sportsbookBook: null,
+    },
+  ]);
+  assert.equal(unmatchedFutures.length, 1);
+  assert.equal(unmatchedFutures[0].sportsbookProb, null);
+  assert.equal(unmatchedFutures[0].divergencePts, null);
+  assert.equal(unmatchedFutures[0].flaggedDivergence, false);
+  assert.equal(unmatchedFutures[0].arbAvailable, false);
+
+  // 7f. Middle economics, Kalshi quadratic fee schedule, and RL partition key alignment
+  const doubleWin = evaluateMiddleEconomics({ decimalA: 1.87, decimalB: 1.909, gapPoints: 1.0 });
+  const winPush = evaluateMiddleEconomics({ decimalA: 1.87, decimalB: 1.87, gapPoints: 0.5, pushLeg: 'B' });
+  assert.equal(doubleWin?.windowType, 'double_win');
+  assert.equal(doubleWin?.breakevenWindowProbPct, 5.86);
+  assert.equal(winPush?.windowType, 'win_push');
+  assert.equal(winPush?.breakevenWindowProbPct, 13);
+  assert.equal(kalshiTradeFeeUsd(100, 0.5, 'taker', 1), 1.75);
+  assert.equal(kalshiTradeFeeUsd(100, 0.5, 'maker', 1), 0.4375);
+  assert.equal(buildIsolationPartitionKey('NFL', 'all'), 'NFL::all');
+
+  console.log('✓ Item 7 PASSED: Intent routing, stratified news, scoped injuries, futures quarantine, middle/fee kernels & RL partition keys');
 }
 
 console.log('\nALL HARDENING CHECKS PASSED.');

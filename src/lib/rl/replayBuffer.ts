@@ -12,7 +12,11 @@ import {
 } from './types.ts';
 
 export function buildIsolationPartitionKey(sport: RlSportKey, marketType: string): string {
-  const normMarket = normalizeIngestedMarketType(marketType, { domain: sport.toLowerCase() });
+  const trimmed = String(marketType || '').trim().toLowerCase();
+  if (!trimmed || trimmed === 'all') {
+    return `${sport}::all`;
+  }
+  const normMarket = normalizeIngestedMarketType(trimmed, { domain: sport.toLowerCase() });
   return `${sport}::${normMarket}`;
 }
 

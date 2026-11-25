@@ -20,7 +20,7 @@ export const BOOK_LABELS: Record<BookKey, string> = {
   sgo_fair: 'SGO Fair Consensus',
   prizepicks: 'PrizePicks',
   underdog: 'Underdog',
-  espn: 'ESPN BET / Odds',
+  espn: 'ESPN Scoreboard Consensus',
 };
 
 export interface TwoWayPrice {
@@ -328,9 +328,9 @@ export interface CrossVenueMarket {
   id: string;
   eventTitle: string;
   category: string;
-  sportsbookBook: BookKey;
+  sportsbookBook: BookKey | null;
   sportsbookOdds: number | null;
-  sportsbookProb: number;
+  sportsbookProb: number | null;
   polymarketProb?: number;
   polymarketLiquidityUsd?: number;
   polymarketUrl?: string | null;
@@ -338,7 +338,7 @@ export interface CrossVenueMarket {
   kalshiLiquidityUsd?: number;
   kalshiUrl?: string | null;
   predictionVenueUsed?: 'polymarket' | 'kalshi' | 'both' | 'none';
-  divergencePts: number;
+  divergencePts: number | null;
   liquidityUsd: number;
   arbAvailable: boolean;
   flaggedDivergence: boolean;
@@ -429,6 +429,11 @@ export interface MiddleOpportunity {
   holdCostPct: number;
   stakeA100: number;
   stakeB100: number;
+  windowType?: 'double_win' | 'win_push';
+  missLossWorst?: number;
+  windowNetProfit?: number;
+  breakevenWindowProbPct?: number;
+  feasibilityScore?: number;
   middleWindowText: string;
 }
 

@@ -777,7 +777,7 @@ export async function fetchSportsGameOddsBundle(
                   ? homeTeam
                   : teamId && ev.teams?.away?.teamID === teamId
                     ? awayTeam
-                    : String(playerMeta.teamName || homeTeam);
+                    : String(playerMeta.teamName || `${awayTeam}/${homeTeam}`);
               const position = String(playerMeta.position || 'PLY');
               const marketType = normalizePropMarketType(statId);
               const fairDec = americanToDecimalLocal(fairOdds);
@@ -1347,7 +1347,7 @@ export async function fetchOddsApiIoBundle(
                       league: domainToDisplayLeague(dom),
                       playerId: label.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
                       playerName: label,
-                      team: homeTeam,
+                      team: String(row?.team || `${awayTeam}/${homeTeam}`),
                       position: 'PLY',
                       injuryStatus: 'ACTIVE',
                       marketType,
@@ -1566,7 +1566,7 @@ export async function fetchTheOddsApiV4Props(
               league: domainToDisplayLeague(normalizedDomain),
               playerId: row.playerName.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
               playerName: row.playerName,
-              team: ev.home_team,
+              team: `${ev.away_team}/${ev.home_team}`,
               position: 'PLY',
               injuryStatus: 'ACTIVE',
               marketType: row.marketType,
@@ -1972,7 +1972,7 @@ export async function fetchGetOddsBundle(
                 league: sport,
                 playerId: playerName.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
                 playerName,
-                team: String(pr.team || home || sport),
+                team: String(pr.team || (away && home ? `${away}/${home}` : sport)),
                 position: String(pr.position || 'PLY'),
                 injuryStatus: 'ACTIVE',
                 marketType,

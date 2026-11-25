@@ -367,6 +367,22 @@ export const RULE_PROVENANCE: Record<string, Provenance> = {
     parity: 'reused',
     note: 'Asian quarter-line (±0.25, ±0.75) split settlement returning half_won / half_lost alongside full win/loss/push.',
   },
+  'arb.middle_economics': {
+    source: 'dvk',
+    repoRef: DVK,
+    locator: 'src/lib/spec/arb.ts:evaluateMiddleEconomics',
+    pinnedSha: 'house',
+    parity: 'reused',
+    note: 'Equalized-loss $100 cross-book middle economics distinguishing >=1.0-pt double_win windows from 0.5-pt win_push half-middles and break-even window hit rates.',
+  },
+  'futures.kalshi_fee': {
+    source: 'dvk',
+    repoRef: DVK,
+    locator: 'src/lib/spec/arb.ts:kalshiTradeFeeUsd',
+    pinnedSha: 'house',
+    parity: 'reused',
+    note: 'Kalshi quadratic event-contract fee schedule: ceil_centicent(multiplier * coeff * contracts * P * (1 - P)) with coeff 0.07 taker / 0.0175 maker.',
+  },
 } as const;
 
 export const HOUSE_GATES = {

@@ -18,6 +18,7 @@ import type {
   SharpRetailEdge,
 } from '../src/types/sports.ts';
 import type { WeatherContext } from '../src/types/prediction.ts';
+import { evaluateMiddleEconomics } from '../src/lib/spec/arb.ts';
 import { lostTruePrice } from '../src/lib/spec/clv.ts';
 import { devigAuto } from '../src/lib/spec/devig.ts';
 import { toDecimal } from '../src/lib/spec/oddsMath.ts';
@@ -113,10 +114,74 @@ const SHARP_BOOK_LABELS: Record<string, string> = {
   caesars: 'Caesars',
   pinnacle_mirror: 'Pinnacle',
   sgo_fair: 'SGO Fair',
-  espn: 'ESPN BET',
+  espn: 'ESPN Scoreboard Consensus',
   prizepicks: 'PrizePicks',
   underdog: 'Underdog',
 };
+
+const NFL_MARGIN_HIT_PCT: Record<number, number> = {
+  1: 4.2,
+  2: 2.8,
+  3: 15.0,
+  4: 4.8,
+  5: 3.2,
+  6: 5.2,
+  7: 9.2,
+  8: 3.0,
+  9: 2.3,
+  10: 5.5,
+  11: 2.2,
+  12: 2.0,
+  13: 2.0,
+  14: 4.5,
+  17: 3.2,
+};
+
+function computeMiddleFeasibilityScore(params: {
+  domain: string;
+  market: 'spread' | 'total';
+  lineA: number;
+  lineB: number;
+  windowType: 'double_win' | 'win_push';
+  breakevenWindowProbPct: number;
+}): number {
+  const d = (params.domain || '').toLowerCase();
+  const isFootball = d === 'nfl' || d === 'ncaaf';
+  const lowBound =
+    params.market === 'spread'
+      ? Math.min(-params.lineA, params.lineB)
+      : Math.min(params.lineA, params.lineB);
+  const highBound =
+    params.market === 'spread'
+      ? Math.max(-params.lineA, params.lineB)
+      : Math.max(params.lineA, params.lineB);
+
+  let estWindowHitPct = 0;
+  const startInt = Math.ceil(lowBound);
+  const endInt = Math.floor(highBound);
+  for (let m = startInt; m <= endInt; m++) {
+    const isStrictInterior = m > lowBound + 1e-6 && m < highBound - 1e-6;
+    const isPushBoundary =
+      Math.abs(m - lowBound) < 1e-6 || Math.abs(m - highBound) < 1e-6;
+    if (!isStrictInterior && !(params.windowType === 'win_push' && isPushBoundary)) {
+      continue;
+    }
+    if (params.market === 'spread' && isFootball) {
+      const absM = Math.abs(m);
+      const base = NFL_MARGIN_HIT_PCT[absM] ?? (absM <= 21 ? 1.8 : 0.9);
+      estWindowHitPct += d === 'ncaaf' ? base * 0.85 : base;
+    } else if (params.market === 'total' && isFootball) {
+      const nflKeyTotals = new Set([37, 40, 41, 43, 44, 45, 47, 48, 51, 54]);
+      estWindowHitPct += nflKeyTotals.has(m) ? 3.8 : 2.6;
+    } else if (d === 'nhl' || d === 'mlb' || d === 'soccer') {
+      estWindowHitPct += 11.0;
+    } else {
+      estWindowHitPct += 3.1;
+    }
+  }
+
+  return Number((estWindowHitPct - params.breakevenWindowProbPct).toFixed(2));
+}
 
 /**
  * Quarantine check for corrupted two-way moneyline pairs (e.g., team-prefix outcome
@@ -732,6 +797,28 @@ export function analyzeCrossBookEfficiency(params: {
             const decB = americanToDecimal(b.spread.awayPrice);
             if (decA && decB) {
               const split = computeStakeSplit100(decA, decB);
+              const pushLeg =
+                Math.abs(homePt % 1) < 1e-6 && Math.abs(awayPt % 1) > 1e-6
+                  ? 'A'
+                  : Math.abs(awayPt % 1) < 1e-6 && Math.abs(homePt % 1) > 1e-6
+                    ? 'B'
+                    : null;
+              const econ = evaluateMiddleEconomics({
+                decimalA: decA,
+                decimalB: decB,
+                gapPoints,
+                pushLeg,
+              });
+              const feasibilityScore = econ
+                ? computeMiddleFeasibilityScore({
+                    domain: params.domain,
+                    market: 'spread',
+                    lineA: homePt,
+                    lineB: awayPt,
+                    windowType: econ.windowType,
+                    breakevenWindowProbPct: econ.breakevenWindowProbPct,
+                  })
+                : undefined;
               middles.push({
                 id: `mid-sp-${params.eventId}-${a.book}-${b.book}-${homePt}-${awayPt}`,
                 eventId: params.eventId,
@@ -750,8 +837,17 @@ export function analyzeCrossBookEfficiency(params: {
                 priceB: b.spread.awayPrice,
                 gapPoints,
                 holdCostPct: Number(((split.impliedSum - 1) * 100).toFixed(2)),
-                stakeA100: split.stakeA,
-                stakeB100: split.stakeB,
+                stakeA100: econ ? econ.stakeA100 : split.stakeA,
+                stakeB100: econ ? econ.stakeB100 : split.stakeB,
+                ...(econ
+                  ? {
+                      windowType: econ.windowType,
+                      missLossWorst: econ.missLossWorst,
+                      windowNetProfit: econ.windowNetProfit,
+                      breakevenWindowProbPct: econ.breakevenWindowProbPct,
+                      feasibilityScore,
+                    }
+                  : {}),
                 middleWindowText: `${gapPoints} pt spread middle (${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt} vs ${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt})`,
               });
             }
@@ -790,6 +886,28 @@ export function analyzeCrossBookEfficiency(params: {
             const decB = americanToDecimal(a.spread.awayPrice);
             if (decA && decB) {
               const split = computeStakeSplit100(decA, decB);
+              const pushLeg =
+                Math.abs(homePt % 1) < 1e-6 && Math.abs(awayPt % 1) > 1e-6
+                  ? 'A'
+                  : Math.abs(awayPt % 1) < 1e-6 && Math.abs(homePt % 1) > 1e-6
+                    ? 'B'
+                    : null;
+              const econ = evaluateMiddleEconomics({
+                decimalA: decA,
+                decimalB: decB,
+                gapPoints,
+                pushLeg,
+              });
+              const feasibilityScore = econ
+                ? computeMiddleFeasibilityScore({
+                    domain: params.domain,
+                    market: 'spread',
+                    lineA: homePt,
+                    lineB: awayPt,
+                    windowType: econ.windowType,
+                    breakevenWindowProbPct: econ.breakevenWindowProbPct,
+                  })
+                : undefined;
               middles.push({
                 id: `mid-sp-${params.eventId}-${b.book}-${a.book}-${homePt}-${awayPt}`,
                 eventId: params.eventId,
@@ -808,8 +926,17 @@ export function analyzeCrossBookEfficiency(params: {
                 priceB: a.spread.awayPrice,
                 gapPoints,
                 holdCostPct: Number(((split.impliedSum - 1) * 100).toFixed(2)),
-                stakeA100: split.stakeA,
-                stakeB100: split.stakeB,
+                stakeA100: econ ? econ.stakeA100 : split.stakeA,
+                stakeB100: econ ? econ.stakeB100 : split.stakeB,
+                ...(econ
+                  ? {
+                      windowType: econ.windowType,
+                      missLossWorst: econ.missLossWorst,
+                      windowNetProfit: econ.windowNetProfit,
+                      breakevenWindowProbPct: econ.breakevenWindowProbPct,
+                      feasibilityScore,
+                    }
+                  : {}),
                 middleWindowText: `${gapPoints} pt spread middle (${params.homeName} ${homePt > 0 ? `+${homePt}` : homePt} vs ${params.awayName} ${awayPt > 0 ? `+${awayPt}` : awayPt})`,
               });
             }
@@ -872,6 +999,28 @@ export function analyzeCrossBookEfficiency(params: {
             const decB = americanToDecimal(high.total.underPrice);
             if (gapPoints > 0 && gapPoints <= maxTotalGap && decA && decB) {
               const split = computeStakeSplit100(decA, decB);
+              const pushLeg =
+                Math.abs(lowPt % 1) < 1e-6 && Math.abs(highPt % 1) > 1e-6
+                  ? 'A'
+                  : Math.abs(highPt % 1) < 1e-6 && Math.abs(lowPt % 1) > 1e-6
+                    ? 'B'
+                    : null;
+              const econ = evaluateMiddleEconomics({
+                decimalA: decA,
+                decimalB: decB,
+                gapPoints,
+                pushLeg,
+              });
+              const feasibilityScore = econ
+                ? computeMiddleFeasibilityScore({
+                    domain: params.domain,
+                    market: 'total',
+                    lineA: lowPt,
+                    lineB: highPt,
+                    windowType: econ.windowType,
+                    breakevenWindowProbPct: econ.breakevenWindowProbPct,
+                  })
+                : undefined;
               middles.push({
                 id: `mid-tot-${params.eventId}-${low.book}-${high.book}-${lowPt}-${highPt}`,
                 eventId: params.eventId,
@@ -890,8 +1039,17 @@ export function analyzeCrossBookEfficiency(params: {
                 priceB: high.total.underPrice,
                 gapPoints,
                 holdCostPct: Number(((split.impliedSum - 1) * 100).toFixed(2)),
-                stakeA100: split.stakeA,
-                stakeB100: split.stakeB,
+                stakeA100: econ ? econ.stakeA100 : split.stakeA,
+                stakeB100: econ ? econ.stakeB100 : split.stakeB,
+                ...(econ
+                  ? {
+                      windowType: econ.windowType,
+                      missLossWorst: econ.missLossWorst,
+                      windowNetProfit: econ.windowNetProfit,
+                      breakevenWindowProbPct: econ.breakevenWindowProbPct,
+                      feasibilityScore,
+                    }
+                  : {}),
                 middleWindowText: `${gapPoints} pt total middle (Over ${lowPt} vs Under ${highPt})`,
               });
             }
@@ -918,7 +1076,12 @@ export function analyzeCrossBookEfficiency(params: {
   }
 
   arbs.sort((x, y) => y.roiPct - x.roiPct);
-  middles.sort((x, y) => y.gapPoints - x.gapPoints || x.holdCostPct - y.holdCostPct);
+  middles.sort(
+    (x, y) =>
+      (y.feasibilityScore ?? -999) - (x.feasibilityScore ?? -999) ||
+      y.gapPoints - x.gapPoints ||
+      x.holdCostPct - y.holdCostPct
+  );
   nearArbs.sort((x, y) => x.impliedSum - y.impliedSum);
   sharpEdges.sort((x, y) => x.edgeVsSharpPts - y.edgeVsSharpPts);
 
@@ -1066,7 +1229,11 @@ export function analyzeLiveState(
   }
 
   const pregameTotal = options?.pregameTotal ?? liveState.pregameTotal ?? bookQuote?.openLine?.total ?? null;
-  const liveTotal = options?.liveTotal ?? liveState.liveTotal ?? bookQuote?.total?.point ?? null;
+  // Pregame events must NEVER populate liveTotal or totalDivergencePts so line-shopping deltas never masquerade as in-play swings
+  const liveTotal =
+    liveState.state === 'in'
+      ? (options?.liveTotal ?? liveState.liveTotal ?? bookQuote?.total?.point ?? null)
+      : null;
 
   let paceAdjustedTotal: number | null = null;
   let totalDivergencePts: number | null = null;
@@ -1136,11 +1303,11 @@ export function evaluatePlayerProps(
     const voidUsageRisk =
       prop.injuryStatus !== 'ACTIVE' && prop.injuryStatus !== 'PROBABLE';
     if (prop.injuryStatus === 'OUT') {
-      riskFlags.push('VOID RISK: Player listed OUT on injury report.');
+      riskFlags.push('VOID RISK: Player listed OUT on injury report (0-snap pre-game inactives void prop legs per house rules).');
     } else if (prop.injuryStatus === 'DOUBTFUL') {
-      riskFlags.push('VOID/USAGE RISK: Player listed DOUBTFUL.');
+      riskFlags.push('VOID/USAGE RISK: Player listed DOUBTFUL (0 snaps voids prop; >=1 snap settles Overs as loss on exit).');
     } else if (prop.injuryStatus === 'QUESTIONABLE') {
-      riskFlags.push('USAGE RISK: Player listed QUESTIONABLE; snap count or late scratch risk.');
+      riskFlags.push('USAGE RISK: Player listed QUESTIONABLE (active >=1 snap settles Overs as loss on early injury exit; pre-game inactive 0 snaps voids).');
     }
 
     const weatherSensitiveMarket = /passing|receiving|receptions|kick|fg/i.test(prop.marketType);
@@ -1396,6 +1563,14 @@ export function evaluatePropsAndSgp(params: {
           `Mild negative correlation (${a.label} + ${b.label}): same-team receivers share finite target distribution unless total explodes.`
         );
       }
+
+      // Same-team RB1 + RB2 Anytime TD => touch-competing goal-line cannibalization
+      if (sameTeam && ta.role === 'td' && tb.role === 'td' && ta.direction !== 'under' && tb.direction !== 'under') {
+        negativeScore += 0.06;
+        correlationNotes.push(
+          `Mild negative correlation (${a.label} + ${b.label}): same-team Anytime TD pairs compete for finite red-zone carries and goal-line touches.`
+        );
+      }
     }
   }
 
@@ -1451,6 +1626,9 @@ export function evaluatePropsAndSgp(params: {
       ? Number(params.quotedSgpDecimal.toFixed(3))
       : undefined;
 
+  const naturalCompressionPct = Number(
+    Math.max(0, ((uncorrelatedCombinedDecimal - estimatedTrueJointDecimal) / uncorrelatedCombinedDecimal) * 100).toFixed(1)
+  );
   let correlationTaxPct: number;
   let taxMethod: SgpEvaluation['taxMethod'];
   if (quotedSgpDecimal != null) {
@@ -1458,15 +1636,27 @@ export function evaluatePropsAndSgp(params: {
       (((uncorrelatedCombinedDecimal - quotedSgpDecimal) / uncorrelatedCombinedDecimal) * 100).toFixed(1)
     );
     taxMethod = 'live_book_vig';
+    if (netDelta > 0.03) {
+      const excessBookHoldPct = Number((correlationTaxPct - naturalCompressionPct).toFixed(1));
+      correlationNotes.push(
+        `Price decomposition: positive correlation compresses fair joint odds from ${uncorrelatedCombinedDecimal.toFixed(2)}x to ${estimatedTrueJointDecimal.toFixed(2)}x (~${naturalCompressionPct}% fair compression because P(A∩B) > P(A)·P(B)), leaving ${excessBookHoldPct}% excess sportsbook SGP hold vs. quoted ${quotedSgpDecimal.toFixed(2)}x.`
+      );
+    }
   } else {
     // Explicit heuristic correlation haircut estimate (never represented as live-quoted book vig)
     const directionalHaircutPct = Math.max(0, (1 - corrMultiplier) * 100);
     correlationTaxPct = Number(directionalHaircutPct.toFixed(1));
     taxMethod = 'heuristic_estimate';
     correlationNotes.push(
-      'Heuristic correlation estimate only (no live SGP slip price supplied); supply live SGP decimal odds to measure true book vig.'
+      netDelta > 0.03
+        ? `Fair positive-correlation compression (~${naturalCompressionPct}% reduction from independent ${uncorrelatedCombinedDecimal.toFixed(2)}x to fair ${estimatedTrueJointDecimal.toFixed(2)}x because P(A∩B) > P(A)·P(B)) — supply the book's quoted SGP odds to measure excess sportsbook SGP hold/tax.`
+        : 'Heuristic correlation estimate only (no live SGP slip price supplied); supply live SGP decimal odds to measure true book hold/vig.'
     );
   }
+
+  voidAndWeatherFlags.push(
+    'Settlement mechanics: pre-game inactives (0 snaps) void that leg and reprice/void the SGP per house rules, whereas active players taking >=1 snap settle Overs/Milestones as losses on in-game injury exits.'
+  );
 
   return {
     evaluatedProps,
@@ -1754,11 +1944,13 @@ export function attributeNewsCatalysts(
       continue;
     }
 
-    const lineMoveTs = matched?.moveTs ?? null;
+    const rawMoveTs = matched?.moveTs ?? null;
+    let lineMoveTs: number | null = null;
     let reactionSeconds: number | null = null;
-    if (publishedAt != null && lineMoveTs != null) {
-      const deltaSec = Math.round((lineMoveTs - publishedAt) / 1000);
-      if (Math.abs(deltaSec) <= 48 * 3600) {
+    if (publishedAt != null && rawMoveTs != null && rawMoveTs > publishedAt) {
+      const deltaSec = Math.round((rawMoveTs - publishedAt) / 1000);
+      if (deltaSec > 0 && deltaSec <= 48 * 3600) {
+        lineMoveTs = rawMoveTs;
         reactionSeconds = deltaSec;
       }
     }
@@ -1914,9 +2106,9 @@ export function analyzeCrossVenueFutures(
     id: string;
     eventTitle: string;
     category: string;
-    sportsbookBook: BookKey;
+    sportsbookBook: BookKey | null;
     sportsbookOdds: number | null;
-    sportsbookProb: number;
+    sportsbookProb: number | null;
     polymarketProb?: number;
     polymarketLiquidityUsd?: number;
     polymarketUrl?: string | null;
@@ -1932,7 +2124,7 @@ export function analyzeCrossVenueFutures(
       const hasPoly = m.polymarketProb != null && Number.isFinite(m.polymarketProb);
       const hasKalshi = m.kalshiProb != null && Number.isFinite(m.kalshiProb);
 
-      let venueProb = m.sportsbookProb;
+      let venueProb: number | null = null;
       let predictionVenueUsed: CrossVenueMarket['predictionVenueUsed'] = 'none';
       if (hasPoly && hasKalshi) {
         venueProb = (m.polymarketProb! + m.kalshiProb!) / 2;
@@ -1945,36 +2137,68 @@ export function analyzeCrossVenueFutures(
         predictionVenueUsed = 'kalshi';
       }
 
+      // Assert mathematical parity between verified sportsbook outright odds and implied probability.
+      const rawOddsImplied = americanToRawImplied(m.sportsbookOdds);
+      const hasValidSportsbookMatch =
+        m.sportsbookOdds != null &&
+        m.sportsbookProb != null &&
+        Number.isFinite(m.sportsbookProb) &&
+        m.sportsbookProb > 0 &&
+        m.sportsbookProb < 1 &&
+        rawOddsImplied != null &&
+        Math.abs(rawOddsImplied - m.sportsbookProb) <= 0.03;
+
+      const cleanBook: BookKey | null = hasValidSportsbookMatch ? m.sportsbookBook : null;
+      const cleanBookOdds: number | null = hasValidSportsbookMatch ? m.sportsbookOdds : null;
+      const cleanBookProb: number | null = hasValidSportsbookMatch
+        ? Number(m.sportsbookProb!.toFixed(4))
+        : null;
+
       const liquidityUsd = Math.round(
         (m.polymarketLiquidityUsd || 0) + (m.kalshiLiquidityUsd || 0)
       );
-      const divergencePts = Number(((venueProb - m.sportsbookProb) * 100).toFixed(2));
+      const divergencePts =
+        hasValidSportsbookMatch && cleanBookProb != null && venueProb != null
+          ? Number(((venueProb - cleanBookProb) * 100).toFixed(2))
+          : null;
       const flaggedDivergence =
+        hasValidSportsbookMatch &&
+        divergencePts != null &&
         predictionVenueUsed !== 'none' &&
         Math.abs(divergencePts) >= QUANT_CONSTANTS.CROSS_VENUE_DIVERGENCE_PTS &&
         liquidityUsd >= QUANT_CONSTANTS.CROSS_VENUE_MIN_LIQUIDITY_USD;
 
-      // Cross-venue arb requires meaningful positive spread above fees/slippage (~2.5 pts buffer)
       const arbAvailable =
+        hasValidSportsbookMatch &&
+        divergencePts != null &&
         predictionVenueUsed !== 'none' &&
         Math.abs(divergencePts) >= 4.5 &&
         liquidityUsd >= QUANT_CONSTANTS.CROSS_VENUE_MIN_LIQUIDITY_USD;
 
-      const feeParts: string[] = [];
-      if (hasPoly) feeParts.push('Polymarket: ~0% maker / low taker spread + Polygon USDC gas/FX');
-      if (hasKalshi) feeParts.push('Kalshi: CFTC exchange fee (~0.7%–3.5% effective on contract profit)');
-      feeParts.push('Sportsbook: embedded multi-way futures hold (~12%–25% overround)');
+      const feeParts: string[] = [
+        'Sportsbook: embedded multi-way outright overround (12%–25%) & ~10%–20% early cash-out haircuts under state gaming commissions (e.g., ADG)',
+      ];
+      if (hasKalshi) {
+        feeParts.push(
+          'Kalshi: CFTC federal event-contract quadratic taker fees (~0.63%–3.5% of stake via ceil(0.07×C×P×(1−P)), $0 settlement/ACH)'
+        );
+      }
+      if (hasPoly) {
+        feeParts.push(
+          'Polymarket: Polymarket US CFTC-regulated USD rails (tiered quadratic taker fees + maker rebates) vs. Polymarket international Polygon USDC CLOB (~0% maker / low spread + gas/FX; verify order-book exit liquidity prior to resolution)'
+        );
+      }
 
       const settlementNote =
-        'Verify settlement rules: prediction markets resolve strictly on official league/championship oracle criteria (no dead-heat/push rules), whereas sportsbooks follow house futures dead-heat and void policies.';
+        'Regulatory & settlement split: US sportsbooks settle under state gaming commission rules (e.g., ADG) with house dead-heat/void rules and early cash-out haircuts, whereas Kalshi & Polymarket US operate under federal CFTC event-contract jurisdiction resolving strictly on official championship oracle criteria.';
 
       return {
         id: m.id,
         eventTitle: m.eventTitle,
         category: m.category,
-        sportsbookBook: m.sportsbookBook,
-        sportsbookOdds: m.sportsbookOdds,
-        sportsbookProb: Number(m.sportsbookProb.toFixed(4)),
+        sportsbookBook: cleanBook,
+        sportsbookOdds: cleanBookOdds,
+        sportsbookProb: cleanBookProb,
         polymarketProb: hasPoly ? Number(m.polymarketProb!.toFixed(4)) : undefined,
         polymarketLiquidityUsd: m.polymarketLiquidityUsd,
         polymarketUrl: m.polymarketUrl ?? null,
@@ -1991,7 +2215,12 @@ export function analyzeCrossVenueFutures(
         updatedAt: m.updatedAt ?? now,
       };
     })
-    .sort((a, b) => Math.abs(b.divergencePts) - Math.abs(a.divergencePts));
+    .sort((a, b) => {
+      const da = a.divergencePts != null ? Math.abs(a.divergencePts) : -1;
+      const db = b.divergencePts != null ? Math.abs(b.divergencePts) : -1;
+      if (db !== da) return db - da;
+      return b.liquidityUsd - a.liquidityUsd;
+    });
 }
 
 // ============================================================================

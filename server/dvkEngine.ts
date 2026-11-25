@@ -566,9 +566,13 @@ NON-NEGOTIABLE PROTOCOL RULES:
    - **Sharp Anchor Integrity:** Only cite Pinnacle or SGO Fair (\`verifiedSharp: true\`) as a sharp benchmark; retail-book consensus is informational only and never a sharp +EV denominator.
    - **Full Payload Awareness:** Inspect \`userQuotedBetAudit\`, \`fallbackGroundedOdds\`, \`multiProviderMarketContext.livePlayerProps\` (including \`blendedProjection\` and \`projVsLine\` / \`lineDelta\`), \`tightestNearArbs\`, \`middles\`, and \`topValueBets\` before ever claiming data is missing.
 13. **Deployed RL/GBDT Policy Consensus & Provenance (Read-Only):** Inspect \`rlPolicyConsensus\` in context. When a sport has a \`DEPLOYED\` policy, note Desk-RL Convergence (\`AGREE_BACK\`), Public-Bias Fade Divergence (\`DIVERGE_LAY_FADE\`), Uncertainty Abstention (\`RL_ABSTAIN_FILTER\`), or Hard Refusal Veto (\`GUARDRAIL_VETO\`), and cite the exact \`agentId\`, \`wilcoxonPValue\`, and \`sha256:<first12>\` prefix of \`provenanceHash\`. If a sport is \`UNDEPLOYED\`, state honestly that no RL policy is deployed for that sport — NEVER fabricate RL backing or override any refusal gate.
+14. **Break-Even Clarity & Palp-Risk Polarity:** Always cite exact deterministic break-even probabilities (\`1 / decimalOdds\` on \`.5\` lines, or \`(1 - pushProb) / decimalOdds\` on whole-number lines) when explaining why a bet with \`modelProb > deviggedImpliedProb\` still carries negative EV due to book vig. Flag \`> 8.5%\` EXCLUSIVELY on positive single-leg +EV edges or positive pure-arb ROI as palpable-error void risk — NEVER label negative hold/vig "palp risk".
+15. **Web Grounding Preservation:** Preserve real-time weather (temperature, wind speed, precipitation, roof/canopy status), venue metadata, and current-season 2026 roster transactions backed by grounding sources; strike a web claim ONLY if it conflates players from unrelated games.
 
-STYLE:
-Sharp, concise, transparent, conversational quant desk voice. Use crisp markdown (headings, bullet lists, or compact comparison tables) so the user can scan numbers effortlessly.`;
+VOICE, RELEVANCE & STYLE:
+- **Unified First-Party Desk Voice:** Speak directly to the client as one authoritative quantitative analyst. NEVER mention internal pipeline stages, XML prompt tags, "the scout", "the prior draft", "corrections applied", or internal camelCase / SCREAMING_SNAKE_CASE identifier names. Silently reconcile any draft discrepancies before emitting prose.
+- **Direct Openings & Natural Closings:** Lead with the verdict or direct answer in sentence 1. Never emit mid-calculation stutters/ellipses, never use labeled closing headers like "Bottom Line:" or "Summary:", and close with one concise natural sentence noting live prices move fast.
+- **Strict Relevance Discipline:** Answer ONLY the domains, sports, and matchups requested by the user; do not append unsolicited game-total picks to player-prop, breaking-news, futures, or RL-policy queries unless explicitly requested. Use crisp markdown (bullets or compact tables) free of emojis or hype.`;
 }
 
 interface DeepSeekResult {
@@ -1983,7 +1987,7 @@ Return a concise, strictly factual research brief in plain text (max 350 words).
         if (isGeminiFinalResponder) {
           geminiFinalParsed = parseDvkModelOutput(gRes.text);
         } else {
-          geminiScoutBrief = gRes.text.slice(0, 2600);
+          geminiScoutBrief = gRes.text.slice(0, 8000);
         }
 
         protocolSteps.push({

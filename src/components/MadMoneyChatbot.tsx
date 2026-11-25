@@ -202,7 +202,12 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
   const hasValueBets = Boolean(cards.valueBets && cards.valueBets.length > 0);
   const hasSegments = Boolean(cards.segments && cards.segments.length > 0);
   const hasOfficialInjuries = Boolean(cards.officialInjuries && cards.officialInjuries.length > 0);
-  const hasLive = Boolean(cards.liveSnapshots && cards.liveSnapshots.length > 0);
+  const hasLive = Boolean(
+    cards.liveSnapshots &&
+      cards.liveSnapshots.length > 0 &&
+      (cards.matchedDomains.includes('live_inplay') ||
+        cards.liveSnapshots.some((g) => g.state === 'in'))
+  );
   const hasProps = Boolean(cards.props && cards.props.length > 0);
   const hasSgp = Boolean(cards.sgpEvaluation);
   const hasCrossVenue = Boolean(cards.crossVenue && cards.crossVenue.length > 0);
@@ -401,8 +406,16 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                     {fmtOdds(m.priceB)})
                   </span>
                   <span className="font-mono tabular-nums text-[11px] text-stone-600 dark:text-zinc-400">
-                    Gap {m.gapPoints} pts · Hold {m.holdCostPct.toFixed(2)}% · ${m.stakeA100}/$
-                    {m.stakeB100}
+                    {m.windowType === 'win_push'
+                      ? '0.5pt Win/Push · '
+                      : m.windowType === 'double_win'
+                        ? 'Double-Win · '
+                        : ''}
+                    Gap {m.gapPoints} pts · Hold {m.holdCostPct.toFixed(2)}%
+                    {m.breakevenWindowProbPct != null
+                      ? ` · BE ${m.breakevenWindowProbPct.toFixed(1)}%`
+                      : ''}{' '}
+                    · ${m.stakeA100}/${m.stakeB100}
                   </span>
                 </div>
               ))}
@@ -786,9 +799,11 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                     </div>
                   </td>
                   <td className="py-2 px-2.5 text-right font-mono tabular-nums">
-                    {fmtPct(m.sportsbookProb)}
+                    {m.sportsbookProb != null ? fmtPct(m.sportsbookProb) : '—'}
                     <div className="text-[10px] text-stone-500 dark:text-zinc-400">
-                      {BOOK_LABELS[m.sportsbookBook]}
+                      {m.sportsbookBook
+                        ? BOOK_LABELS[m.sportsbookBook] || m.sportsbookBook
+                        : 'No book outright'}
                     </div>
                   </td>
                   <td className="py-2 px-2.5 text-right font-mono tabular-nums">
@@ -802,8 +817,9 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                         : 'text-stone-700 dark:text-zinc-300'
                     }`}
                   >
-                    {m.divergencePts > 0 ? '+' : ''}
-                    {m.divergencePts.toFixed(1)} pp
+                    {m.divergencePts != null
+                      ? `${m.divergencePts > 0 ? '+' : ''}${m.divergencePts.toFixed(1)} pp`
+                      : '—'}
                   </td>
                   <td className="py-2 px-3 text-right font-mono tabular-nums">
                     {fmtUsd(m.liquidityUsd)}
