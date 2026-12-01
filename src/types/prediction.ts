@@ -480,6 +480,25 @@ export interface PredictionItem {
   telemetry?: FeedTelemetry[];
   /** Post-calibration, post-refusal-gate audit payload attached by server pipeline */
   audit?: PredictionAuditSummary | null;
+  /** Tiered monetization & server-side paywall entitlement metadata */
+  convictionIndex?: number;
+  requiredTier?: ConvictionTier;
+  locked?: boolean;
+  teaserHook?: string;
+  sourceCatalystTags?: string[];
+  whyReport?: WhyIntelligenceReport | null;
+}
+
+export type ConvictionTier = 'clubhouse' | 'sharp' | 'apex';
+
+export interface WhyIntelligenceReport {
+  headline: string;
+  convictionIndex: number;
+  tier: ConvictionTier;
+  matchupSynthesis: string[];
+  rlPolicyTrigger: string;
+  provenanceChain: string[];
+  catalystTags: string[];
 }
 
 export interface PredictionAuditSummary {

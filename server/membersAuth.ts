@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
+import { getUserWallet, type CreditTransactionRecord, type SubscriptionStatus } from './billingStore.ts';
+import { verifySupabaseJwt } from './supabaseAdmin.ts';
 
 const SESSION_COOKIE_NAME = 'dvk_members_session';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -539,27 +541,169 @@ export function handleMembersLogout(req: Request, res: Response): void {
   res.json({ ok: true, authenticated: false });
 }
 
-export function handleMembersSession(req: Request, res: Response): void {
+export interface AuthenticatedUserSummary {
+  id: string;
+  email: string;
+  subscriptionStatus: SubscriptionStatus;
+  sharpCredits: number;
+  apexCredits: number;
+  hasClaimedWelcomePick: boolean;
+  currentPeriodEnd?: string | null;
+  stripeCustomerId?: string | null;
+}
+
+export interface RequestAuthContext {
+  authenticated: boolean;
+  operatorBypass: boolean;
+  user: AuthenticatedUserSummary | null;
+  unlockedReleaseIds: Set<string>;
+  recentTransactions: CreditTransactionRecord[];
+}
+
+export function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return null;
+}
+
+export async function resolveRequestAuthContext(req: Request): Promise<RequestAuthContext> {
+  const cookieTokens = parseCookies(req.headers.cookie);
+  const bearer = extractBearerToken(req);
+  const legacyCookie = cookieTokens[SESSION_COOKIE_NAME] || null;
+
+  // 1. Check DVK_MEMBERS_PASSWORD operator bypass (Bearer or HttpOnly cookie)
+  const legacyClaims = verifyMembersToken(bearer) || verifyMembersToken(legacyCookie);
+  if (legacyClaims) {
+    return {
+      authenticated: true,
+      operatorBypass: true,
+      user: {
+        id: 'operator',
+        email: 'operator@dvkbets.local',
+        subscriptionStatus: 'active',
+        sharpCredits: 999,
+        apexCredits: 999,
+        hasClaimedWelcomePick: false,
+      },
+      unlockedReleaseIds: new Set<string>(),
+      recentTransactions: [],
+    };
+  }
+
+  // 2. Verify Supabase JWT from Authorization: Bearer <token> or HttpOnly synced cookie
+  const supaJwt = bearer || cookieTokens['dvk_supabase_jwt'] || null;
+  if (supaJwt) {
+    const supaUser = await verifySupabaseJwt(supaJwt);
+    if (supaUser) {
+      const wallet = await getUserWallet(supaUser.id, supaUser.email);
+      if (wallet) {
+        return {
+          authenticated: true,
+          operatorBypass: false,
+          user: {
+            id: wallet.profile.id,
+            email: wallet.profile.email,
+            subscriptionStatus: wallet.profile.subscription_status,
+            sharpCredits: wallet.profile.sharp_credits,
+            apexCredits: wallet.profile.apex_credits,
+            hasClaimedWelcomePick: wallet.profile.has_claimed_welcome_pick,
+            currentPeriodEnd: wallet.profile.current_period_end,
+            stripeCustomerId: wallet.profile.stripe_customer_id,
+          },
+          unlockedReleaseIds: new Set(wallet.unlockedReleaseIds),
+          recentTransactions: wallet.recentTransactions,
+        };
+      }
+      return {
+        authenticated: true,
+        operatorBypass: false,
+        user: {
+          id: supaUser.id,
+          email: supaUser.email,
+          subscriptionStatus: 'none',
+          sharpCredits: 0,
+          apexCredits: 0,
+          hasClaimedWelcomePick: false,
+        },
+        unlockedReleaseIds: new Set<string>(),
+        recentTransactions: [],
+      };
+    }
+  }
+
+  return {
+    authenticated: false,
+    operatorBypass: false,
+    user: null,
+    unlockedReleaseIds: new Set<string>(),
+    recentTransactions: [],
+  };
+}
+
+export async function handleMembersSession(req: Request, res: Response): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
   const cfg = resolveSessionConfig();
+  const token = extractMembersToken(req);
+  const claims = verifyMembersToken(token);
+
+  if (claims) {
+    res.json({
+      ok: true,
+      authenticated: true,
+      operatorBypass: true,
+      expiresAt: claims.exp,
+      usingDevFallback: cfg.usingDevFallback,
+      user: {
+        id: 'operator',
+        email: 'operator@dvkbets.local',
+        subscriptionStatus: 'active',
+        sharpCredits: 999,
+        apexCredits: 999,
+        hasClaimedWelcomePick: false,
+      },
+    });
+    return;
+  }
+
+  const bearer = extractBearerToken(req);
+  if (bearer) {
+    const ctx = await resolveRequestAuthContext(req);
+    if (ctx.authenticated && ctx.user) {
+      res.json({
+        ok: true,
+        authenticated: true,
+        operatorBypass: ctx.operatorBypass,
+        usingDevFallback: cfg.usingDevFallback,
+        user: {
+          id: ctx.user.id,
+          email: ctx.user.email,
+          subscriptionStatus: ctx.user.subscriptionStatus,
+          sharpCredits: ctx.user.sharpCredits,
+          apexCredits: ctx.user.apexCredits,
+          hasClaimedWelcomePick: ctx.user.hasClaimedWelcomePick,
+        },
+      });
+      return;
+    }
+  }
+
   if (cfg.isProduction && !cfg.configured) {
     res.status(503).json({
       ok: false,
       authenticated: false,
+      user: null,
       error: 'Members authentication is unconfigured in production.',
     });
     return;
   }
-  const token = extractMembersToken(req);
-  const claims = verifyMembersToken(token);
-  if (!claims) {
-    res.json({ ok: true, authenticated: false, usingDevFallback: cfg.usingDevFallback });
-    return;
-  }
+
   res.json({
     ok: true,
-    authenticated: true,
-    expiresAt: claims.exp,
+    authenticated: false,
     usingDevFallback: cfg.usingDevFallback,
+    user: null,
   });
 }

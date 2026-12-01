@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, AlertTriangle, Check, Copy } from 'lucide-react';
+import { ArrowUpRight, AlertTriangle, Check, Copy, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import { validateOddsEvConsistency } from '../../lib/marketIsolation';
 import type { RlPolicySignalSummary } from '../../lib/rl/types';
 import type { DvkParlaySummary, DvkPickCard } from '../../types/dvk';
@@ -128,9 +128,25 @@ interface DvkPickCardsProps {
   picks: DvkPickCard[];
   parlay?: DvkParlaySummary | null;
   onInspectEvent?: (eventId: string) => void;
+  onUnlockRelease?: (releaseId: string, convictionIndex: number, title?: string) => void;
 }
 
-export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProps) {
+function tierBadgeClass(tier: 'clubhouse' | 'sharp' | 'apex'): string {
+  if (tier === 'apex') {
+    return 'border-[#FFB800]/50 bg-[#FFB800]/15 text-[#FFB800]';
+  }
+  if (tier === 'sharp') {
+    return 'border-[#B8FF01]/50 bg-[#B8FF01]/15 text-[#B8FF01]';
+  }
+  return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+}
+
+export function DvkPickCards({
+  picks,
+  parlay,
+  onInspectEvent,
+  onUnlockRelease,
+}: DvkPickCardsProps) {
   if ((!picks || picks.length === 0) && !parlay) return null;
 
   return (
@@ -229,6 +245,13 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
               className: 'text-amber-700 dark:text-amber-400 font-semibold',
             }
           : statusText(card.status);
+        const convictionVal =
+          card.convictionIndex ??
+          (card.confidenceScore != null ? Math.max(0, Math.min(100, Math.round(card.confidenceScore))) : 72);
+        const derivedTier =
+          card.requiredTier ??
+          (convictionVal >= 90 ? 'apex' : convictionVal >= 80 ? 'sharp' : 'clubhouse');
+        const isLocked = card.locked === true;
         return (
           <div
             key={`${card.eventId || card.eventName}-${idx}`}
@@ -244,28 +267,47 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
                   <span>{card.marketSource}</span>
                   <span aria-hidden="true">·</span>
                   <span className={st.className}>{st.label}</span>
+                  <span
+                    className={`inline-flex items-center px-1.5 py-0.5 rounded border font-mono text-[10px] tabular-nums font-semibold uppercase ${tierBadgeClass(derivedTier)}`}
+                  >
+                    DVK Conviction {convictionVal} · {derivedTier}
+                  </span>
                 </div>
                 <h4 className="font-display text-sm sm:text-base font-bold text-stone-950 dark:text-zinc-50 mt-1">
-                  {card.pick}{' '}
-                  <span className="font-mono tabular-nums font-semibold text-stone-700 dark:text-zinc-300">
-                    ({card.price})
-                  </span>
+                  {isLocked ? 'Paywall Protected Intelligence Report' : card.pick}{' '}
+                  {!isLocked && (
+                    <span className="font-mono tabular-nums font-semibold text-stone-700 dark:text-zinc-300">
+                      ({card.price})
+                    </span>
+                  )}
                 </h4>
                 <p className="text-xs text-stone-600 dark:text-zinc-400 mt-0.5">
                   {card.eventName}
                 </p>
               </div>
 
-              {card.eventId && onInspectEvent && (
-                <button
-                  type="button"
-                  onClick={() => onInspectEvent(card.eventId!)}
-                  className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                >
-                  <span>Inspect Event</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <div className="flex items-center gap-2 shrink-0">
+                {isLocked && card.eventId && onUnlockRelease && (
+                  <button
+                    type="button"
+                    onClick={() => onUnlockRelease(card.eventId!, convictionVal, card.eventName)}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-xs font-bold whitespace-nowrap transition-colors"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Unlock &ldquo;The Why&rdquo;</span>
+                  </button>
+                )}
+                {card.eventId && onInspectEvent && (
+                  <button
+                    type="button"
+                    onClick={() => onInspectEvent(card.eventId!)}
+                    className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                  >
+                    <span>Inspect Event</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {flagged && consistency.reason && (
@@ -341,8 +383,24 @@ export function DvkPickCards({ picks, parlay, onInspectEvent }: DvkPickCardsProp
               <RlProvenanceStrip signal={card.rlPolicySignal} />
             )}
 
+            {card.whyReport && !isLocked && (
+              <div className="mt-3 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] p-3 space-y-1.5 text-xs">
+                <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>THE WHY · INTELLIGENCE REPORT</span>
+                </div>
+                <p className="text-stone-700 dark:text-zinc-200 leading-relaxed">
+                  {card.whyReport.matchupSynthesis.join(' ')}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-stone-500 dark:text-zinc-400">
+                  <ShieldCheck className="w-3 h-3 text-emerald-500" />
+                  <span>{card.whyReport.rlPolicyTrigger}</span>
+                </div>
+              </div>
+            )}
+
             {/* Footer details: market-scoped evidence drivers + agreement + risks */}
-            {(card.agreementSummary || (card.evidenceDrivers && card.evidenceDrivers.length > 0) || card.risks.length > 0) && (
+            {!isLocked && (card.agreementSummary || (card.evidenceDrivers && card.evidenceDrivers.length > 0) || card.risks.length > 0) && (
               <div className="pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1.5 text-xs text-stone-600 dark:text-zinc-400">
                 {card.evidenceDrivers && card.evidenceDrivers.length > 0 && (
                   <p className="leading-relaxed">

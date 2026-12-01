@@ -16,11 +16,15 @@
     "check:routes": "tsx scripts/routeCheck.ts",
     "check:analytics": "tsx scripts/analyticsCheck.ts",
     "check:isolation": "tsx scripts/marketIsolationCheck.ts",
-    "check:rl": "tsx scripts/rlPortalCheck.ts"
+    "check:rl": "tsx scripts/rlPortalCheck.ts",
+    "stripe:provision": "tsx scripts/provisionStripeCatalog.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@stripe/react-stripe-js": "^7.1.0",
+    "@stripe/stripe-js": "^10.4.0",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
@@ -29,6 +33,7 @@
     "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "stripe": "^23.2.0",
     "vite": "^8.3.0",
     "zod": "^4.6.7"
   },

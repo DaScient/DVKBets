@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   analyzeCrossBookEfficiency,
   analyzeLiveState,
@@ -29,9 +30,12 @@ import type {
 } from '../src/types/sports.ts';
 import {
   DEFAULT_USER_STATE,
+  STORAGE_KEY_SPLASH_VIEW,
   STORAGE_KEY_USER_STATE,
   US_STATE_OPTIONS,
+  loadInitialSurfaceView,
   loadInitialUserState,
+  persistSurfaceView,
   persistUserState,
 } from '../src/utils/userState.ts';
 
@@ -573,6 +577,51 @@ test('4d: Website jurisdiction defaults to AZ on startup unless explicitly chang
   assert.equal(saved, 'NY');
   assert.equal(store.get(STORAGE_KEY_USER_STATE), 'NY');
   assert.equal(loadInitialUserState(mockStorage), 'NY');
+});
+
+// ---------------------------------------------------------------------------
+// 5a. Obsidian Splash Surface Persistence & Stripe Compliance Terminology
+// ---------------------------------------------------------------------------
+test('5a: Surface view defaults to Obsidian splash landing and persists explicit desk switch', () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  };
+
+  assert.equal(loadInitialSurfaceView(mockStorage), 'splash');
+  persistSurfaceView('desk', mockStorage);
+  assert.equal(store.get(STORAGE_KEY_SPLASH_VIEW), 'desk');
+  assert.equal(loadInitialSurfaceView(mockStorage), 'desk');
+});
+
+test('5b: Pricing, payment, legal, and health components enforce Stripe compliance copy and disclaimer', () => {
+  const complianceFiles = [
+    'src/components/SplashPricingView.tsx',
+    'src/components/PaymentModal.tsx',
+    'src/components/LegalComplianceModal.tsx',
+    'src/components/dvk/SpecHealthView.tsx',
+  ];
+  const banned = [/\bhit rate\b/i, /\bneed a hit\b/i, /\bguaranteed\b/i];
+
+  for (const relPath of complianceFiles) {
+    const content = readFileSync(relPath, 'utf8');
+    for (const pattern of banned) {
+      assert.equal(
+        pattern.test(content),
+        false,
+        `Compliance violation (${pattern.source}) found in ${relPath}`,
+      );
+    }
+  }
+
+  const splashContent = readFileSync('src/components/SplashPricingView.tsx', 'utf8');
+  const modalContent = readFileSync('src/components/PaymentModal.tsx', 'utf8');
+  const requiredDisclosure = 'Informational analytics only (not a sportsbook or financial advice)';
+  assert.ok(splashContent.includes(requiredDisclosure), 'SplashPricingView missing required informational disclaimer');
+  assert.ok(modalContent.includes(requiredDisclosure), 'PaymentModal missing required informational disclaimer');
 });
 
 console.log(`\nAll ${passed} DVKBets audit invariant tests passed.`);

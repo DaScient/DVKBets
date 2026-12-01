@@ -1,6 +1,6 @@
 import type { RlPolicySignalSummary } from '../lib/rl/types.ts';
 import type { GroundingSource, InsightEngineMode, ProviderRunStatus } from './insights.ts';
-import type { PredictionItem } from './prediction.ts';
+import type { ConvictionTier, PredictionItem, WhyIntelligenceReport } from './prediction.ts';
 
 export type MarketSourceType = 'fanduel' | 'espn' | 'polymarket' | null;
 
@@ -113,6 +113,8 @@ export interface CalibratedAudit {
   signMismatchDetail?: string | null;
   topRisks: string[];
   quoteTimestamp: string;
+  requiredTier?: ConvictionTier;
+  locked?: boolean;
 }
 
 export interface AuditedEventRow {
@@ -208,6 +210,10 @@ export interface DvkPickCard {
   agreementSummary?: string;
   risks: string[];
   rlPolicySignal?: RlPolicySignalSummary | null;
+  convictionIndex?: number;
+  requiredTier?: ConvictionTier;
+  locked?: boolean;
+  whyReport?: WhyIntelligenceReport | null;
 }
 
 export interface DvkParlaySummary {

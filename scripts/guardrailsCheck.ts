@@ -15,6 +15,12 @@ import {
   normalizeIngestedMarketType,
   resolveMarketScopedPayload,
 } from '../src/lib/marketIsolation.ts';
+import {
+  applyEntitlementToRow,
+  canUserAccessRelease,
+  getRequiredTier,
+} from '../server/entitlements.ts';
+import type { RequestAuthContext } from '../server/membersAuth.ts';
 import type { WorkerHealthSummary } from '../src/types/dvk.ts';
 import type { PredictionItem } from '../src/types/prediction.ts';
 import type { BookQuote } from '../src/types/sports.ts';
@@ -480,7 +486,81 @@ async function run() {
   assert.equal(homeSpreadMkt.posted_line, -3.5);
   assert.equal(homeSpreadMkt.edge_pts, 3.0);
 
-  console.log('ALL 6 PIPELINE GUARDRAIL CHECKS PASSED');
+  // =========================================================================
+  // 7. Conviction Tier Entitlements & Server-Side Paywall Redaction
+  // =========================================================================
+  assert.equal(getRequiredTier(0), 'clubhouse');
+  assert.equal(getRequiredTier(79), 'clubhouse');
+  assert.equal(getRequiredTier(80), 'sharp');
+  assert.equal(getRequiredTier(89), 'sharp');
+  assert.equal(getRequiredTier(90), 'apex');
+  assert.equal(getRequiredTier(100), 'apex');
+
+  const unauthCtx: RequestAuthContext = {
+    authenticated: false,
+    operatorBypass: false,
+    user: null,
+    unlockedReleaseIds: new Set<string>(),
+    recentTransactions: [],
+  };
+
+  const apexItem = makeBaseItem({
+    id: 'nfl_apex_lock_test',
+    prediction: {
+      ...makeBaseItem().prediction,
+      confidence: 95,
+      reasoning: ['Model detects sharp limit move on Chiefs ML'],
+    },
+  });
+  const apexAudit = auditPredictionItem(apexItem, { quoteTimestamp, nowMs });
+  const lockedRow = applyEntitlementToRow({ item: apexItem, audit: apexAudit }, unauthCtx);
+  assert.equal(lockedRow.item.locked, true);
+  assert.equal(lockedRow.item.requiredTier, 'apex');
+  assert.equal(lockedRow.audit.pickLabel, 'LOCKED — Unlock Report');
+  assert.equal(lockedRow.audit.americanOdds, null);
+  assert.equal(lockedRow.audit.calibratedEv, null);
+  assert.equal(lockedRow.audit.calibratedStakeUnits, 0);
+  assert.equal(lockedRow.item.whyReport, null);
+  assert.equal(lockedRow.item.prediction.reasoning.length, 0);
+
+  const clubhouseCtx: RequestAuthContext = {
+    authenticated: true,
+    operatorBypass: false,
+    user: {
+      id: 'user_clubhouse',
+      email: 'clubhouse@dvkbets.local',
+      subscriptionStatus: 'active',
+      sharpCredits: 1,
+      apexCredits: 0,
+      hasClaimedWelcomePick: true,
+    },
+    unlockedReleaseIds: new Set<string>(),
+    recentTransactions: [],
+  };
+  assert.equal(canUserAccessRelease(clubhouseCtx, 'evt_club', 75), true);
+  assert.equal(canUserAccessRelease(clubhouseCtx, 'evt_sharp', 85), false);
+  assert.equal(canUserAccessRelease(clubhouseCtx, 'evt_apex', 95), false);
+
+  const operatorCtx: RequestAuthContext = {
+    authenticated: true,
+    operatorBypass: true,
+    user: {
+      id: 'operator',
+      email: 'operator@dvkbets.local',
+      subscriptionStatus: 'active',
+      sharpCredits: 999,
+      apexCredits: 999,
+      hasClaimedWelcomePick: false,
+    },
+    unlockedReleaseIds: new Set<string>(),
+    recentTransactions: [],
+  };
+  const operatorRow = applyEntitlementToRow({ item: apexItem, audit: apexAudit }, operatorCtx);
+  assert.equal(operatorRow.item.locked, false);
+  assert.ok(operatorRow.item.whyReport && operatorRow.item.whyReport.matchupSynthesis.length > 0);
+  assert.notEqual(operatorRow.audit.pickLabel, 'LOCKED — Unlock Report');
+
+  console.log('ALL 7 PIPELINE GUARDRAIL CHECKS PASSED');
 }
 
 run().catch((err) => {

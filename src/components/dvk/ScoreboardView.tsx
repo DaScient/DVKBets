@@ -370,13 +370,18 @@ export function ScoreboardView() {
               </div>
               <p className="text-xs text-stone-600 dark:text-zinc-400">
                 {clv.summary.verdict === 'thin_sample'
-                  ? `Thin sample — ${clv.minSample} priced bets before the rate is worth reading.`
-                  : `Beating the close on ${(clv.summary.beatRate * 100).toFixed(0)}% of priced bets.`}
+                  ? `Thin sample — ${clv.minSample} priced entries before the calibration rate is worth reading.`
+                  : `Beating the close on ${(clv.summary.beatRate * 100).toFixed(0)}% of priced entries.`}
               </p>
             </div>
           )}
         </section>
       )}
+
+      <p className="font-mono text-[11px] text-stone-500 dark:text-zinc-500">
+        DVK Conviction Index &amp; Calibration Accuracy diagnostics · Informational analytics only
+        (not a sportsbook or financial advice).
+      </p>
     </div>
   );
 }

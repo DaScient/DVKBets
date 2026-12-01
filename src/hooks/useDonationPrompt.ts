@@ -1,34 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export const DONATION_URL = 'https://cash.app/$DVKBets';
-export const DONATION_CASHTAG = '$DVKBets';
-
-const STORAGE_KEY = 'dvk.donationPrompt.v1';
-const SESSION_SHOWN_KEY = 'dvk.donationPrompt.sessionShown.v1';
+const STORAGE_KEY = 'dvk.clubhousePrompt.v2';
+const SESSION_SHOWN_KEY = 'dvk.clubhousePrompt.sessionShown.v2';
 
 // Frequency & patience budgets — never fires on arrival, and only occasionally over time
 const DISMISS_COOLDOWN_MS = 72 * 60 * 60 * 1000; // 3 days after dismiss
-const DONATE_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days after opening Cash App
+const CONVERTED_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days after opening upgrade checkout
 const INITIAL_DWELL_MS = 35_000; // 35s dwell before first gentle prompt
 const REPEAT_DWELL_MS = 75_000; // 75s dwell on later eligible visits
 const MIN_INTERACTIONS = 2; // Requires real engagement before surfacing
 const REPEAT_OCCASIONAL_PROBABILITY = 0.35; // ~1 in 3 eligible return sessions
 
-interface StoredDonationState {
+interface StoredPromptState {
   dismissedAt?: number;
-  donatedAt?: number;
+  convertedAt?: number;
   optOut?: boolean;
   impressions?: number;
   lastShownAt?: number;
 }
 
-function readStoredState(): StoredDonationState {
+function readStoredState(): StoredPromptState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === 'object') {
-      return parsed as StoredDonationState;
+      return parsed as StoredPromptState;
     }
   } catch {
     // Ignore storage access errors
@@ -36,8 +33,8 @@ function readStoredState(): StoredDonationState {
   return {};
 }
 
-function writeStoredState(patch: Partial<StoredDonationState>): StoredDonationState {
-  const next: StoredDonationState = { ...readStoredState(), ...patch };
+function writeStoredState(patch: Partial<StoredPromptState>): StoredPromptState {
+  const next: StoredPromptState = { ...readStoredState(), ...patch };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
@@ -70,10 +67,10 @@ function isUserActivelyTyping(): boolean {
   return (el as HTMLElement).isContentEditable === true;
 }
 
-function isEligibleForAutoPrompt(state: StoredDonationState, now: number): boolean {
+function isEligibleForAutoPrompt(state: StoredPromptState, now: number): boolean {
   if (state.optOut) return false;
   if (wasShownThisSession()) return false;
-  if (state.donatedAt && now - state.donatedAt < DONATE_COOLDOWN_MS) return false;
+  if (state.convertedAt && now - state.convertedAt < CONVERTED_COOLDOWN_MS) return false;
   if (state.dismissedAt && now - state.dismissedAt < DISMISS_COOLDOWN_MS) return false;
   if (state.lastShownAt && now - state.lastShownAt < DISMISS_COOLDOWN_MS) return false;
   return true;
@@ -98,7 +95,6 @@ export function useDonationPrompt({ suppressed = false }: UseDonationPromptOptio
   const interactionsRef = useRef<number>(0);
   const lastPassiveInteractionAtRef = useRef<number>(0);
 
-  // Decide once per session whether a returning eligible session rolls into the occasional cohort
   const sessionCohortAllowedRef = useRef<boolean | null>(null);
   if (sessionCohortAllowedRef.current === null) {
     const stored = readStoredState();
@@ -136,7 +132,6 @@ export function useDonationPrompt({ suppressed = false }: UseDonationPromptOptio
 
   const registerMeaningfulAction = useCallback(() => {
     interactionsRef.current += 1;
-    // Slight delay so we never pop up mid-click transition
     window.setTimeout(() => {
       tryAutoOpen();
     }, 900);
@@ -145,7 +140,6 @@ export function useDonationPrompt({ suppressed = false }: UseDonationPromptOptio
   useEffect(() => {
     const onPassiveInteract = () => {
       const now = Date.now();
-      // Throttle passive gestures (e.g. scrolling/clicking) so a single gesture counts once
       if (now - lastPassiveInteractionAtRef.current < 4_000) return;
       lastPassiveInteractionAtRef.current = now;
       interactionsRef.current += 1;
@@ -184,7 +178,7 @@ export function useDonationPrompt({ suppressed = false }: UseDonationPromptOptio
 
   const recordDonateClick = useCallback(() => {
     markShownThisSession();
-    writeStoredState({ donatedAt: Date.now(), dismissedAt: Date.now() });
+    writeStoredState({ convertedAt: Date.now(), dismissedAt: Date.now() });
     setIsOpen(false);
   }, []);
 

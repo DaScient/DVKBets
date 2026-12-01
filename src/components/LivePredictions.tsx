@@ -71,6 +71,8 @@ interface LivePredictionsProps {
   onAskAboutEvent: (row: AuditedEventRow) => void;
   onAskPrompt: (prompt: string, domain?: string) => void;
   onInspectEvent: (eventId: string) => void;
+  onUnlockRelease?: (releaseId: string, convictionIndex: number, title?: string) => void;
+  slateRefreshNonce?: number;
 }
 
 export function LivePredictions({
@@ -78,6 +80,8 @@ export function LivePredictions({
   onAskAboutEvent,
   onAskPrompt,
   onInspectEvent,
+  onUnlockRelease,
+  slateRefreshNonce = 0,
 }: LivePredictionsProps) {
   const [tab, setTab] = useState<MarketBoardTab>('edges');
   const [sport, setSport] = useState('nfl');
@@ -277,6 +281,8 @@ export function LivePredictions({
           bankroll={bankroll}
           onAskAboutEvent={onAskAboutEvent}
           onInspectEvent={onInspectEvent}
+          onUnlockRelease={onUnlockRelease}
+          refreshNonce={slateRefreshNonce}
         />
       )}
 

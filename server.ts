@@ -53,10 +53,19 @@ import {
   handleMembersSession,
   onTokenRevoked,
   requireMembersAuth,
+  resolveRequestAuthContext,
   validateMembersStartupEnv,
   verifyMembersToken,
   type AuthenticatedMembersRequest,
 } from './server/membersAuth.ts';
+import { handleStripeWebhook, registerBillingRoutes } from './server/billingRoutes.ts';
+import {
+  redactAuditedSlateResponse,
+  redactEventInsightResponse,
+  redactQuoteLadderResponse,
+  redactSingleEventResponse,
+  redactValueBetsResponse,
+} from './server/entitlements.ts';
 import { rlArenaEngine } from './server/rl/arenaEngine.ts';
 import { refreshLiveSettledClaims } from './server/rl/claimsSource.ts';
 import {
@@ -111,7 +120,12 @@ async function startServer() {
   validateMembersStartupEnv();
   const app = express();
   app.disable('x-powered-by');
+  // Mount Stripe raw-body webhook strictly BEFORE express.json()
+  app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), (req, res, next) => {
+    void handleStripeWebhook(req, res).catch(next);
+  });
   app.use(express.json({ limit: '512kb' }));
+  registerBillingRoutes(app);
 
   // ==========================================================================
   // EMBEDDED `bets_worker.js` ROUTES (Full native integration + post-gate audit)
@@ -268,13 +282,16 @@ async function startServer() {
     }
   });
 
-  // Don's Vegas Killer — Spec-Calibrated Audited Slate
+  // Don's Vegas Killer — Spec-Calibrated Audited Slate (with server-side paywall redaction)
   app.get('/api/dvk/audited-slate', async (req, res) => {
     try {
       const domain = typeof req.query.domain === 'string' ? req.query.domain.slice(0, 32) : 'all';
       const bankroll = parseBankroll(req.query.bankroll);
-      const result = await getAuditedSlate({ domain, bankroll });
-      res.json(result);
+      const [result, authCtx] = await Promise.all([
+        getAuditedSlate({ domain, bankroll }),
+        resolveRequestAuthContext(req),
+      ]);
+      res.json(redactAuditedSlateResponse(result, authCtx));
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -395,17 +412,24 @@ async function startServer() {
         res.status(404).json({ ok: false, error: 'Event not found in live worker feed.' });
         return;
       }
-      const result = quoteLadder(item, {
-        side: typeof req.query.side === 'string' ? req.query.side : undefined,
-        book: typeof req.query.book === 'string' ? req.query.book : undefined,
-      });
-      res.status(result.status).json(result.body);
+      const [result, authCtx] = await Promise.all([
+        Promise.resolve(
+          quoteLadder(item, {
+            side: typeof req.query.side === 'string' ? req.query.side : undefined,
+            book: typeof req.query.book === 'string' ? req.query.book : undefined,
+          }),
+        ),
+        resolveRequestAuthContext(req),
+      ]);
+      res.status(result.status).json(
+        redactQuoteLadderResponse(result.body as Record<string, unknown>, item, authCtx),
+      );
     } catch (err) {
       res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to resolve a quote.' });
     }
   });
 
-  // Don's Vegas Killer — Full Single-Event Fetch (/api/dvk/event/:id), strictly post-gate audited
+  // Don's Vegas Killer — Full Single-Event Fetch (/api/dvk/event/:id), strictly post-gate audited & redacted
   app.get('/api/dvk/event/:id', async (req, res) => {
     try {
       const domainHint = typeof req.query.domain === 'string' ? req.query.domain.slice(0, 32) : undefined;
@@ -415,7 +439,10 @@ async function startServer() {
         return;
       }
       const isolated = enforceMarketIsolationOnItem(rawItem);
-      const health = await safeHealthGetter();
+      const [health, authCtx] = await Promise.all([
+        safeHealthGetter(),
+        resolveRequestAuthContext(req),
+      ]);
       const audit = auditPredictionItem(isolated, {
         quoteTimestamp: new Date().toISOString(),
         health,
@@ -424,7 +451,17 @@ async function startServer() {
       // `?side=` puts the fallback rung beside the quote itself, so a caller that
       // asked for a price never has to guess whether the number was live.
       const ladder = typeof req.query.side === 'string' ? quoteLadder(item, { side: req.query.side, book: typeof req.query.book === 'string' ? req.query.book : undefined }) : null;
-      res.json({ ok: true, item, audit, ...(ladder ? { ladder: ladder.body } : {}) });
+      res.json(
+        redactSingleEventResponse(
+          {
+            ok: true,
+            item,
+            audit,
+            ...(ladder ? { ladder: ladder.body as Record<string, unknown> } : {}),
+          },
+          authCtx,
+        ),
+      );
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -754,7 +791,7 @@ async function startServer() {
     }
   });
 
-  // 1c. Provider +EV Value Bets (Odds-API.io + Sharp-vs-Retail consensus)
+  // 1c. Provider +EV Value Bets (Odds-API.io + Sharp-vs-Retail consensus, redacted by tier)
   app.get('/api/value-bets', async (req, res) => {
     try {
       const domain = typeof req.query.domain === 'string' ? req.query.domain.trim().slice(0, 24) : 'all';
@@ -763,8 +800,11 @@ async function startServer() {
         typeof req.query.timeZone === 'string' && req.query.timeZone.trim().length > 0
           ? req.query.timeZone.trim().slice(0, 48)
           : undefined;
-      const data = await fetchProviderValueBets(domain, { includeLive, timeZone });
-      res.json(data);
+      const [data, authCtx] = await Promise.all([
+        fetchProviderValueBets(domain, { includeLive, timeZone }),
+        resolveRequestAuthContext(req),
+      ]);
+      res.json(redactValueBetsResponse(data, authCtx));
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -1029,8 +1069,11 @@ async function startServer() {
         return;
       }
 
-      const result = await generateEventInsight({ item, mover, mode, marketType });
-      res.status(result.ok ? 200 : 502).json(result);
+      const [result, authCtx] = await Promise.all([
+        generateEventInsight({ item, mover, mode, marketType }),
+        resolveRequestAuthContext(req),
+      ]);
+      res.status(result.ok ? 200 : 502).json(redactEventInsightResponse(result, item, authCtx));
     } catch (err) {
       res.status(500).json({
         ok: false,
@@ -1132,7 +1175,9 @@ async function startServer() {
     void handleMembersLogin(req, res).catch(next);
   });
   app.post('/api/members/auth/logout', handleMembersLogout);
-  app.get('/api/members/auth/session', handleMembersSession);
+  app.get('/api/members/auth/session', (req, res, next) => {
+    void handleMembersSession(req, res).catch(next);
+  });
 
   app.get('/api/members/rl/state', requireMembersAuth, (req, res) => {
     try {

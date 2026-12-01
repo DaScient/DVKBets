@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUpRight, MessageSquare, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Lock, MessageSquare, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isPregameCutoffExpired } from '../../lib/marketIsolation';
 import { fetchAuditedSlate } from '../../services/dvkApi';
@@ -66,12 +66,22 @@ interface AuditedSlateViewProps {
   bankroll: number | null;
   onAskAboutEvent: (row: AuditedEventRow) => void;
   onInspectEvent: (eventId: string) => void;
+  onUnlockRelease?: (releaseId: string, convictionIndex: number, title?: string) => void;
+  refreshNonce?: number;
+}
+
+function getTierBadgeStyle(tier: 'clubhouse' | 'sharp' | 'apex'): string {
+  if (tier === 'apex') return 'border-[#FFB800]/50 bg-[#FFB800]/15 text-[#FFB800]';
+  if (tier === 'sharp') return 'border-[#B8FF01]/50 bg-[#B8FF01]/15 text-[#B8FF01]';
+  return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
 }
 
 export function AuditedSlateView({
   bankroll,
   onAskAboutEvent,
   onInspectEvent,
+  onUnlockRelease,
+  refreshNonce = 0,
 }: AuditedSlateViewProps) {
   const [domain, setDomain] = useState('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -121,7 +131,7 @@ export function AuditedSlateView({
 
   useEffect(() => {
     void loadSlate();
-  }, [loadSlate]);
+  }, [loadSlate, refreshNonce]);
 
   const liveQualifyingCount = useMemo(() => {
     const rows = data?.rows || [];
@@ -325,6 +335,12 @@ export function AuditedSlateView({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
               {topActionable.map((row) => {
                 const a = row.audit;
+                const conv = row.item.convictionIndex ?? a.confidence ?? 70;
+                const tier =
+                  row.item.requiredTier ??
+                  a.requiredTier ??
+                  (conv >= 90 ? 'apex' : conv >= 80 ? 'sharp' : 'clubhouse');
+                const isLocked = a.locked === true || row.item.locked === true;
                 return (
                   <div
                     key={`top-${a.eventId}`}
@@ -335,46 +351,73 @@ export function AuditedSlateView({
                         <span className="truncate">
                           {a.leagueName} · {a.marketProviderLabel}
                         </span>
-                        <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                          EV {fmtSignedPct(a.calibratedEv)}
+                        <span
+                          className={`px-1.5 py-0.5 rounded border font-mono text-[10px] tabular-nums font-semibold uppercase shrink-0 ${getTierBadgeStyle(tier)}`}
+                        >
+                          Conviction {conv} · {tier}
                         </span>
                       </div>
                       <div className="font-display text-base font-bold text-stone-950 dark:text-zinc-50 leading-snug">
-                        {a.pickLabel}{' '}
-                        <span className="font-mono text-sm font-semibold text-stone-600 dark:text-zinc-300">
-                          ({a.americanOdds || '—'})
-                        </span>
+                        {isLocked ? 'Paywall Protected Intelligence Report' : a.pickLabel}{' '}
+                        {!isLocked && (
+                          <span className="font-mono text-sm font-semibold text-stone-600 dark:text-zinc-300">
+                            ({a.americanOdds || '—'})
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-stone-600 dark:text-zinc-400 truncate">
                         {a.eventName}
                       </div>
+                      {isLocked && row.item.teaserHook && (
+                        <p className="text-[11px] text-zinc-400 leading-relaxed">
+                          {row.item.teaserHook}
+                        </p>
+                      )}
                     </div>
 
                     <div className="space-y-2 pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80">
                       <div className="flex items-center justify-between text-xs font-mono tabular-nums">
                         <span className="text-stone-600 dark:text-zinc-400">
-                          Calib {fmtPct(a.calibratedProb)}
-                          {a.breakEvenProb != null ? ` vs BE ${fmtPct(a.breakEvenProb)}` : ''}
+                          {isLocked
+                            ? 'Target line & sizing protected'
+                            : `Calib ${fmtPct(a.calibratedProb)}${a.breakEvenProb != null ? ` vs BE ${fmtPct(a.breakEvenProb)}` : ''}`}
                         </span>
                         <span className="font-semibold text-stone-900 dark:text-zinc-100">
-                          {a.calibratedStakeUnits.toFixed(2)}u
-                          {a.calibratedStakeDollars != null ? ` ($${a.calibratedStakeDollars.toFixed(0)})` : ''}
+                          {isLocked
+                            ? '—'
+                            : `${a.calibratedStakeUnits.toFixed(2)}u${a.calibratedStakeDollars != null ? ` ($${a.calibratedStakeDollars.toFixed(0)})` : ''}`}
                         </span>
                       </div>
-                      {a.evidenceDrivers && a.evidenceDrivers[0] && (
+                      {!isLocked && row.item.whyReport?.matchupSynthesis?.[0] ? (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-300 line-clamp-2 leading-relaxed">
+                          <Sparkles className="w-3 h-3 inline mr-1" />
+                          {row.item.whyReport.matchupSynthesis[0]}
+                        </p>
+                      ) : !isLocked && a.evidenceDrivers && a.evidenceDrivers[0] ? (
                         <p className="text-[11px] text-stone-600 dark:text-zinc-400 line-clamp-2 leading-relaxed">
                           {a.evidenceDrivers[0]}
                         </p>
-                      )}
+                      ) : null}
                       <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => onAskAboutEvent(row)}
-                          className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 transition-colors"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>Full Desk Audit</span>
-                        </button>
+                        {isLocked && onUnlockRelease ? (
+                          <button
+                            type="button"
+                            onClick={() => onUnlockRelease(a.eventId, conv, a.eventName)}
+                            className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-xs font-bold transition-colors"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Unlock &ldquo;The Why&rdquo;</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onAskAboutEvent(row)}
+                            className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Full Desk Audit</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onInspectEvent(a.eventId)}
@@ -454,6 +497,12 @@ export function AuditedSlateView({
                 const dqTooltip = a.dataQualityDiagnostics?.missingFeatures?.length
                   ? `Missing for ≥80% DQ: ${a.dataQualityDiagnostics.missingFeatures.join(', ')}`
                   : 'Meets ≥80% actionable data quality floor';
+                const rowConviction = row.item.convictionIndex ?? a.confidence ?? 70;
+                const rowTier =
+                  row.item.requiredTier ??
+                  a.requiredTier ??
+                  (rowConviction >= 90 ? 'apex' : rowConviction >= 80 ? 'sharp' : 'clubhouse');
+                const isRowLocked = a.locked === true || row.item.locked === true;
                 return (
                   <tr
                     key={a.eventId}
@@ -463,35 +512,62 @@ export function AuditedSlateView({
                       <div className="font-medium text-stone-900 dark:text-zinc-100 truncate">
                         {a.eventName}
                       </div>
-                      <div className="text-[11px] text-stone-500 dark:text-zinc-400 mt-0.5 truncate">
-                        {a.leagueName} · {a.marketProviderLabel}
+                      <div className="text-[11px] text-stone-500 dark:text-zinc-400 mt-0.5 truncate flex items-center gap-1.5">
+                        <span>{a.leagueName} · {a.marketProviderLabel}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded border font-mono text-[10px] tabular-nums uppercase ${getTierBadgeStyle(rowTier)}`}
+                        >
+                          {rowConviction} {rowTier}
+                        </span>
                       </div>
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
-                      <div className="font-semibold text-stone-900 dark:text-zinc-100">
-                        {a.pickLabel}
-                      </div>
-                      <div className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
-                        {a.americanOdds || 'No line'} · {a.market}
-                      </div>
+                      {isRowLocked ? (
+                        <>
+                          <div className="font-semibold text-amber-600 dark:text-[#B8FF01] inline-flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            <span>Paywall Protected</span>
+                          </div>
+                          <div className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+                            {row.item.sourceCatalystTags?.slice(0, 2).join(' · ') || 'Intelligence Report'}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="font-semibold text-stone-900 dark:text-zinc-100">
+                            {a.pickLabel}
+                          </div>
+                          <div className="font-mono tabular-nums text-[11px] text-stone-500 dark:text-zinc-400">
+                            {a.americanOdds || 'No line'} · {a.market}
+                          </div>
+                        </>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-800 dark:text-zinc-200">
-                      <div>
-                        {fmtPct(a.rawProb)} → {fmtPct(a.calibratedProb)}
-                      </div>
-                      {a.temperatureCalibratedProb != null && (
-                        <div className="text-[10px] text-stone-400 dark:text-zinc-500">
-                          T-cal {fmtPct(a.temperatureCalibratedProb)}
-                        </div>
+                      {isRowLocked ? (
+                        <span className="text-zinc-500">—</span>
+                      ) : (
+                        <>
+                          <div>
+                            {fmtPct(a.rawProb)} → {fmtPct(a.calibratedProb)}
+                          </div>
+                          {a.temperatureCalibratedProb != null && (
+                            <div className="text-[10px] text-stone-400 dark:text-zinc-500">
+                              T-cal {fmtPct(a.temperatureCalibratedProb)}
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-700 dark:text-zinc-300">
-                      {devigRejected ? (
+                      {isRowLocked ? (
+                        <span className="text-zinc-500">—</span>
+                      ) : devigRejected ? (
                         <div className="text-rose-700 dark:text-rose-400 font-semibold">Rejected</div>
                       ) : (
                         <div>{fmtPct(a.deviggedImpliedProb)}</div>
                       )}
-                      {a.breakEvenProb != null && (
+                      {!isRowLocked && a.breakEvenProb != null && (
                         <div className="text-[10px] text-stone-400 dark:text-zinc-500">
                           BE {fmtPct(a.breakEvenProb)}
                           {a.devigMethod ? ` · ${a.devigMethod}` : ''}
@@ -500,37 +576,51 @@ export function AuditedSlateView({
                     </td>
                     <td
                       className={`py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
-                        devigRejected || a.calibratedEv == null
+                        isRowLocked || devigRejected || a.calibratedEv == null
                           ? 'text-stone-400 dark:text-zinc-500'
                           : a.calibratedEv > 0
                             ? 'text-emerald-700 dark:text-emerald-400'
                             : 'text-rose-700 dark:text-rose-400'
                       }`}
                     >
-                      {devigRejected ? '—' : fmtSignedPct(a.calibratedEv)}
+                      {isRowLocked || devigRejected ? '—' : fmtSignedPct(a.calibratedEv)}
                     </td>
                     <td
                       className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-700 dark:text-zinc-300"
                       title={dqTooltip}
                     >
                       <span>
-                        {a.confidence} ({a.band}) ·{' '}
+                        {rowConviction} ({a.band}) ·{' '}
                       </span>
                       <span className={lowDq ? 'text-amber-700 dark:text-amber-400 font-semibold' : ''}>
                         {Math.round(a.dataQuality * 100)}%
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-stone-900 dark:text-zinc-100">
-                      {expiredNow ? '0.00u' : `${a.calibratedStakeUnits.toFixed(2)}u`}
-                      {!expiredNow && a.calibratedStakeDollars != null
-                        ? ` ($${a.calibratedStakeDollars.toFixed(0)})`
-                        : ''}
+                      {isRowLocked
+                        ? '—'
+                        : `${expiredNow ? '0.00u' : `${a.calibratedStakeUnits.toFixed(2)}u`}${
+                            !expiredNow && a.calibratedStakeDollars != null
+                              ? ` ($${a.calibratedStakeDollars.toFixed(0)})`
+                              : ''
+                          }`}
                     </td>
                     <td className="py-3 px-3 max-w-[230px]">
                       <div className={st.className}>{st.label}</div>
-                      {expiredNow ? (
+                      {isRowLocked ? (
+                        <div className="text-[11px] text-zinc-400 truncate mt-0.5" title={row.item.teaserHook || undefined}>
+                          {row.item.teaserHook || 'Unlock to view target side, sizing, and Why synthesis.'}
+                        </div>
+                      ) : expiredNow ? (
                         <div className="text-[11px] text-stone-500 dark:text-zinc-400 truncate mt-0.5">
                           Pre-game cutoff passed (now ≥ start − 60s)
+                        </div>
+                      ) : row.item.whyReport?.matchupSynthesis?.[0] ? (
+                        <div
+                          className="text-[11px] text-emerald-700 dark:text-emerald-300 truncate mt-0.5"
+                          title={row.item.whyReport.matchupSynthesis.join(' ')}
+                        >
+                          The Why: {row.item.whyReport.matchupSynthesis[0]}
                         </div>
                       ) : a.auditedStatus === 'qualifies' && a.evidenceDrivers?.[0] ? (
                         <div
@@ -550,14 +640,25 @@ export function AuditedSlateView({
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onAskAboutEvent(row)}
-                          className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-700 dark:bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 transition-colors"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>Ask DVK</span>
-                        </button>
+                        {isRowLocked && onUnlockRelease ? (
+                          <button
+                            type="button"
+                            onClick={() => onUnlockRelease(a.eventId, rowConviction, a.eventName)}
+                            className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-[11px] font-bold transition-colors"
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>Unlock &ldquo;The Why&rdquo;</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onAskAboutEvent(row)}
+                            className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-700 dark:bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 transition-colors"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>Ask DVK</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onInspectEvent(a.eventId)}

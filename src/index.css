@@ -2,9 +2,16 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --dvk-obsidian: #06080D;
+  --dvk-obsidian-panel: #0E131F;
+  --dvk-volt: #B8FF01;
+  --dvk-gold: #FFB800;
 }
 
 @layer base {
@@ -19,6 +26,7 @@
   }
 
   .dark body {
+    background-color: #06080D;
     letter-spacing: 0.005em;
   }
 }

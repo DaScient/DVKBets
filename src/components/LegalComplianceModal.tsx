@@ -230,11 +230,10 @@ export function LegalComplianceModal({
                   funds, process financial betting transactions, or facilitate payouts.
                 </p>
                 <p>
-                  All AI-generated predictions, odds data, and insights are provided for
-                  informational and entertainment purposes only and do not constitute financial,
-                  legal, or betting advice. Past performance or algorithmic projections do not
-                  guarantee future results. Any wagering decisions you make on third-party platforms
-                  are made entirely at your own risk.
+                  All AI-generated projections, DVK Conviction Index scores, and Intelligence Reports
+                  are informational analytics only (not a sportsbook or financial advice). Past
+                  performance or algorithmic calibration accuracy do not assure future results. Any
+                  decisions you make on third-party platforms are made entirely at your own risk.
                 </p>
               </section>
 
@@ -452,19 +451,20 @@ export function LegalComplianceModal({
                   At DVKbets.com, we are committed to promoting responsible gaming. While
                   DVKbets.com does not accept wagers or handle funds, we recognize that our
                   AI-derived insights and sports analytics may be used by individuals who
-                  participate in sports betting elsewhere. Sports betting should always be viewed as
-                  a form of entertainment, never as a guaranteed way to generate income.
+                  participate in sports betting elsewhere. Sports wagering should always be viewed as
+                  a form of entertainment, never as a predictable way to generate income.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-semibold text-stone-950 dark:text-zinc-100">
-                  2. No Guaranteed Outcomes
+                  2. Informational Analytics Only — No Assured Outcomes
                 </h4>
                 <p>
-                  Sports outcomes are inherently unpredictable. No AI model, statistical trend, or
-                  analytical tool can guarantee wins. Never wager money you cannot afford to lose,
-                  and never chase losses.
+                  Sports outcomes are inherently unpredictable. No AI model, Research Credit,
+                  DVK Conviction Index tier, or analytical Intelligence Report can assure results.
+                  Informational analytics only (not a sportsbook or financial advice). Never wager
+                  money you cannot afford to lose, and never chase losses.
                 </p>
               </section>
 

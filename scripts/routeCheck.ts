@@ -144,6 +144,30 @@ async function mounted(): Promise<void> {
   const recommend = await post('/api/dvk/scouting/recommend', { expertCalls: [] });
   check('POST /api/dvk/scouting/recommend is mounted', recommend.status === 400, recommend.body);
 
+  const wallet = await get('/api/billing/wallet');
+  check(
+    'GET /api/billing/wallet is mounted and returns unauthenticated state',
+    wallet.status === 200 && wallet.body.ok === true && wallet.body.authenticated === false,
+    wallet.body,
+  );
+
+  const checkout = await post('/api/billing/create-checkout-session', { planKey: 'clubhouse_weekly' });
+  check('POST /api/billing/create-checkout-session requires auth (401)', checkout.status === 401, checkout.status);
+
+  const unlock = await post('/api/releases/test_evt/unlock', { convictionIndex: 85 });
+  check('POST /api/releases/:id/unlock requires auth (401)', unlock.status === 401, unlock.status);
+
+  const webhook = await fetch(`http://localhost:${port}/api/billing/webhook`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'evt_test', type: 'checkout.session.completed' }),
+  });
+  check(
+    'POST /api/billing/webhook is mounted with raw body verifier (400 or 503, never 404)',
+    webhook.status === 400 || webhook.status === 503,
+    webhook.status,
+  );
+
   child.kill();
 }
 

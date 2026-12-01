@@ -125,6 +125,12 @@ function buildWorkerEnv(): Record<string, string> {
       env[key] = val.trim();
     }
   }
+  if (!env.GETODDS_API_KEY && process.env.GETODDS_KEY?.trim()) {
+    env.GETODDS_API_KEY = process.env.GETODDS_KEY.trim();
+  }
+  if (!env.ODDS_API_KEY && process.env.ODDS_API_IO_KEY?.trim()) {
+    env.ODDS_API_KEY = process.env.ODDS_API_IO_KEY.trim();
+  }
   // Optional plain deployment vars supported by bets_worker.js / sports_worker.js (inert when unset)
   const originOverride = (process.env.WORKER_ORIGIN || process.env.ORIGIN || '').trim();
   if (originOverride) env.ORIGIN = originOverride;

@@ -71,7 +71,7 @@ const WORKER_ENDPOINTS = [
   { label: 'RSS 2.0 Master Feed', path: '/rss', description: 'All 17 domains in standard RSS 2.0 XML' },
   { label: 'OPML Subscriptions', path: '/opml', description: 'One-click import for Feedly, NetNewsWire, Reeder' },
   { label: 'Predictions JSON', path: '/api/predictions?limit=50', description: 'Live odds, second-book divergence, Kalshi venue, and native FanDuel props' },
-  { label: 'Offline Replay & Calibration', path: '/api/replay?fixture=demo-mixed', description: 'Deterministic offline backtest with Brier score, hit rate, and optional ESPN grading (&grade=1)' },
+  { label: 'Offline Replay & Calibration', path: '/api/replay?fixture=demo-mixed', description: 'Deterministic offline backtest with Brier score, calibration accuracy, and optional ESPN grading (&grade=1)' },
   { label: 'Native FanDuel SGP Pricer', path: '/api/sgp', description: 'Correlated SGP pricer checking sgmMarket eligibility and trueOdds fair decimal' },
   { label: 'Cross-Book +EV Value Bets', path: '/api/value-bets?domain=nfl', description: 'Sharp fair-value edges and palp-risk flags across books' },
   { label: 'Game Segments Board', path: '/api/segments?domain=nfl', description: 'Live 1Q, 1H, F5, First Score, and Overtime lines' },
@@ -450,7 +450,7 @@ export function SpecHealthView({
             </h2>
             <p className="text-xs text-stone-600 dark:text-zinc-400 mt-0.5">
               Run <span className="font-mono">baseEventPrediction</span> deterministically on bundled
-              fixtures to audit Brier score, hit rate, band calibration, and home bias.
+              fixtures to audit Brier score, calibration accuracy, band calibration, and home bias.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -507,7 +507,7 @@ export function SpecHealthView({
                 </div>
               </div>
               <div>
-                <div className="text-stone-500 dark:text-zinc-400">Hit Rate</div>
+                <div className="text-stone-500 dark:text-zinc-400">Calibration Accuracy</div>
                 <div className="font-mono tabular-nums text-sm font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
                   {replayData.metrics.hitRate != null
                     ? `${(replayData.metrics.hitRate * 100).toFixed(1)}%`

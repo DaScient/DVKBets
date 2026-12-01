@@ -1,4 +1,5 @@
 import {
+  CreditCard,
   Lock,
   MessageSquare,
   Plus,
@@ -19,6 +20,8 @@ import {
 import { LiveMoversPanel } from './components/LiveMoversPanel';
 import { LivePredictions } from './components/LivePredictions';
 import { MadMoneyChatbot } from './components/MadMoneyChatbot';
+import { PaymentModal, type TargetReleaseUnlockContext } from './components/PaymentModal';
+import { SplashPricingView } from './components/SplashPricingView';
 import { MembersPortal } from './components/members/MembersPortal';
 import { useDonationPrompt } from './hooks/useDonationPrompt';
 import { useMoversStream } from './hooks/useMoversStream';
@@ -48,8 +51,25 @@ import {
   type PredictionItem,
   type VerdictFilter,
 } from './types/prediction';
+import {
+  clearSupabaseAuthCookie,
+  ensurePublicConfigLoaded,
+  fetchBillingWallet,
+  getSupabaseBrowserClient,
+  isSupabaseBrowserConfigured,
+  subscribeSupabaseAuth,
+  syncSupabaseAuthCookie,
+  unlockReleaseReport,
+  type PlanKey,
+  type WalletResponse,
+} from './lib/supabaseClient';
 import { normalizeAssistantMessage } from './utils/dvkPayloadParser';
-import { loadInitialUserState, persistUserState } from './utils/userState';
+import {
+  loadInitialSurfaceView,
+  loadInitialUserState,
+  persistSurfaceView,
+  persistUserState,
+} from './utils/userState';
 
 type DvkTab = 'chat' | 'slate' | 'feed' | 'spec';
 
@@ -143,6 +163,9 @@ function resolveMembersRouteFromLocation(): boolean {
 }
 
 export default function App() {
+  const [surfaceView, setSurfaceView] = useState<'splash' | 'desk'>(() =>
+    loadInitialSurfaceView()
+  );
   const [activeTab, setActiveTab] = useState<DvkTab>('chat');
   const [conversations, setConversations] = useState<DvkConversation[]>(() =>
     loadStoredConversations()
@@ -155,10 +178,40 @@ export default function App() {
   const [userState, setUserState] = useState<string>(() => loadInitialUserState());
   const [bankroll, setBankroll] = useState<number | null>(() => loadStoredBankroll());
 
+  const [wallet, setWallet] = useState<WalletResponse | null>(null);
+  const [slateRefreshNonce, setSlateRefreshNonce] = useState(0);
+  const [paymentModal, setPaymentModal] = useState<{
+    open: boolean;
+    initialPlan: PlanKey;
+    targetRelease: TargetReleaseUnlockContext | null;
+  }>({
+    open: false,
+    initialPlan: 'clubhouse_weekly',
+    targetRelease: null,
+  });
+
   const handleUserStateChange = useCallback((nextState: string) => {
     const normalized = persistUserState(nextState);
     setUserState(normalized);
   }, []);
+
+  const handleSwitchSurface = useCallback(
+    (nextSurface: 'splash' | 'desk', nextTab?: DvkTab) => {
+      setSurfaceView(nextSurface);
+      persistSurfaceView(nextSurface);
+      if (nextTab) {
+        setActiveTab(nextTab);
+      }
+    },
+    []
+  );
+
+  const openPaymentModal = useCallback(
+    (initialPlan: PlanKey, targetRelease: TargetReleaseUnlockContext | null = null) => {
+      setPaymentModal({ open: true, initialPlan, targetRelease });
+    },
+    []
+  );
 
   const [health, setHealth] = useState<WorkerHealthSummary | null>(null);
   const [engines, setEngines] = useState<EngineStatusResponse | null>(null);
@@ -252,9 +305,80 @@ export default function App() {
   const predictions = usePredictions(feedFilters);
   const stream = useMoversStream();
   const donationPrompt = useDonationPrompt({
-    suppressed: Boolean(membersOpen || legalDoc || selectedItem || loadingEventDetail || sending),
+    suppressed: Boolean(
+      surfaceView === 'splash' ||
+        paymentModal.open ||
+        membersOpen ||
+        legalDoc ||
+        selectedItem ||
+        loadingEventDetail ||
+        sending
+    ),
   });
   const { registerMeaningfulAction } = donationPrompt;
+
+  const refreshWallet = useCallback(async () => {
+    try {
+      const next = await fetchBillingWallet();
+      if (next.ok) {
+        setWallet(next);
+        setSlateRefreshNonce((n) => n + 1);
+      }
+    } catch {
+      // Wallet fetch non-fatal when offline/unconfigured
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribe = () => {};
+    const init = async () => {
+      if (!isSupabaseBrowserConfigured()) {
+        await ensurePublicConfigLoaded();
+      }
+      if (!active) return;
+
+      const client = getSupabaseBrowserClient();
+      if (client) {
+        try {
+          const { data } = await client.auth.getSession();
+          if (data.session?.access_token) {
+            await syncSupabaseAuthCookie(data.session.access_token);
+          }
+        } catch {
+          // Ignore session bootstrap errors
+        }
+      }
+
+      unsubscribe = subscribeSupabaseAuth((session, event) => {
+        void (async () => {
+          if (
+            (event === 'SIGNED_IN' ||
+              event === 'TOKEN_REFRESHED' ||
+              event === 'INITIAL_SESSION') &&
+            session?.access_token
+          ) {
+            await syncSupabaseAuthCookie(session.access_token);
+          } else if (event === 'SIGNED_OUT') {
+            await clearSupabaseAuthCookie();
+          }
+          if (active) {
+            await refreshWallet();
+          }
+        })();
+      });
+
+      if (active) {
+        await refreshWallet();
+      }
+    };
+    void init();
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [refreshWallet]);
 
   // Persist conversations with quota-safe fallback so active pending jobIds are never dropped
   useEffect(() => {
@@ -916,6 +1040,51 @@ export default function App() {
     [handleSendMessage]
   );
 
+  const handleUnlockRelease = useCallback(
+    async (releaseId: string, convictionIndex: number, title?: string) => {
+      const requiredPlan: PlanKey =
+        convictionIndex >= 90
+          ? 'apex_1'
+          : convictionIndex >= 80
+            ? 'sharp_1'
+            : 'clubhouse_weekly';
+
+      if (!wallet?.authenticated && !wallet?.operatorBypass) {
+        openPaymentModal(requiredPlan, { releaseId, convictionIndex, title });
+        return;
+      }
+
+      const res = await unlockReleaseReport(releaseId, convictionIndex);
+      if (res.unlocked) {
+        await refreshWallet();
+        if (selectedItem?.id === releaseId) {
+          try {
+            const refreshed = await fetchDvkEventDetail(releaseId);
+            if (refreshed) setSelectedItem(refreshed);
+          } catch {
+            // Non-fatal
+          }
+        }
+        return;
+      }
+
+      const fallbackPlan: PlanKey =
+        res.requiredTier === 'apex'
+          ? 'apex_1'
+          : res.requiredTier === 'sharp'
+            ? 'sharp_1'
+            : 'clubhouse_weekly';
+      openPaymentModal(fallbackPlan, { releaseId, convictionIndex, title });
+    },
+    [
+      openPaymentModal,
+      refreshWallet,
+      selectedItem?.id,
+      wallet?.authenticated,
+      wallet?.operatorBypass,
+    ]
+  );
+
   const moverIds = useMemo(
     () => new Set(stream.movers.map((m) => m.id)),
     [stream.movers]
@@ -940,10 +1109,39 @@ export default function App() {
     return <MembersPortal onExitPortal={exitMembersPortal} />;
   }
 
+  if (surfaceView === 'splash') {
+    return (
+      <>
+        <SplashPricingView
+          wallet={wallet}
+          onEnterDesk={(tab) => handleSwitchSurface('desk', tab || 'slate')}
+          onSelectPlan={(planKey) => openPaymentModal(planKey, null)}
+          onOpenAuthModal={() => openPaymentModal('clubhouse_weekly', null)}
+          onWalletRefresh={refreshWallet}
+          onOpenLegal={setLegalDoc}
+        />
+        <LegalComplianceModal
+          activeSection={legalDoc}
+          onSelectSection={setLegalDoc}
+          onClose={() => setLegalDoc(null)}
+        />
+        <PaymentModal
+          open={paymentModal.open}
+          initialPlan={paymentModal.initialPlan}
+          targetRelease={paymentModal.targetRelease}
+          wallet={wallet}
+          onClose={() => setPaymentModal((prev) => ({ ...prev, open: false }))}
+          onWalletRefresh={refreshWallet}
+          onReleaseUnlocked={() => setSlateRefreshNonce((n) => n + 1)}
+        />
+      </>
+    );
+  }
+
   return (
-    <div className="min-h-screen flex flex-col bg-stone-50 dark:bg-zinc-950 text-stone-900 dark:text-zinc-100">
+    <div className="min-h-screen flex flex-col bg-stone-50 dark:bg-[#06080D] text-stone-900 dark:text-[#F4F6FA]">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 h-[52px] sm:h-14 bg-stone-50/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-stone-200 dark:border-zinc-800">
+      <header className="sticky top-0 z-30 h-[52px] sm:h-14 bg-stone-50/95 dark:bg-[#06080D]/95 backdrop-blur-md border-b border-stone-200 dark:border-white/[0.08]">
         <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           {/* Zone 1: Single text element wordmark */}
           <button
@@ -981,8 +1179,40 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Primary actions */}
+          {/* Zone 3: Primary actions & live wallet */}
           <div className="flex items-center gap-2 shrink-0">
+            {wallet?.operatorBypass ? (
+              <span className="hidden lg:inline-flex items-center px-2 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] font-semibold text-emerald-400 whitespace-nowrap">
+                OPERATOR BYPASS
+              </span>
+            ) : wallet?.authenticated && wallet?.user ? (
+              <div className="hidden lg:flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                <span className="px-2 py-1 rounded-md border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] whitespace-nowrap">
+                  S:{wallet.user.sharpCredits}
+                </span>
+                <span className="px-2 py-1 rounded-md border border-[#FFB800]/40 bg-[#FFB800]/10 text-[#FFB800] whitespace-nowrap">
+                  A:{wallet.user.apexCredits}
+                </span>
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => openPaymentModal('sharp_3', null)}
+              className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[#B8FF01]/50 bg-[#B8FF01]/10 hover:bg-[#B8FF01]/20 text-[#B8FF01] text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <span>+ Top Up</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSwitchSurface('splash')}
+              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 px-2.5 py-2 rounded-lg border border-stone-300 dark:border-white/15 text-stone-700 dark:text-zinc-200 text-xs font-mono hover:bg-stone-100 dark:hover:bg-[#0E131F] transition-colors whitespace-nowrap shrink-0"
+            >
+              <CreditCard className="w-3 h-3" />
+              <span>Plans</span>
+            </button>
+
             <button
               type="button"
               onClick={openMembersPortal}
@@ -1045,6 +1275,10 @@ export default function App() {
             onAskAboutEvent={handleAskAboutEvent}
             onAskPrompt={(prompt, dom) => void handleSendMessage(prompt, dom)}
             onInspectEvent={(id) => void handleInspectEvent(id)}
+            onUnlockRelease={(releaseId, convictionIndex, title) =>
+              void handleUnlockRelease(releaseId, convictionIndex, title)
+            }
+            slateRefreshNonce={slateRefreshNonce}
           />
         )}
 
@@ -1263,10 +1497,10 @@ export default function App() {
                 <span aria-hidden="true">·</span>
                 <button
                   type="button"
-                  onClick={donationPrompt.openManually}
+                  onClick={() => handleSwitchSurface('splash')}
                   className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors whitespace-nowrap"
                 >
-                  Donate
+                  Plans &amp; Credits
                 </button>
                 <span aria-hidden="true">·</span>
                 <a
@@ -1344,12 +1578,26 @@ export default function App() {
         onClose={() => setLegalDoc(null)}
       />
 
-      {/* Occasional, Non-Intrusive Make Your Donation Modal */}
+      {/* Occasional, Non-Intrusive Clubhouse & Research Credit Upgrade Modal */}
       <DonationModal
         open={donationPrompt.isOpen}
         onDismiss={donationPrompt.dismiss}
         onOptOut={donationPrompt.optOutPermanently}
-        onDonateClick={donationPrompt.recordDonateClick}
+        onDonateClick={() => {
+          donationPrompt.recordDonateClick();
+          openPaymentModal('clubhouse_weekly', null);
+        }}
+      />
+
+      {/* Stripe Embedded Checkout & Inline Auth Modal */}
+      <PaymentModal
+        open={paymentModal.open}
+        initialPlan={paymentModal.initialPlan}
+        targetRelease={paymentModal.targetRelease}
+        wallet={wallet}
+        onClose={() => setPaymentModal((prev) => ({ ...prev, open: false }))}
+        onWalletRefresh={refreshWallet}
+        onReleaseUnlocked={() => setSlateRefreshNonce((n) => n + 1)}
       />
     </div>
   );

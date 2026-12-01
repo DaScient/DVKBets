@@ -266,6 +266,9 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
               <span className="font-display text-sm font-semibold tracking-tight text-[#F3F4F6] whitespace-nowrap">
                 DVKBets RL &amp; GBDT Command Center
               </span>
+              <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] text-[10px] font-mono font-semibold whitespace-nowrap shrink-0">
+                OPERATOR BYPASS: ALL TIERS UNLOCKED
+              </span>
               {summary?.provenance && (
                 <span
                   title={summary.provenance.detail}

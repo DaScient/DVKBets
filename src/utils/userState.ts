@@ -75,3 +75,28 @@ export function persistUserState(
   }
   return normalized;
 }
+
+export const STORAGE_KEY_SPLASH_VIEW = 'dvk.activeSurface.v1';
+
+export function loadInitialSurfaceView(
+  storage: Pick<Storage, 'getItem'> | null = getDefaultStorage()
+): 'splash' | 'desk' {
+  try {
+    const raw = storage?.getItem(STORAGE_KEY_SPLASH_VIEW);
+    if (raw === 'desk') return 'desk';
+  } catch {
+    // Default to Obsidian Splash landing page
+  }
+  return 'splash';
+}
+
+export function persistSurfaceView(
+  view: 'splash' | 'desk',
+  storage: Pick<Storage, 'setItem'> | null = getDefaultStorage()
+): void {
+  try {
+    storage?.setItem(STORAGE_KEY_SPLASH_VIEW, view);
+  } catch {
+    // Ignore storage errors
+  }
+}
