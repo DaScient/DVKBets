@@ -11,3 +11,7 @@ coverage/
 # Local CLI & Agent state
 .agents/
 supabase/.temp/
+
+# Local CLI & Agent state
+.agents/
+supabase/.temp/
