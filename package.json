@@ -17,7 +17,9 @@
     "check:analytics": "tsx scripts/analyticsCheck.ts",
     "check:isolation": "tsx scripts/marketIsolationCheck.ts",
     "check:rl": "tsx scripts/rlPortalCheck.ts",
-    "stripe:provision": "tsx scripts/provisionStripeCatalog.ts"
+    "stripe:provision": "tsx scripts/provisionStripeCatalog.ts",
+    "audit:all": "npm run lint && npx tsx scripts/auditInvariantsCheck.ts && npx tsx scripts/pipelineHardeningCheck.ts && npx tsx scripts/guardrailsCheck.ts && python3 scripts/audit_repo.py",
+    "audit:strict": "npm run lint && npx tsx scripts/auditInvariantsCheck.ts && npx tsx scripts/pipelineHardeningCheck.ts && npx tsx scripts/guardrailsCheck.ts && python3 scripts/audit_repo.py --strict"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
