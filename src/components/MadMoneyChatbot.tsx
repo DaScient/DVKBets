@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   History,
+  Lock,
   MessageSquare,
   Plus,
   RotateCcw,
@@ -1211,6 +1212,8 @@ interface MadMoneyChatbotProps {
   onRetryMessage?: (messageId: string) => void;
   onStopRequest: () => void;
   onInspectEvent: (eventId: string) => void;
+  onUnlockRelease?: (releaseId: string, convictionIndex: number, title?: string) => void;
+  slateRefreshNonce?: number;
   onOpenLegal?: (section: LegalDocSection) => void;
   onOpenDonation?: () => void;
 }
@@ -1238,6 +1241,8 @@ export function MadMoneyChatbot({
   onRetryMessage,
   onStopRequest,
   onInspectEvent,
+  onUnlockRelease,
+  slateRefreshNonce = 0,
   onOpenLegal,
   onOpenDonation,
 }: MadMoneyChatbotProps) {
@@ -1283,7 +1288,7 @@ export function MadMoneyChatbot({
     return () => {
       cancelled = true;
     };
-  }, [activeConversation.messages.length, domainFocus, bankroll]);
+  }, [activeConversation.messages.length, domainFocus, bankroll, slateRefreshNonce]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -1623,6 +1628,12 @@ export function MadMoneyChatbot({
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {topEdges.map((row) => {
                           const a = row.audit;
+                          const conv = row.item.convictionIndex ?? a.confidence ?? 70;
+                          const tier =
+                            row.item.requiredTier ??
+                            a.requiredTier ??
+                            (conv >= 90 ? 'apex' : conv >= 80 ? 'sharp' : 'clubhouse');
+                          const isRowLocked = a.locked === true || row.item.locked === true;
                           return (
                             <div
                               key={a.eventId}
@@ -1634,15 +1645,30 @@ export function MadMoneyChatbot({
                                     {a.leagueName}
                                     {row.item.neutralSite ? ' · Neutral' : ''}
                                   </span>
-                                  <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                                    EV +{((a.calibratedEv ?? 0) * 100).toFixed(1)}%
-                                  </span>
+                                  {isRowLocked ? (
+                                    <span className="font-mono tabular-nums text-[10px] font-semibold uppercase text-amber-600 dark:text-[#B8FF01] shrink-0">
+                                      Conviction {conv} · {tier}
+                                    </span>
+                                  ) : (
+                                    <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                                      EV +{((a.calibratedEv ?? 0) * 100).toFixed(1)}%
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="font-display text-sm font-bold text-stone-950 dark:text-zinc-50 leading-snug">
-                                  {a.pickLabel}{' '}
-                                  <span className="font-mono text-xs font-semibold text-stone-600 dark:text-zinc-300">
-                                    ({a.americanOdds || '—'})
-                                  </span>
+                                  {isRowLocked ? (
+                                    <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-[#B8FF01]">
+                                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Paywall Protected Report</span>
+                                    </span>
+                                  ) : (
+                                    <>
+                                      {a.pickLabel}{' '}
+                                      <span className="font-mono text-xs font-semibold text-stone-600 dark:text-zinc-300">
+                                        ({a.americanOdds || '—'})
+                                      </span>
+                                    </>
+                                  )}
                                 </div>
                                 <div className="flex items-center justify-between gap-2 text-[11px] text-stone-600 dark:text-zinc-400">
                                   <span className="truncate">{a.eventName}</span>
@@ -1654,28 +1680,50 @@ export function MadMoneyChatbot({
 
                               <div className="space-y-2 pt-2 border-t border-stone-200/80 dark:border-zinc-800/80">
                                 <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-600 dark:text-zinc-400">
-                                  <span>
-                                    {(a.calibratedProb * 100).toFixed(1)}% vs{' '}
-                                    {a.breakEvenProb != null ? `${(a.breakEvenProb * 100).toFixed(1)}% BE` : 'mkt'}
-                                  </span>
-                                  <span className="font-semibold text-stone-900 dark:text-zinc-100">
-                                    {a.calibratedStakeUnits.toFixed(2)}u
-                                  </span>
+                                  {isRowLocked ? (
+                                    <>
+                                      <span className="truncate">
+                                        {row.item.sourceCatalystTags?.slice(0, 2).join(' · ') || 'Target line & sizing protected'}
+                                      </span>
+                                      <span className="font-semibold text-stone-500 dark:text-zinc-400">—</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span>
+                                        {(a.calibratedProb * 100).toFixed(1)}% vs{' '}
+                                        {a.breakEvenProb != null ? `${(a.breakEvenProb * 100).toFixed(1)}% BE` : 'mkt'}
+                                      </span>
+                                      <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                                        {a.calibratedStakeUnits.toFixed(2)}u
+                                      </span>
+                                    </>
+                                  )}
                                 </div>
                                 <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={sending}
-                                    onClick={() =>
-                                      onSendMessage(
-                                        `Audit ${a.eventName} (${a.leagueName}, eventId:${a.eventId}). Should I bet ${a.pickLabel} (${a.americanOdds || 'no line'}) or pass? Break down raw vs calibrated prob, push-adjusted break-even, non-market evidence, live injury/news catalysts, and Kelly sizing.`,
-                                        a.domain
-                                      )
-                                    }
-                                    className="flex-1 min-h-[30px] px-2.5 py-1 rounded-md bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-[11px] font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors whitespace-nowrap"
-                                  >
-                                    Audit Play
-                                  </button>
+                                  {isRowLocked && onUnlockRelease ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onUnlockRelease(a.eventId, conv, a.eventName)}
+                                      className="flex-1 min-h-[30px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-[11px] font-bold transition-colors whitespace-nowrap"
+                                    >
+                                      <Lock className="w-3 h-3" />
+                                      <span>Unlock &ldquo;The Why&rdquo;</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={sending}
+                                      onClick={() =>
+                                        onSendMessage(
+                                          `Audit ${a.eventName} (${a.leagueName}, eventId:${a.eventId}). Should I bet ${a.pickLabel} (${a.americanOdds || 'no line'}) or pass? Break down raw vs calibrated prob, push-adjusted break-even, non-market evidence, live injury/news catalysts, and Kelly sizing.`,
+                                          a.domain
+                                        )
+                                      }
+                                      className="flex-1 min-h-[30px] px-2.5 py-1 rounded-md bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-[11px] font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors whitespace-nowrap"
+                                    >
+                                      Audit Play
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => onInspectEvent(a.eventId)}
@@ -1854,6 +1902,7 @@ export function MadMoneyChatbot({
                             picks={normalizedMsg.picks || []}
                             parlay={normalizedMsg.parlay}
                             onInspectEvent={onInspectEvent}
+                            onUnlockRelease={onUnlockRelease}
                           />
 
                           <AssistantAuditDrawer message={normalizedMsg} />

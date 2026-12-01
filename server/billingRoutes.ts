@@ -22,17 +22,37 @@ import {
   extractBearerToken,
   resolveRequestAuthContext,
 } from './membersAuth.ts';
-import { verifySupabaseJwt } from './supabaseAdmin.ts';
+import { normalizeSupabaseUrl, verifySupabaseJwt } from './supabaseAdmin.ts';
 
 let cachedStripe: Stripe | null = null;
 let cachedStripeKey = '';
+const resolvedPriceCache = new Map<string, string>();
+
+export type StripePublishableKeyStatus =
+  | 'ok'
+  | 'missing'
+  | 'invalid_supabase_key'
+  | 'invalid_secret_key'
+  | 'invalid_format';
+
+export type StripeSecretKeyStatus = 'ok' | 'missing' | 'invalid_format';
+
+function isValidStripePublishableKey(value: string): boolean {
+  return /^pk_(?:test|live)_[A-Za-z0-9]+/.test(value.trim());
+}
+
+function isValidStripeSecretKey(value: string): boolean {
+  const trimmed = value.trim();
+  return /^sk_(?:test|live)_[A-Za-z0-9]+/.test(trimmed) || /^rk_(?:test|live)_[A-Za-z0-9]+/.test(trimmed);
+}
 
 function getStripeClient(): Stripe | null {
   const secretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
-  if (!secretKey) return null;
+  if (!secretKey || !isValidStripeSecretKey(secretKey)) return null;
   if (!cachedStripe || cachedStripeKey !== secretKey) {
     cachedStripe = new Stripe(secretKey);
     cachedStripeKey = secretKey;
+    resolvedPriceCache.clear();
   }
   return cachedStripe;
 }
@@ -48,16 +68,29 @@ interface PlanDefinition {
   key: PlanKey;
   mode: 'subscription' | 'payment';
   priceEnvVar: string;
+  lookupKey: string;
+  productName: string;
+  productDescription: string;
+  unitAmountCents: number;
+  recurringInterval?: 'week';
   tier: 'clubhouse' | 'sharp' | 'apex';
   creditDelta: number;
   label: string;
 }
+
+const COMPLIANCE_NOTE =
+  'Informational analytics only (not a sportsbook or financial advice).';
 
 const PLAN_CATALOG: Record<PlanKey, PlanDefinition> = {
   clubhouse_weekly: {
     key: 'clubhouse_weekly',
     mode: 'subscription',
     priceEnvVar: 'STRIPE_PRICE_CLUBHOUSE_WEEKLY',
+    lookupKey: 'dvkbets_clubhouse_weekly_v1',
+    productName: 'DVKbets Clubhouse Weekly Pass',
+    productDescription: `Recurring weekly access to sub-80 DVK Conviction Index market intelligence releases. ${COMPLIANCE_NOTE}`,
+    unitAmountCents: 500,
+    recurringInterval: 'week',
     tier: 'clubhouse',
     creditDelta: 0,
     label: 'Clubhouse Weekly Pass ($5/wk)',
@@ -66,6 +99,10 @@ const PLAN_CATALOG: Record<PlanKey, PlanDefinition> = {
     key: 'sharp_1',
     mode: 'payment',
     priceEnvVar: 'STRIPE_PRICE_SHARP_1',
+    lookupKey: 'dvkbets_sharp_1_credit_v1',
+    productName: 'DVKbets Sharp Research Credit (1-Pack)',
+    productDescription: `1 Sharp Research Credit unlocking a full source-verified Intelligence Report (80–89 DVK Conviction Index). ${COMPLIANCE_NOTE}`,
+    unitAmountCents: 5000,
     tier: 'sharp',
     creditDelta: 1,
     label: 'Sharp Tier — 1 Research Credit ($50)',
@@ -74,6 +111,10 @@ const PLAN_CATALOG: Record<PlanKey, PlanDefinition> = {
     key: 'sharp_3',
     mode: 'payment',
     priceEnvVar: 'STRIPE_PRICE_SHARP_3',
+    lookupKey: 'dvkbets_sharp_3_credits_v1',
+    productName: 'DVKbets Sharp Research Credits (3-Pack)',
+    productDescription: `3 Sharp Research Credits unlocking full source-verified Intelligence Reports (80–89 DVK Conviction Index). ${COMPLIANCE_NOTE}`,
+    unitAmountCents: 12500,
     tier: 'sharp',
     creditDelta: 3,
     label: 'Sharp Tier — 3 Research Credits ($125)',
@@ -82,6 +123,10 @@ const PLAN_CATALOG: Record<PlanKey, PlanDefinition> = {
     key: 'apex_1',
     mode: 'payment',
     priceEnvVar: 'STRIPE_PRICE_APEX_1',
+    lookupKey: 'dvkbets_apex_1_credit_v1',
+    productName: 'DVKbets Apex Research Credit (1-Pack)',
+    productDescription: `1 Apex Research Credit unlocking a top-tier source-verified Intelligence Report (90–100 DVK Conviction Index). ${COMPLIANCE_NOTE}`,
+    unitAmountCents: 9900,
     tier: 'apex',
     creditDelta: 1,
     label: 'Apex Tier — 1 Research Credit ($99)',
@@ -90,11 +135,139 @@ const PLAN_CATALOG: Record<PlanKey, PlanDefinition> = {
     key: 'apex_3',
     mode: 'payment',
     priceEnvVar: 'STRIPE_PRICE_APEX_3',
+    lookupKey: 'dvkbets_apex_3_credits_v1',
+    productName: 'DVKbets Apex Research Credits (3-Pack)',
+    productDescription: `3 Apex Research Credits unlocking top-tier source-verified Intelligence Reports (90–100 DVK Conviction Index). ${COMPLIANCE_NOTE}`,
+    unitAmountCents: 24900,
     tier: 'apex',
     creditDelta: 3,
     label: 'Apex Tier — 3 Research Credits ($249)',
   },
 };
+
+async function resolveOrProvisionPlanPriceId(
+  stripe: Stripe,
+  plan: PlanDefinition,
+): Promise<string> {
+  const configuredPriceId = (process.env[plan.priceEnvVar] || '').trim();
+  if (configuredPriceId.startsWith('price_')) {
+    return configuredPriceId;
+  }
+
+  const cacheKey = `${cachedStripeKey.slice(0, 12)}::${plan.key}`;
+  const cached = resolvedPriceCache.get(cacheKey);
+  if (cached) return cached;
+
+  const existing = await stripe.prices.list({
+    lookup_keys: [plan.lookupKey],
+    active: true,
+    expand: ['data.product'],
+    limit: 1,
+  });
+
+  const candidate = existing.data[0];
+  const candidateProductActive =
+    candidate &&
+    typeof candidate.product === 'object' &&
+    candidate.product !== null &&
+    !('deleted' in candidate.product && candidate.product.deleted) &&
+    candidate.product.active;
+
+  const modeMatches = plan.recurringInterval
+    ? candidate?.type === 'recurring' &&
+      candidate.recurring?.interval === plan.recurringInterval &&
+      candidate.recurring?.interval_count === 1
+    : candidate?.type === 'one_time';
+
+  if (
+    candidate &&
+    candidateProductActive &&
+    candidate.active &&
+    candidate.currency === 'usd' &&
+    candidate.unit_amount === plan.unitAmountCents &&
+    modeMatches
+  ) {
+    resolvedPriceCache.set(cacheKey, candidate.id);
+    return candidate.id;
+  }
+
+  const products = await stripe.products.list({ active: true, limit: 100 });
+  let product = products.data.find(
+    (p) => p.active && p.metadata?.dvk_plan_key === plan.key,
+  );
+  if (!product) {
+    product = await stripe.products.create({
+      name: plan.productName,
+      description: plan.productDescription,
+      metadata: {
+        dvk_plan_key: plan.key,
+        credit_tier: plan.tier,
+        credit_delta: String(plan.creditDelta),
+      },
+    });
+  }
+
+  const priceParams: Stripe.PriceCreateParams = {
+    product: product.id,
+    currency: 'usd',
+    unit_amount: plan.unitAmountCents,
+    lookup_key: plan.lookupKey,
+    transfer_lookup_key: true,
+    nickname: plan.productName,
+    metadata: {
+      dvk_plan_key: plan.key,
+      credit_tier: plan.tier,
+      credit_delta: String(plan.creditDelta),
+    },
+  };
+  if (plan.recurringInterval) {
+    priceParams.recurring = {
+      interval: plan.recurringInterval,
+      interval_count: 1,
+    };
+  }
+
+  const createdPrice = await stripe.prices.create(priceParams);
+  resolvedPriceCache.set(cacheKey, createdPrice.id);
+  return createdPrice.id;
+}
+
+function isSameOriginIfPresent(req: Request): boolean {
+  const originHeader = req.headers.origin;
+  if (typeof originHeader !== 'string' || !originHeader.trim()) {
+    return true;
+  }
+  const forwardedHostRaw = req.headers['x-forwarded-host'];
+  const hostRaw =
+    (Array.isArray(forwardedHostRaw) ? forwardedHostRaw[0] : forwardedHostRaw) ||
+    req.headers.host ||
+    '';
+  const expectedHost = String(hostRaw).split(',')[0].trim().toLowerCase();
+  if (!expectedHost) return false;
+  try {
+    const parsedOrigin = new URL(originHeader.trim());
+    return parsedOrigin.host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+function buildSupabaseJwtCookieHeader(req: Request, value: string, maxAgeSec: number): string {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  const isHttps = req.secure || forwardedProto === 'https';
+  const parts = [
+    `dvk_supabase_jwt=${value ? encodeURIComponent(value) : ''}`,
+    'Path=/',
+    'HttpOnly',
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) {
+    parts.push('Secure');
+    parts.push('Partitioned');
+  }
+  return parts.join('; ');
+}
 
 const CreateCheckoutSchema = z.object({
   planKey: z.enum([
@@ -577,11 +750,44 @@ export interface PublicBillingConfig {
   supabaseUrl: string;
   supabasePublishableKey: string;
   stripePublishableKey: string;
+  stripePublishableKeyStatus: StripePublishableKeyStatus;
+  stripeServerConfigured: boolean;
+  stripeSecretKeyStatus: StripeSecretKeyStatus;
 }
 
 export function resolvePublicBillingConfig(): PublicBillingConfig {
+  const pubCandidates = [
+    (process.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim(),
+    (process.env.STRIPE_PUBLISHABLE_KEY || '').trim(),
+  ].filter(Boolean);
+
+  const validStripePub = pubCandidates.find((c) => isValidStripePublishableKey(c)) || '';
+  let stripePublishableKeyStatus: StripePublishableKeyStatus = 'missing';
+  if (validStripePub) {
+    stripePublishableKeyStatus = 'ok';
+  } else if (pubCandidates.length > 0) {
+    const first = pubCandidates[0];
+    if (first.startsWith('sb_')) {
+      stripePublishableKeyStatus = 'invalid_supabase_key';
+    } else if (first.startsWith('sk_') || first.startsWith('rk_')) {
+      stripePublishableKeyStatus = 'invalid_secret_key';
+    } else {
+      stripePublishableKeyStatus = 'invalid_format';
+    }
+  }
+
+  const rawSecret = (process.env.STRIPE_SECRET_KEY || '').trim();
+  const stripeServerConfigured = isValidStripeSecretKey(rawSecret);
+  const stripeSecretKeyStatus: StripeSecretKeyStatus = stripeServerConfigured
+    ? 'ok'
+    : rawSecret
+      ? 'invalid_format'
+      : 'missing';
+
   return {
-    supabaseUrl: (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim(),
+    supabaseUrl: normalizeSupabaseUrl(
+      process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
+    ),
     supabasePublishableKey: (
       process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
       process.env.SUPABASE_PUBLISHABLE_KEY ||
@@ -589,11 +795,10 @@ export function resolvePublicBillingConfig(): PublicBillingConfig {
       process.env.SUPABASE_ANON_KEY ||
       ''
     ).trim(),
-    stripePublishableKey: (
-      process.env.VITE_STRIPE_PUBLISHABLE_KEY ||
-      process.env.STRIPE_PUBLISHABLE_KEY ||
-      ''
-    ).trim(),
+    stripePublishableKey: validStripePub,
+    stripePublishableKeyStatus,
+    stripeServerConfigured,
+    stripeSecretKeyStatus,
   };
 }
 
@@ -606,10 +811,14 @@ export function registerBillingRoutes(app: Express): void {
     });
   });
 
-  // Sync verified Supabase JWT into HttpOnly SameSite=Strict cookie so desk GET routes stay statelessly authenticated
+  // Sync verified Supabase JWT into HttpOnly cookie so desk GET routes stay statelessly authenticated
   app.post('/api/billing/auth-sync', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginIfPresent(req)) {
+        res.status(403).json({ ok: false, error: 'Cross-origin request rejected.' });
+        return;
+      }
       const token = extractBearerToken(req);
       if (!token) {
         res.status(401).json({ ok: false, error: 'Missing Bearer token.' });
@@ -620,17 +829,7 @@ export function registerBillingRoutes(app: Express): void {
         res.status(401).json({ ok: false, error: 'Invalid Supabase session token.' });
         return;
       }
-      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
-      const isHttps = req.secure || forwardedProto === 'https';
-      const parts = [
-        `dvk_supabase_jwt=${encodeURIComponent(token)}`,
-        'Path=/',
-        'HttpOnly',
-        'SameSite=Lax',
-        'Max-Age=3600',
-      ];
-      if (isHttps) parts.push('Secure');
-      res.setHeader('Set-Cookie', parts.join('; '));
+      res.setHeader('Set-Cookie', buildSupabaseJwtCookieHeader(req, token, 3600));
       res.json({ ok: true, userId: user.id });
     } catch (err) {
       res.status(500).json({
@@ -641,17 +840,11 @@ export function registerBillingRoutes(app: Express): void {
   });
 
   app.delete('/api/billing/auth-sync', (req, res) => {
-    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
-    const isHttps = req.secure || forwardedProto === 'https';
-    const parts = [
-      'dvk_supabase_jwt=',
-      'Path=/',
-      'HttpOnly',
-      'SameSite=Lax',
-      'Max-Age=0',
-    ];
-    if (isHttps) parts.push('Secure');
-    res.setHeader('Set-Cookie', parts.join('; '));
+    if (!isSameOriginIfPresent(req)) {
+      res.status(403).json({ ok: false, error: 'Cross-origin request rejected.' });
+      return;
+    }
+    res.setHeader('Set-Cookie', buildSupabaseJwtCookieHeader(req, '', 0));
     res.json({ ok: true });
   });
 
@@ -692,6 +885,10 @@ export function registerBillingRoutes(app: Express): void {
   app.post('/api/billing/create-checkout-session', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginIfPresent(req)) {
+        res.status(403).json({ ok: false, error: 'Cross-origin request rejected.' });
+        return;
+      }
       const ctx = await resolveRequestAuthContext(req);
       if (!ctx.authenticated || !ctx.user || ctx.operatorBypass) {
         res.status(401).json({
@@ -709,22 +906,18 @@ export function registerBillingRoutes(app: Express): void {
 
       const stripe = getStripeClient();
       if (!stripe) {
+        const rawSecret = (process.env.STRIPE_SECRET_KEY || '').trim();
         res.status(503).json({
           ok: false,
-          error: 'Stripe checkout is not configured yet (missing STRIPE_SECRET_KEY).',
+          error: rawSecret
+            ? 'STRIPE_SECRET_KEY is invalid (expected a Stripe secret key starting with sk_test_ or sk_live_).'
+            : 'Stripe checkout is not configured yet (missing STRIPE_SECRET_KEY).',
         });
         return;
       }
 
       const plan = PLAN_CATALOG[parsed.data.planKey];
-      const priceId = (process.env[plan.priceEnvVar] || '').trim();
-      if (!priceId) {
-        res.status(503).json({
-          ok: false,
-          error: `Stripe price is not configured (${plan.priceEnvVar}).`,
-        });
-        return;
-      }
+      const priceId = await resolveOrProvisionPlanPriceId(stripe, plan);
 
       let customerId = ctx.user.stripeCustomerId || null;
       if (!customerId) {
@@ -876,6 +1069,10 @@ export function registerBillingRoutes(app: Express): void {
   app.post('/api/billing/create-portal-session', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginIfPresent(req)) {
+        res.status(403).json({ ok: false, error: 'Cross-origin request rejected.' });
+        return;
+      }
       const ctx = await resolveRequestAuthContext(req);
       if (!ctx.authenticated || !ctx.user || ctx.operatorBypass) {
         res.status(401).json({ ok: false, error: 'Authentication required.' });
@@ -916,6 +1113,10 @@ export function registerBillingRoutes(app: Express): void {
   app.post('/api/releases/:id/unlock', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginIfPresent(req)) {
+        res.status(403).json({ ok: false, unlocked: false, error: 'Cross-origin request rejected.' });
+        return;
+      }
       const releaseId = (req.params.id || '').trim().slice(0, 160);
       if (!releaseId) {
         res.status(400).json({ ok: false, unlocked: false, error: 'Invalid release ID.' });

@@ -6,12 +6,15 @@ import {
   createEmbeddedCheckoutSession,
   ensurePublicConfigLoaded,
   fetchCheckoutSessionStatus,
-  getStripePublishableKey,
+  getStripeConfigDiagnostics,
   isSupabaseBrowserConfigured,
+  isValidStripePublishableKey,
   signInWithEmailPassword,
   signUpWithEmailPassword,
   unlockReleaseReport,
   type PlanKey,
+  type StripePublishableKeyStatus,
+  type StripeSecretKeyStatus,
   type WalletResponse,
 } from '../lib/supabaseClient';
 
@@ -102,15 +105,24 @@ export function PaymentModal({
     apexCredits: number;
   } | null>(null);
 
-  const [stripePublishableKey, setStripePublishableKey] = useState<string>(() =>
-    getStripePublishableKey(),
-  );
+  const [stripeDiag, setStripeDiag] = useState<{
+    publishableKey: string;
+    publishableKeyStatus: StripePublishableKeyStatus;
+    serverConfigured: boolean;
+    secretKeyStatus: StripeSecretKeyStatus;
+  }>(() => getStripeConfigDiagnostics());
   const [supabaseConfigured, setSupabaseConfigured] = useState<boolean>(() =>
     isSupabaseBrowserConfigured(),
   );
+  const [checkoutNonce, setCheckoutNonce] = useState(0);
+
+  const validStripePubKey = isValidStripePublishableKey(stripeDiag.publishableKey)
+    ? stripeDiag.publishableKey
+    : '';
+
   const stripePromise = useMemo(
-    () => (stripePublishableKey ? loadStripe(stripePublishableKey) : null),
-    [stripePublishableKey],
+    () => (validStripePubKey ? loadStripe(validStripePubKey) : null),
+    [validStripePubKey],
   );
 
   const isSupabaseUserReady = Boolean(
@@ -127,10 +139,9 @@ export function PaymentModal({
       setAuthError(null);
       setAuthNotice(null);
       setSupabaseConfigured(isSupabaseBrowserConfigured());
-      void ensurePublicConfigLoaded().then((cfg) => {
-        if (cfg.stripePublishableKey) {
-          setStripePublishableKey(cfg.stripePublishableKey);
-        }
+      setStripeDiag(getStripeConfigDiagnostics());
+      void ensurePublicConfigLoaded().then(() => {
+        setStripeDiag(getStripeConfigDiagnostics());
         setSupabaseConfigured(isSupabaseBrowserConfigured());
       });
     }
@@ -146,7 +157,13 @@ export function PaymentModal({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (!open || !isSupabaseUserReady || !stripePromise || completionInfo) {
+    if (
+      !open ||
+      !isSupabaseUserReady ||
+      !stripePromise ||
+      !stripeDiag.serverConfigured ||
+      completionInfo
+    ) {
       setClientSecret(null);
       setSessionId(null);
       return;
@@ -181,7 +198,15 @@ export function PaymentModal({
     return () => {
       cancelled = true;
     };
-  }, [open, isSupabaseUserReady, stripePromise, activePlan, completionInfo]);
+  }, [
+    open,
+    isSupabaseUserReady,
+    stripePromise,
+    stripeDiag.serverConfigured,
+    activePlan,
+    completionInfo,
+    checkoutNonce,
+  ]);
 
   const handleCheckoutComplete = useCallback(async () => {
     if (!sessionId) return;
@@ -250,6 +275,10 @@ export function PaymentModal({
           await onWalletRefresh();
         }
       }
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Authentication request failed.',
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -513,6 +542,13 @@ export function PaymentModal({
                 </div>
               )}
 
+              {wallet?.operatorBypass && (
+                <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                  Operator bypass is active for desk access. Sign in with a Supabase member account
+                  below to initiate a Stripe checkout session.
+                </div>
+              )}
+
               <div className="space-y-3">
                 <label className="block space-y-1">
                   <span className="font-mono text-[11px] text-zinc-400">Email</span>
@@ -569,19 +605,74 @@ export function PaymentModal({
           ) : !stripePromise ? (
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <div className="font-semibold">Stripe Publishable Key Missing</div>
+              <div className="space-y-1.5">
+                <div className="font-semibold">
+                  {stripeDiag.publishableKeyStatus === 'invalid_supabase_key'
+                    ? 'Invalid Stripe Publishable Key (Supabase Key Detected)'
+                    : stripeDiag.publishableKeyStatus === 'invalid_secret_key'
+                      ? 'Invalid Stripe Publishable Key (Secret Key Detected)'
+                      : stripeDiag.publishableKeyStatus === 'invalid_format'
+                        ? 'Invalid Stripe Publishable Key Format'
+                        : 'Stripe Publishable Key Missing'}
+                </div>
                 <p>
-                  Configure <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> and{' '}
-                  <code className="font-mono">STRIPE_SECRET_KEY</code> to mount Stripe Embedded
-                  Checkout.
+                  {stripeDiag.publishableKeyStatus === 'invalid_supabase_key' ? (
+                    <>
+                      <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> is currently set
+                      to a Supabase key (<code className="font-mono">sb_publishable_...</code>).
+                      Replace it in Settings → Secrets with your Stripe publishable key starting
+                      with <code className="font-mono">pk_test_...</code> or{' '}
+                      <code className="font-mono">pk_live_...</code>.
+                    </>
+                  ) : stripeDiag.publishableKeyStatus === 'invalid_secret_key' ? (
+                    <>
+                      <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> contains a
+                      Stripe secret key. Replace it with your Stripe publishable key starting with{' '}
+                      <code className="font-mono">pk_test_...</code> or{' '}
+                      <code className="font-mono">pk_live_...</code>.
+                    </>
+                  ) : (
+                    <>
+                      Configure <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> (
+                      <code className="font-mono">pk_test_...</code> /{' '}
+                      <code className="font-mono">pk_live_...</code>) and{' '}
+                      <code className="font-mono">STRIPE_SECRET_KEY</code> to mount Stripe Embedded
+                      Checkout.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+          ) : !stripeDiag.serverConfigured ? (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold">
+                  {stripeDiag.secretKeyStatus === 'invalid_format'
+                    ? 'Invalid Server Stripe Secret Key'
+                    : 'Server Stripe Secret Key Missing'}
+                </div>
+                <p>
+                  Configure <code className="font-mono">STRIPE_SECRET_KEY</code> in Settings →
+                  Secrets with a valid Stripe secret key (
+                  <code className="font-mono">sk_test_...</code> or{' '}
+                  <code className="font-mono">sk_live_...</code>) to create checkout sessions.
                 </p>
               </div>
             </div>
           ) : checkoutError ? (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200 space-y-2">
-              <div className="font-semibold">Checkout Unavailable</div>
-              <p>{checkoutError}</p>
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200 space-y-3">
+              <div className="space-y-1">
+                <div className="font-semibold">Checkout Unavailable</div>
+                <p>{checkoutError}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckoutNonce((n) => n + 1)}
+                className="min-h-[32px] px-3 py-1 rounded-lg border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-100 transition-colors"
+              >
+                Retry Checkout
+              </button>
             </div>
           ) : checkoutLoading || !clientSecret ? (
             <div className="rounded-xl border border-white/10 bg-[#0E131F] p-8 text-center font-mono text-xs text-zinc-400">

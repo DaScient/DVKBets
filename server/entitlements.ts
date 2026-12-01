@@ -540,11 +540,7 @@ export function redactEventInsightResponse(
   result: EventInsightResponse,
   item: PredictionItem,
   ctx: RequestAuthContext,
-): EventInsightResponse & {
-  locked: boolean;
-  convictionIndex: number;
-  requiredTier: ConvictionTier;
-} {
+): EventInsightResponse {
   const audit = auditPredictionItem(item, { quoteTimestamp: new Date().toISOString() });
   const convictionIndex = normalizeConvictionIndex(item.prediction?.confidence, audit);
   const tier = getRequiredTier(convictionIndex);
@@ -559,21 +555,42 @@ export function redactEventInsightResponse(
     };
   }
 
-  const tags = extractCatalystTags(item, null);
+  const tags = extractCatalystTags(item, audit);
   const teaserHook = buildTeaserHook(item, convictionIndex, tier, tags);
+  const defaultProviderStatus = {
+    used: false,
+    configured: false,
+    model: 'paywall-redacted',
+    error: null,
+  };
 
   return {
-    ...result,
+    ok: result?.ok ?? true,
+    generatedAt: result?.generatedAt || new Date().toISOString(),
+    mode: result?.mode || 'dual',
+    eventId: item.id,
+    action: 'Wait for Better Line',
+    headlineVerdict: 'Paywall Protected Intelligence Report',
+    calibratedProb: null,
+    entryGuardrail: 'LOCKED — Unlock Report',
+    recommendedStake: '0.0u (Protected)',
+    sentimentShift: 'Neutral',
+    liveBrief: teaserHook,
+    catalysts: [],
+    edgeAudit: null,
+    bullCase: null,
+    bearCase: null,
+    invalidationTrigger: null,
+    groundingSources: [],
+    deepseekReasoning: null,
+    providers: result?.providers ?? {
+      gemini: { ...defaultProviderStatus },
+      deepseek: { ...defaultProviderStatus },
+    },
+    ...(result?.error ? { error: result.error } : {}),
     locked: true,
     convictionIndex,
     requiredTier: tier,
-    headlineVerdict: 'Locked Intelligence Report',
-    verdict: 'LOCKED',
-    pick: 'HIDDEN',
-    line: 'HIDDEN',
-    edge: null,
-    calibratedProb: null,
-    primaryReasoning: [teaserHook],
-    secondaryReasoning: [],
+    teaserHook,
   };
 }

@@ -2,7 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { getUserWallet, type CreditTransactionRecord, type SubscriptionStatus } from './billingStore.ts';
+import {
+  getUserWallet,
+  type CreditTransactionRecord,
+  type ReleaseTier,
+  type SubscriptionStatus,
+} from './billingStore.ts';
 import { verifySupabaseJwt } from './supabaseAdmin.ts';
 
 const SESSION_COOKIE_NAME = 'dvk_members_session';

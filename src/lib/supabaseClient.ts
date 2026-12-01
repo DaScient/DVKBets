@@ -26,10 +26,22 @@ export interface BillingTransactionSummary {
   created_at: string;
 }
 
+export type StripePublishableKeyStatus =
+  | 'ok'
+  | 'missing'
+  | 'invalid_supabase_key'
+  | 'invalid_secret_key'
+  | 'invalid_format';
+
+export type StripeSecretKeyStatus = 'ok' | 'missing' | 'invalid_format';
+
 export interface PublicBillingConfig {
   supabaseUrl: string;
   supabasePublishableKey: string;
   stripePublishableKey: string;
+  stripePublishableKeyStatus?: StripePublishableKeyStatus;
+  stripeServerConfigured?: boolean;
+  stripeSecretKeyStatus?: StripeSecretKeyStatus;
 }
 
 export interface WalletResponse {
@@ -43,7 +55,39 @@ export interface WalletResponse {
   error?: string;
 }
 
-const buildTimeSupabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+export function normalizeSupabaseUrl(raw: string | undefined | null): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return '';
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    const cleanPath = parsed.pathname
+      .replace(/\/(?:rest|auth|storage|functions|realtime|graphql)\/v\d+(?:\/.*)?$/i, '')
+      .replace(/\/+$/, '');
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
+export function isValidStripePublishableKey(value: string | undefined | null): boolean {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  return /^pk_(?:test|live)_[A-Za-z0-9]+/.test(trimmed);
+}
+
+function classifyStripePublishableKey(value: string): StripePublishableKeyStatus {
+  const trimmed = value.trim();
+  if (!trimmed) return 'missing';
+  if (isValidStripePublishableKey(trimmed)) return 'ok';
+  if (trimmed.startsWith('sb_')) return 'invalid_supabase_key';
+  if (trimmed.startsWith('sk_') || trimmed.startsWith('rk_')) return 'invalid_secret_key';
+  return 'invalid_format';
+}
+
+const buildTimeSupabaseUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL || '');
 const buildTimeSupabasePublishableKey = (
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || ''
 ).trim();
@@ -53,7 +97,14 @@ const buildTimeStripePublishableKey = (
 
 let runtimeSupabaseUrl = buildTimeSupabaseUrl;
 let runtimeSupabasePublishableKey = buildTimeSupabasePublishableKey;
-let runtimeStripePublishableKey = buildTimeStripePublishableKey;
+let runtimeStripePublishableKey = isValidStripePublishableKey(buildTimeStripePublishableKey)
+  ? buildTimeStripePublishableKey
+  : '';
+let runtimeStripePublishableKeyStatus: StripePublishableKeyStatus =
+  classifyStripePublishableKey(buildTimeStripePublishableKey);
+let runtimeStripeServerConfigured = true;
+let runtimeStripeSecretKeyStatus: StripeSecretKeyStatus = 'ok';
+let publicConfigLoaded = false;
 
 let browserClient: SupabaseClient | null = null;
 let browserClientSig = '';
@@ -61,8 +112,9 @@ let publicConfigPromise: Promise<PublicBillingConfig> | null = null;
 
 export function applyPublicBillingConfig(cfg?: Partial<PublicBillingConfig> | null): void {
   if (!cfg) return;
-  if (!runtimeSupabaseUrl && typeof cfg.supabaseUrl === 'string' && cfg.supabaseUrl.trim()) {
-    runtimeSupabaseUrl = cfg.supabaseUrl.trim();
+  const normalizedIncomingUrl = normalizeSupabaseUrl(cfg.supabaseUrl);
+  if (!runtimeSupabaseUrl && normalizedIncomingUrl) {
+    runtimeSupabaseUrl = normalizedIncomingUrl;
   }
   if (
     !runtimeSupabasePublishableKey &&
@@ -74,14 +126,42 @@ export function applyPublicBillingConfig(cfg?: Partial<PublicBillingConfig> | nu
   if (
     !runtimeStripePublishableKey &&
     typeof cfg.stripePublishableKey === 'string' &&
-    cfg.stripePublishableKey.trim()
+    isValidStripePublishableKey(cfg.stripePublishableKey)
   ) {
     runtimeStripePublishableKey = cfg.stripePublishableKey.trim();
   }
+  if (cfg.stripePublishableKeyStatus) {
+    runtimeStripePublishableKeyStatus = runtimeStripePublishableKey
+      ? 'ok'
+      : cfg.stripePublishableKeyStatus;
+  }
+  if (typeof cfg.stripeServerConfigured === 'boolean') {
+    runtimeStripeServerConfigured = cfg.stripeServerConfigured;
+  }
+  if (cfg.stripeSecretKeyStatus) {
+    runtimeStripeSecretKeyStatus = cfg.stripeSecretKeyStatus;
+  }
+  publicConfigLoaded = true;
 }
 
 export function getStripePublishableKey(): string {
   return runtimeStripePublishableKey;
+}
+
+export function getStripeConfigDiagnostics(): {
+  publishableKey: string;
+  publishableKeyStatus: StripePublishableKeyStatus;
+  serverConfigured: boolean;
+  secretKeyStatus: StripeSecretKeyStatus;
+} {
+  return {
+    publishableKey: runtimeStripePublishableKey,
+    publishableKeyStatus: runtimeStripePublishableKey
+      ? 'ok'
+      : runtimeStripePublishableKeyStatus,
+    serverConfigured: runtimeStripeServerConfigured,
+    secretKeyStatus: runtimeStripeSecretKeyStatus,
+  };
 }
 
 export function isSupabaseBrowserConfigured(): boolean {
@@ -90,14 +170,18 @@ export function isSupabaseBrowserConfigured(): boolean {
 
 export async function ensurePublicConfigLoaded(): Promise<PublicBillingConfig> {
   if (
+    publicConfigLoaded &&
     runtimeSupabaseUrl &&
     runtimeSupabasePublishableKey &&
-    runtimeStripePublishableKey
+    isValidStripePublishableKey(runtimeStripePublishableKey)
   ) {
     return {
       supabaseUrl: runtimeSupabaseUrl,
       supabasePublishableKey: runtimeSupabasePublishableKey,
       stripePublishableKey: runtimeStripePublishableKey,
+      stripePublishableKeyStatus: runtimeStripePublishableKeyStatus,
+      stripeServerConfigured: runtimeStripeServerConfigured,
+      stripeSecretKeyStatus: runtimeStripeSecretKeyStatus,
     };
   }
   if (!publicConfigPromise) {
@@ -114,12 +198,18 @@ export async function ensurePublicConfigLoaded(): Promise<PublicBillingConfig> {
           supabaseUrl: runtimeSupabaseUrl,
           supabasePublishableKey: runtimeSupabasePublishableKey,
           stripePublishableKey: runtimeStripePublishableKey,
+          stripePublishableKeyStatus: runtimeStripePublishableKeyStatus,
+          stripeServerConfigured: runtimeStripeServerConfigured,
+          stripeSecretKeyStatus: runtimeStripeSecretKeyStatus,
         };
       })
       .catch(() => ({
         supabaseUrl: runtimeSupabaseUrl,
         supabasePublishableKey: runtimeSupabasePublishableKey,
         stripePublishableKey: runtimeStripePublishableKey,
+        stripePublishableKeyStatus: runtimeStripePublishableKeyStatus,
+        stripeServerConfigured: runtimeStripeServerConfigured,
+        stripeSecretKeyStatus: runtimeStripeSecretKeyStatus,
       }))
       .finally(() => {
         publicConfigPromise = null;
@@ -197,6 +287,9 @@ export async function signInWithEmailPassword(email: string, password: string): 
   session: Session | null;
   error?: string;
 }> {
+  if (!isSupabaseBrowserConfigured()) {
+    await ensurePublicConfigLoaded();
+  }
   const client = getSupabaseBrowserClient();
   if (!client) {
     return {
@@ -205,14 +298,22 @@ export async function signInWithEmailPassword(email: string, password: string): 
       error: 'Supabase authentication is not configured yet (missing VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY).',
     };
   }
-  const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
-  if (error) {
-    return { ok: false, session: null, error: error.message };
+  try {
+    const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) {
+      return { ok: false, session: null, error: error.message };
+    }
+    if (data.session?.access_token) {
+      await syncSupabaseAuthCookie(data.session.access_token);
+    }
+    return { ok: true, session: data.session };
+  } catch (err) {
+    return {
+      ok: false,
+      session: null,
+      error: err instanceof Error ? err.message : 'Unable to reach Supabase authentication.',
+    };
   }
-  if (data.session?.access_token) {
-    await syncSupabaseAuthCookie(data.session.access_token);
-  }
-  return { ok: true, session: data.session };
 }
 
 export async function signUpWithEmailPassword(email: string, password: string): Promise<{
@@ -221,6 +322,9 @@ export async function signUpWithEmailPassword(email: string, password: string): 
   needsEmailConfirmation?: boolean;
   error?: string;
 }> {
+  if (!isSupabaseBrowserConfigured()) {
+    await ensurePublicConfigLoaded();
+  }
   const client = getSupabaseBrowserClient();
   if (!client) {
     return {
@@ -229,18 +333,26 @@ export async function signUpWithEmailPassword(email: string, password: string): 
       error: 'Supabase authentication is not configured yet (missing VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY).',
     };
   }
-  const { data, error } = await client.auth.signUp({ email: email.trim(), password });
-  if (error) {
-    return { ok: false, session: null, error: error.message };
+  try {
+    const { data, error } = await client.auth.signUp({ email: email.trim(), password });
+    if (error) {
+      return { ok: false, session: null, error: error.message };
+    }
+    if (data.session?.access_token) {
+      await syncSupabaseAuthCookie(data.session.access_token);
+    }
+    return {
+      ok: true,
+      session: data.session,
+      needsEmailConfirmation: !data.session && Boolean(data.user),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      session: null,
+      error: err instanceof Error ? err.message : 'Unable to create Supabase account.',
+    };
   }
-  if (data.session?.access_token) {
-    await syncSupabaseAuthCookie(data.session.access_token);
-  }
-  return {
-    ok: true,
-    session: data.session,
-    needsEmailConfirmation: !data.session && Boolean(data.user),
-  };
 }
 
 export async function signOutSupabase(): Promise<void> {
@@ -263,6 +375,21 @@ export function subscribeSupabaseAuth(
   };
 }
 
+async function safeReadJson<T extends { ok: boolean; error?: string }>(
+  res: Response,
+  fallbackError: string,
+): Promise<T> {
+  const text = await res.text();
+  if (!text) {
+    return { ok: false, error: `${fallbackError} (HTTP ${res.status})` } as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return { ok: false, error: `${fallbackError} (HTTP ${res.status})` } as T;
+  }
+}
+
 export async function fetchBillingWallet(signal?: AbortSignal): Promise<WalletResponse> {
   const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch('/api/billing/wallet', {
@@ -271,7 +398,7 @@ export async function fetchBillingWallet(signal?: AbortSignal): Promise<WalletRe
     credentials: 'same-origin',
     headers,
   });
-  const data = (await res.json()) as WalletResponse;
+  const data = await safeReadJson<WalletResponse>(res, 'Unable to load wallet');
   if (data.publicConfig) {
     applyPublicBillingConfig(data.publicConfig);
   }
@@ -294,12 +421,12 @@ export async function createEmbeddedCheckoutSession(planKey: PlanKey): Promise<{
     headers,
     body: JSON.stringify({ planKey }),
   });
-  return (await res.json()) as {
+  return safeReadJson<{
     ok: boolean;
     clientSecret?: string;
     sessionId?: string;
     error?: string;
-  };
+  }>(res, 'Unable to initialize Stripe Embedded Checkout.');
 }
 
 export async function fetchCheckoutSessionStatus(sessionId: string): Promise<{
@@ -320,7 +447,7 @@ export async function fetchCheckoutSessionStatus(sessionId: string): Promise<{
       headers,
     },
   );
-  return (await res.json()) as {
+  return safeReadJson<{
     ok: boolean;
     status?: string;
     paymentStatus?: string;
@@ -328,7 +455,7 @@ export async function fetchCheckoutSessionStatus(sessionId: string): Promise<{
     welcomeBonusGranted?: boolean;
     wallet?: WalletUserSummary | null;
     error?: string;
-  };
+  }>(res, 'Unable to verify checkout session status.');
 }
 
 export async function createBillingPortalSession(returnUrl?: string): Promise<{
@@ -346,7 +473,10 @@ export async function createBillingPortalSession(returnUrl?: string): Promise<{
     headers,
     body: JSON.stringify({ returnUrl: returnUrl || window.location.href }),
   });
-  return (await res.json()) as { ok: boolean; url?: string; error?: string };
+  return safeReadJson<{ ok: boolean; url?: string; error?: string }>(
+    res,
+    'Unable to create Stripe Billing Portal session.',
+  );
 }
 
 export async function unlockReleaseReport(
@@ -375,9 +505,9 @@ export async function unlockReleaseReport(
       typeof convictionIndex === 'number' ? { convictionIndex } : {},
     ),
   });
-  return (await res.json()) as {
+  const parsed = await safeReadJson<{
     ok: boolean;
-    unlocked: boolean;
+    unlocked?: boolean;
     alreadyUnlocked?: boolean;
     tierUsed?: 'clubhouse' | 'sharp' | 'apex';
     requiredTier?: 'clubhouse' | 'sharp' | 'apex';
@@ -385,5 +515,9 @@ export async function unlockReleaseReport(
     sharpCredits?: number;
     apexCredits?: number;
     error?: string;
+  }>(res, 'Unable to unlock Intelligence Report.');
+  return {
+    ...parsed,
+    unlocked: Boolean(parsed.unlocked),
   };
 }

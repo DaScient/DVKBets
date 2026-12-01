@@ -6,9 +6,12 @@ import {
   ChevronUp,
   Copy,
   ExternalLink,
+  Lock,
   MailOpen,
   RefreshCw,
   Send,
+  ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -76,6 +79,7 @@ interface ArticleReaderProps {
   onClose: () => void;
   onToggleSave: (item: PredictionItem) => void;
   onToggleRead: (id: string) => void;
+  onUnlockRelease?: (releaseId: string, convictionIndex: number, title?: string) => void;
   onOpenLegal?: (section: LegalDocSection) => void;
 }
 
@@ -124,6 +128,7 @@ export function ArticleReader({
   onClose,
   onToggleSave,
   onToggleRead,
+  onUnlockRelease,
   onOpenLegal,
 }: ArticleReaderProps) {
   const [engineMode, setEngineMode] = useState<InsightEngineMode>('dual');
@@ -548,12 +553,87 @@ export function ArticleReader({
                 )}
               </div>
 
-              {/* Primary Forecast Callout Surface — strictly bound to markets[activeMarketType] */}
-              <section
-                aria-label="Forecast summary"
-                data-market-type={cardMarketType}
-                className="p-4 sm:p-5 rounded-xl bg-stone-100/80 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 space-y-4"
-              >
+              {/* Primary Forecast Callout Surface — strictly bound to markets[activeMarketType] or paywall gate */}
+              {(() => {
+                const convictionVal =
+                  item.convictionIndex ??
+                  activeMarket?.confidence ??
+                  p.confidence ??
+                  70;
+                const derivedTier =
+                  item.requiredTier ??
+                  (convictionVal >= 90 ? 'apex' : convictionVal >= 80 ? 'sharp' : 'clubhouse');
+                const isItemLocked = item.locked === true;
+
+                if (isItemLocked) {
+                  return (
+                    <section
+                      aria-label="Paywall protected intelligence report"
+                      className="p-4 sm:p-5 rounded-xl bg-stone-950 text-zinc-100 border border-white/10 space-y-3.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[#B8FF01]">
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Paywall Protected Intelligence Report</span>
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold uppercase ${
+                            derivedTier === 'apex'
+                              ? 'border-[#FFB800]/50 bg-[#FFB800]/15 text-[#FFB800]'
+                              : derivedTier === 'sharp'
+                                ? 'border-[#B8FF01]/50 bg-[#B8FF01]/15 text-[#B8FF01]'
+                                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                          }`}
+                        >
+                          Conviction {convictionVal} · {derivedTier}
+                        </span>
+                      </div>
+
+                      <p className="text-sm text-zinc-200 leading-relaxed">
+                        {item.teaserHook ||
+                          'Target side, executable line, calibrated probability, Kelly stake sizing, and full Why Intelligence Report are server-redacted until unlocked.'}
+                      </p>
+
+                      {item.sourceCatalystTags && item.sourceCatalystTags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {item.sourceCatalystTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-2 py-0.5 rounded border border-white/10 bg-[#0E131F] font-mono text-[11px] text-zinc-300"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {onUnlockRelease && (
+                        <div className="pt-1 flex flex-wrap items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUnlockRelease(item.id, convictionVal, formatHeadline(item))
+                            }
+                            className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-xs font-bold transition-colors"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Unlock &ldquo;The Why&rdquo; Intelligence Report</span>
+                          </button>
+                          <span className="text-[11px] font-mono text-zinc-400">
+                            Informational analytics only (not a sportsbook or financial advice).
+                          </span>
+                        </div>
+                      )}
+                    </section>
+                  );
+                }
+
+                return (
+                  <section
+                    aria-label="Forecast summary"
+                    data-market-type={cardMarketType}
+                    className="p-4 sm:p-5 rounded-xl bg-stone-100/80 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 space-y-4"
+                  >
                 {/* Market-scoped selector (defaults strictly to selected_pick.market_type, never mixes markets) */}
                 {availableMarketTypes.length > 1 && (
                   <div
@@ -760,7 +840,47 @@ export function ArticleReader({
                     </dl>
                   </>
                 )}
-              </section>
+                  </section>
+                );
+              })()}
+
+              {/* Unlocked "The Why" Intelligence Report */}
+              {!item.locked && item.whyReport && (
+                <section
+                  aria-label="The Why Intelligence Report"
+                  className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] dark:bg-emerald-950/25 p-4 space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>The Why · Intelligence Report</span>
+                    </div>
+                    <span className="font-mono text-[11px] text-stone-500 dark:text-zinc-400 uppercase">
+                      Conviction {item.whyReport.convictionIndex} · {item.whyReport.tier}
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-stone-900 dark:text-zinc-100">
+                    {item.whyReport.headline}
+                  </p>
+                  <ul className="space-y-1.5 text-stone-700 dark:text-zinc-200 leading-relaxed">
+                    {item.whyReport.matchupSynthesis.map((line, idx) => (
+                      <li key={idx} className="flex gap-2">
+                        <span className="font-mono text-emerald-600 dark:text-emerald-400 shrink-0">•</span>
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="pt-2 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-stone-600 dark:text-zinc-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span>{item.whyReport.rlPolicyTrigger}</span>
+                    </span>
+                    {item.whyReport.provenanceChain.length > 0 && (
+                      <span>{item.whyReport.provenanceChain.join(' · ')}</span>
+                    )}
+                  </div>
+                </section>
+              )}
 
               {/* Live Predictive Intelligence (Gemini Live Grounding + DeepSeek Quant Audit) */}
               <section
@@ -842,7 +962,42 @@ export function ArticleReader({
                   </p>
                 )}
 
-                {insight && !insightLoading && (
+                {insight && !insightLoading && insight.locked && (
+                  <div className="p-4 rounded-xl bg-stone-950 text-zinc-100 border border-white/10 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#B8FF01]">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>{insight.headlineVerdict}</span>
+                      </span>
+                      {insight.convictionIndex != null && (
+                        <span className="font-mono text-zinc-400 uppercase">
+                          Conviction {insight.convictionIndex} · {insight.requiredTier || 'sharp'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-zinc-300 leading-relaxed">
+                      {insight.teaserHook || insight.liveBrief}
+                    </p>
+                    {onUnlockRelease && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUnlockRelease(
+                            item.id,
+                            insight.convictionIndex ?? item.convictionIndex ?? 70,
+                            formatHeadline(item),
+                          )
+                        }
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] font-bold transition-colors"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Unlock &ldquo;The Why&rdquo;</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {insight && !insightLoading && !insight.locked && (
                   <div className="p-4 rounded-xl bg-stone-50 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 space-y-4">
                     {/* Partial provider notes if one provider had an error */}
                     {(insight.providers.gemini.error || insight.providers.deepseek.error) && (

@@ -501,6 +501,7 @@ async function run() {
     operatorBypass: false,
     user: null,
     unlockedReleaseIds: new Set<string>(),
+    unlockedReleaseTiers: new Map(),
     recentTransactions: [],
   };
 
@@ -535,6 +536,7 @@ async function run() {
       hasClaimedWelcomePick: true,
     },
     unlockedReleaseIds: new Set<string>(),
+    unlockedReleaseTiers: new Map(),
     recentTransactions: [],
   };
   assert.equal(canUserAccessRelease(clubhouseCtx, 'evt_club', 75), true);
@@ -553,6 +555,7 @@ async function run() {
       hasClaimedWelcomePick: false,
     },
     unlockedReleaseIds: new Set<string>(),
+    unlockedReleaseTiers: new Map(),
     recentTransactions: [],
   };
   const operatorRow = applyEntitlementToRow({ item: apexItem, audit: apexAudit }, operatorCtx);

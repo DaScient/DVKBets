@@ -1,3 +1,5 @@
+import type { ConvictionTier } from './prediction.ts';
+
 export type InsightEngineMode = 'dual' | 'gemini' | 'deepseek';
 
 export interface GroundingSource {
@@ -125,6 +127,10 @@ export interface EventInsightResponse {
     gemini: ProviderRunStatus;
     deepseek: ProviderRunStatus;
   };
+  locked?: boolean;
+  convictionIndex?: number;
+  requiredTier?: ConvictionTier;
+  teaserHook?: string;
   error?: string;
 }
 

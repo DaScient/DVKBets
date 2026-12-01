@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   ExternalLink,
+  Lock,
   Plus,
   RefreshCw,
   Search,
@@ -185,7 +186,7 @@ export function LivePredictions({
     else if (tab === 'live') void loadLive();
     else if (tab === 'props') void loadProps();
     else if (tab === 'futures') void loadFutures();
-  }, [tab, loadArbs, loadLive, loadProps, loadFutures]);
+  }, [tab, loadArbs, loadLive, loadProps, loadFutures, slateRefreshNonce]);
 
   const handleInspectLiveEvent = async (game: LiveGameState) => {
     setLiveDetail(null);
@@ -546,46 +547,71 @@ export function LivePredictions({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
-                          {arbData.valueBets.slice(0, 12).map((vb) => (
-                            <tr key={vb.id}>
-                              <td className="py-2.5 px-4">
-                                <div className="font-medium text-stone-900 dark:text-zinc-100">
-                                  {vb.eventName}
-                                </div>
-                                <div className="text-[11px] text-stone-500 dark:text-zinc-400">
-                                  {vb.league} · {vb.market}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <div className="font-medium text-stone-900 dark:text-zinc-100">
-                                  {vb.selection}
-                                </div>
-                                <div className="text-[11px] text-stone-500 dark:text-zinc-400">
-                                  {vb.bookLabel || BOOK_LABELS[vb.book]} · {vb.sourceProvider}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-zinc-100">
-                                {fmtOdds(vb.bookOdds)}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-stone-700 dark:text-zinc-300">
-                                {fmtOdds(vb.fairOdds)} ({fmtPct(vb.fairProb)})
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
-                                +{vb.edgePct.toFixed(1)}%
-                              </td>
-                              <td className="py-2.5 px-4 text-xs">
-                                {vb.palpRisk ? (
-                                  <span className="text-rose-700 dark:text-rose-400 font-semibold">
-                                    Palp-Risk (&gt;8.5%)
-                                  </span>
-                                ) : (
-                                  <span className="text-emerald-700 dark:text-emerald-400">
-                                    Verified
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
+                          {arbData.valueBets.slice(0, 12).map((vb) => {
+                            const conv = vb.convictionIndex ?? 75;
+                            const tier =
+                              vb.requiredTier ??
+                              (conv >= 90 ? 'apex' : conv >= 80 ? 'sharp' : 'clubhouse');
+                            const isVbLocked = vb.locked === true;
+                            return (
+                              <tr key={vb.id}>
+                                <td className="py-2.5 px-4">
+                                  <div className="font-medium text-stone-900 dark:text-zinc-100">
+                                    {vb.eventName}
+                                  </div>
+                                  <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                                    {vb.league} · {vb.market} · Conviction {conv} ({tier})
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {isVbLocked ? (
+                                    <div className="font-semibold text-amber-600 dark:text-[#B8FF01] inline-flex items-center gap-1">
+                                      <Lock className="w-3 h-3" />
+                                      <span>Paywall Protected</span>
+                                    </div>
+                                  ) : (
+                                    <div className="font-medium text-stone-900 dark:text-zinc-100">
+                                      {vb.selection}
+                                    </div>
+                                  )}
+                                  <div className="text-[11px] text-stone-500 dark:text-zinc-400">
+                                    {vb.bookLabel || BOOK_LABELS[vb.book]} · {vb.sourceProvider}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-zinc-100">
+                                  {isVbLocked ? '—' : fmtOdds(vb.bookOdds)}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-stone-700 dark:text-zinc-300">
+                                  {isVbLocked ? '—' : `${fmtOdds(vb.fairOdds)} (${fmtPct(vb.fairProb)})`}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                                  {isVbLocked ? '—' : `+${vb.edgePct.toFixed(1)}%`}
+                                </td>
+                                <td className="py-2.5 px-4 text-xs">
+                                  {isVbLocked && onUnlockRelease ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onUnlockRelease(vb.eventId || vb.id, conv, vb.eventName)
+                                      }
+                                      className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-[11px] font-bold whitespace-nowrap transition-colors"
+                                    >
+                                      <Lock className="w-3 h-3" />
+                                      <span>Unlock &ldquo;The Why&rdquo;</span>
+                                    </button>
+                                  ) : vb.palpRisk ? (
+                                    <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                                      Palp-Risk (&gt;8.5%)
+                                    </span>
+                                  ) : (
+                                    <span className="text-emerald-700 dark:text-emerald-400">
+                                      Verified
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

@@ -3,8 +3,28 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 let cachedAdmin: SupabaseClient | null = null;
 let cachedKeySignature = '';
 
+export function normalizeSupabaseUrl(raw: string | undefined | null): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return '';
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    const cleanPath = parsed.pathname
+      .replace(/\/(?:rest|auth|storage|functions|realtime|graphql)\/v\d+(?:\/.*)?$/i, '')
+      .replace(/\/+$/, '');
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
 function resolveSupabaseServerConfig(): { url: string; secretKey: string } {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const url = normalizeSupabaseUrl(
+    process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '',
+  );
   const secretKey = (
     process.env.SUPABASE_SECRET_KEY ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||

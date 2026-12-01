@@ -60,6 +60,8 @@ import {
 } from './server/membersAuth.ts';
 import { handleStripeWebhook, registerBillingRoutes } from './server/billingRoutes.ts';
 import {
+  canUserAccessRelease,
+  normalizeConvictionIndex,
   redactAuditedSlateResponse,
   redactEventInsightResponse,
   redactQuoteLadderResponse,
@@ -214,26 +216,16 @@ async function startServer() {
           .slice(0, 10)
           .map((row) => {
             const m = projectStreamMoverFromAudit(row.item, row.audit);
-            const convictionIndex = m.calibratedProb ?? 68;
-            if (!authCtx.operatorBypass && !authCtx.unlockedReleaseIds.has(m.id)) {
-              const tier = getRequiredTier(convictionIndex);
-              const hasTierUsed = authCtx.unlockedReleaseTiers?.get(m.id);
-              let hasAccess = false;
-              if (hasTierUsed) {
-                if (tierRank(hasTierUsed) >= tierRank(tier)) {
-                   if (hasTierUsed === 'clubhouse' && authCtx.user?.subscriptionStatus === 'active') hasAccess = true;
-                   else if (hasTierUsed !== 'clubhouse') hasAccess = true;
-                }
-              }
-              if (!hasAccess && tier === 'clubhouse' && authCtx.user?.subscriptionStatus === 'active') {
-                hasAccess = true;
-              }
-              if (!hasAccess) {
-                m.pick = 'HIDDEN';
-                m.line = 'HIDDEN';
-                m.edge = null;
-                m.calibratedProb = null;
-              }
+            const convictionIndex = normalizeConvictionIndex(
+              row.item.prediction?.confidence,
+              row.audit,
+            );
+            if (!canUserAccessRelease(authCtx, m.id, convictionIndex)) {
+              m.pick = 'LOCKED — Unlock Report';
+              m.american = null;
+              m.edge = null;
+              m.ev = null;
+              m.prob = 0.5;
             }
             return m;
           });
@@ -384,9 +376,9 @@ async function startServer() {
            if (item && item.prediction && item.prediction.confidence) {
              const audit = auditPredictionItem(item, { quoteTimestamp: new Date().toISOString() });
              const idx = normalizeConvictionIndex(item.prediction.confidence, audit);
-             if (!authCtx.operatorBypass && !authCtx.unlockedReleaseIds.has(item.id)) {
-                // If it's a quote ladder array item, redact it. To avoid deep coupling here, we just redact basic fields if it looks like an item.
-                item.pick = 'REDACTED';
+             const releaseId = typeof item.id === 'string' ? item.id : '';
+             if (!canUserAccessRelease(authCtx, releaseId, idx)) {
+                item.pick = 'LOCKED — Unlock Report';
                 item.line = 'REDACTED';
              }
            }
@@ -397,8 +389,9 @@ async function startServer() {
            if (item.prediction && item.prediction.confidence) {
              const audit = auditPredictionItem(item, { quoteTimestamp: new Date().toISOString() });
              const idx = normalizeConvictionIndex(item.prediction.confidence, audit);
-             if (!authCtx.operatorBypass && !authCtx.unlockedReleaseIds.has(item.id)) {
-                item.pick = 'REDACTED';
+             const releaseId = typeof item.id === 'string' ? item.id : '';
+             if (!canUserAccessRelease(authCtx, releaseId, idx)) {
+                item.pick = 'LOCKED — Unlock Report';
                 item.line = 'REDACTED';
              }
            }

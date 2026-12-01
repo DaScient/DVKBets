@@ -264,6 +264,9 @@ export interface ProviderValueBet {
   status?: 'scheduled' | 'in_progress' | 'final';
   startLocal?: string | null;
   updatedAt: number;
+  convictionIndex?: number;
+  requiredTier?: 'clubhouse' | 'sharp' | 'apex';
+  locked?: boolean;
 }
 
 export interface GameSegmentEntry {

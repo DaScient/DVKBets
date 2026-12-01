@@ -1006,14 +1006,6 @@ export default function App() {
   const handleInspectEvent = useCallback(
     async (eventId: string) => {
       if (!eventId) return;
-      const localMatch = predictions.items.find((i) => i.id === eventId);
-      if (localMatch) {
-        reader.markRead(localMatch.id);
-        setSelectedItem(localMatch);
-        setLoadingEventDetail(false);
-        return;
-      }
-
       setSelectedItem(null);
       setLoadingEventDetail(true);
       try {
@@ -1022,9 +1014,19 @@ export default function App() {
         if (detail) {
           reader.markRead(detail.id);
           setSelectedItem(detail);
+        } else {
+          const localMatch = predictions.items.find((i) => i.id === eventId);
+          if (localMatch) {
+            reader.markRead(localMatch.id);
+            setSelectedItem(localMatch);
+          }
         }
       } catch {
-        // Ignore fetch errors cleanly
+        const localMatch = predictions.items.find((i) => i.id === eventId);
+        if (localMatch) {
+          reader.markRead(localMatch.id);
+          setSelectedItem(localMatch);
+        }
       } finally {
         setLoadingEventDetail(false);
       }
@@ -1057,6 +1059,7 @@ export default function App() {
       const res = await unlockReleaseReport(releaseId, convictionIndex);
       if (res.unlocked) {
         await refreshWallet();
+        setSlateRefreshNonce((n) => n + 1);
         if (selectedItem?.id === releaseId) {
           try {
             const refreshed = await fetchDvkEventDetail(releaseId);
@@ -1264,6 +1267,10 @@ export default function App() {
             onRetryMessage={(msgId) => void handleRetryMessage(msgId)}
             onStopRequest={handleStopRequest}
             onInspectEvent={(id) => void handleInspectEvent(id)}
+            onUnlockRelease={(releaseId, convictionIndex, title) =>
+              void handleUnlockRelease(releaseId, convictionIndex, title)
+            }
+            slateRefreshNonce={slateRefreshNonce}
             onOpenLegal={setLegalDoc}
             onOpenDonation={donationPrompt.openManually}
           />
@@ -1397,10 +1404,7 @@ export default function App() {
                         isSelected={selectedItem?.id === item.id}
                         isLiveMover={moverIds.has(item.id)}
                         nowMs={nowMs}
-                        onSelect={(it) => {
-                          reader.markRead(it.id);
-                          setSelectedItem(it);
-                        }}
+                        onSelect={(it) => void handleInspectEvent(it.id)}
                         onToggleSave={reader.toggleSaved}
                       />
                     ))}
@@ -1568,6 +1572,9 @@ export default function App() {
         }}
         onToggleSave={reader.toggleSaved}
         onToggleRead={reader.toggleRead}
+        onUnlockRelease={(releaseId, convictionIndex, title) =>
+          void handleUnlockRelease(releaseId, convictionIndex, title)
+        }
         onOpenLegal={setLegalDoc}
       />
 
