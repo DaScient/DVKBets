@@ -737,7 +737,7 @@ export function registerBillingRoutes(app: Express): void {
       }
 
       const sessionParams: Stripe.Checkout.SessionCreateParams = {
-        ui_mode: 'embedded',
+        ui_mode: 'embedded_page',
         redirect_on_completion: 'never',
         customer: customerId,
         mode: plan.mode,

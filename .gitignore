@@ -7,3 +7,7 @@ coverage/
 .env*
 !.env.example
 .data/
+
+# Local CLI & Agent state
+.agents/
+supabase/.temp/
