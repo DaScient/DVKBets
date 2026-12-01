@@ -626,7 +626,7 @@ export function registerBillingRoutes(app: Express): void {
         `dvk_supabase_jwt=${encodeURIComponent(token)}`,
         'Path=/',
         'HttpOnly',
-        'SameSite=Strict',
+        'SameSite=Lax',
         'Max-Age=3600',
       ];
       if (isHttps) parts.push('Secure');
@@ -647,7 +647,7 @@ export function registerBillingRoutes(app: Express): void {
       'dvk_supabase_jwt=',
       'Path=/',
       'HttpOnly',
-      'SameSite=Strict',
+      'SameSite=Lax',
       'Max-Age=0',
     ];
     if (isHttps) parts.push('Secure');
@@ -761,7 +761,24 @@ export function registerBillingRoutes(app: Express): void {
         };
       }
 
-      const session = await stripe.checkout.sessions.create(sessionParams);
+      let session: Stripe.Checkout.Session;
+      try {
+        session = await stripe.checkout.sessions.create(sessionParams);
+      } catch (err: any) {
+        if (err.code === 'resource_missing' && err.param === 'customer') {
+          console.warn(`[billingRoutes] Customer ${customerId} missing in Stripe. Creating fresh customer for ${ctx.user.id}.`);
+          const newCustomer = await stripe.customers.create({
+            email: ctx.user.email,
+            metadata: { supabase_user_id: ctx.user.id },
+          });
+          customerId = newCustomer.id;
+          await setProfileStripeCustomerId(ctx.user.id, customerId);
+          sessionParams.customer = customerId;
+          session = await stripe.checkout.sessions.create(sessionParams);
+        } else {
+          throw err;
+        }
+      }
       if (!session.client_secret) {
         res.status(500).json({
           ok: false,

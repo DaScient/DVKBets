@@ -317,17 +317,35 @@ BEGIN
   WHERE user_id = p_user_id AND release_id = v_release_id;
 
   IF FOUND THEN
-    SELECT sharp_credits, apex_credits, subscription_status
-    INTO v_new_sharp, v_new_apex, v_existing_tier
-    FROM public.profiles
-    WHERE id = p_user_id;
+    IF v_existing_tier = 'apex' OR (v_existing_tier = 'sharp' AND p_conviction_index < 90) OR (v_existing_tier = 'clubhouse' AND p_conviction_index < 80) THEN
+      SELECT sharp_credits, apex_credits, subscription_status
+      INTO v_new_sharp, v_new_apex, v_existing_tier
+      FROM public.profiles
+      WHERE id = p_user_id;
 
-    RETURN jsonb_build_object(
-      'unlocked', true,
-      'alreadyUnlocked', true,
-      'sharpCredits', COALESCE(v_new_sharp, 0),
-      'apexCredits', COALESCE(v_new_apex, 0)
-    );
+      -- If clubhouse was used, they still need an active subscription, but we check that via JS or we could check here.
+      -- The app says "only treat existing unlocked_releases row as sufficient if tierRank >= requiredTier AND (if tier_used='clubhouse') subscription_status = 'active'".
+      IF v_existing_tier = 'clubhouse' AND p_conviction_index < 80 THEN
+        SELECT subscription_status INTO v_existing_tier FROM public.profiles WHERE id = p_user_id;
+        IF v_existing_tier <> 'active' THEN
+          -- fall through to re-unlock with new pass if they just bought one or something, or it will fail below
+        ELSE
+          RETURN jsonb_build_object(
+            'unlocked', true,
+            'alreadyUnlocked', true,
+            'sharpCredits', COALESCE(v_new_sharp, 0),
+            'apexCredits', COALESCE(v_new_apex, 0)
+          );
+        END IF;
+      ELSE
+        RETURN jsonb_build_object(
+          'unlocked', true,
+          'alreadyUnlocked', true,
+          'sharpCredits', COALESCE(v_new_sharp, 0),
+          'apexCredits', COALESCE(v_new_apex, 0)
+        );
+      END IF;
+    END IF;
   END IF;
 
   SELECT *
@@ -354,7 +372,7 @@ BEGIN
 
     INSERT INTO public.unlocked_releases (user_id, release_id, tier_used)
     VALUES (p_user_id, v_release_id, 'clubhouse')
-    ON CONFLICT (user_id, release_id) DO NOTHING;
+    ON CONFLICT (user_id, release_id) DO UPDATE SET tier_used = EXCLUDED.tier_used, unlocked_at = now();
 
     RETURN jsonb_build_object(
       'unlocked', true,
@@ -385,7 +403,7 @@ BEGIN
 
     INSERT INTO public.unlocked_releases (user_id, release_id, tier_used)
     VALUES (p_user_id, v_release_id, 'sharp')
-    ON CONFLICT (user_id, release_id) DO NOTHING;
+    ON CONFLICT (user_id, release_id) DO UPDATE SET tier_used = EXCLUDED.tier_used, unlocked_at = now();
 
     INSERT INTO public.credit_transactions (user_id, tier, delta, reason, release_id)
     VALUES (p_user_id, 'sharp', -1, 'unlock_report', v_release_id);
@@ -418,7 +436,7 @@ BEGIN
 
   INSERT INTO public.unlocked_releases (user_id, release_id, tier_used)
   VALUES (p_user_id, v_release_id, 'apex')
-  ON CONFLICT (user_id, release_id) DO NOTHING;
+  ON CONFLICT (user_id, release_id) DO UPDATE SET tier_used = EXCLUDED.tier_used, unlocked_at = now();
 
   INSERT INTO public.credit_transactions (user_id, tier, delta, reason, release_id)
   VALUES (p_user_id, 'apex', -1, 'unlock_report', v_release_id);

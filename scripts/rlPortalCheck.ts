@@ -475,9 +475,9 @@ async function testProdFailClosed(tempDataDir: string) {
     PORT: String(port),
     NODE_ENV: 'production',
     DVK_RL_DATA_DIR: tempDataDir,
+    DVK_MEMBERS_PASSWORD: '',
+    DVK_MEMBERS_SESSION_SECRET: '',
   };
-  delete env.DVK_MEMBERS_PASSWORD;
-  delete env.DVK_MEMBERS_SESSION_SECRET;
 
   const child = spawn('node_modules/.bin/tsx', ['server.ts'], {
     env,

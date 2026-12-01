@@ -33,6 +33,7 @@ export interface CreditTransactionRecord {
 export interface UserWalletSnapshot {
   profile: UserProfileRecord;
   unlockedReleaseIds: string[];
+  unlockedReleaseTiers: Record<string, ReleaseTier>;
   recentTransactions: CreditTransactionRecord[];
 }
 
@@ -108,7 +109,7 @@ export async function getUserWallet(userId: string, emailHint?: string): Promise
   if (!profile) return null;
 
   const [unlocksRes, txRes] = await Promise.all([
-    admin.from('unlocked_releases').select('release_id').eq('user_id', userId),
+    admin.from('unlocked_releases').select('release_id, tier_used').eq('user_id', userId),
     admin
       .from('credit_transactions')
       .select('*')
@@ -120,6 +121,13 @@ export async function getUserWallet(userId: string, emailHint?: string): Promise
   const unlockedReleaseIds = Array.isArray(unlocksRes.data)
     ? unlocksRes.data.map((row) => String((row as { release_id: string }).release_id))
     : [];
+  const unlockedReleaseTiers: Record<string, ReleaseTier> = {};
+  if (Array.isArray(unlocksRes.data)) {
+    for (const row of unlocksRes.data) {
+      const r = row as { release_id: string, tier_used: ReleaseTier };
+      unlockedReleaseTiers[String(r.release_id)] = r.tier_used;
+    }
+  }
   const recentTransactions = Array.isArray(txRes.data)
     ? (txRes.data as CreditTransactionRecord[])
     : [];
@@ -127,6 +135,7 @@ export async function getUserWallet(userId: string, emailHint?: string): Promise
   return {
     profile,
     unlockedReleaseIds,
+    unlockedReleaseTiers,
     recentTransactions,
   };
 }
@@ -167,6 +176,17 @@ export async function updateClubhouseSubscription(params: {
   const admin = getSupabaseAdmin();
   if (!admin) {
     throw new Error('Supabase admin client is not configured.');
+  }
+
+  // If canceling or updating, do not overwrite if the user already has a DIFFERENT active subscription
+  if (params.subscriptionId) {
+    const { data: profile } = await admin.from('profiles').select('clubhouse_subscription_id, subscription_status').eq('id', params.userId).single();
+    if (profile && profile.clubhouse_subscription_id && profile.clubhouse_subscription_id !== params.subscriptionId) {
+      if (profile.subscription_status === 'active' && params.status !== 'active') {
+        console.warn(`[billingStore] Skipping ${params.status} for ${params.subscriptionId} because ${profile.clubhouse_subscription_id} is active`);
+        return;
+      }
+    }
   }
 
   const patch: Record<string, unknown> = {

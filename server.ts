@@ -65,6 +65,7 @@ import {
   redactQuoteLadderResponse,
   redactSingleEventResponse,
   redactValueBetsResponse,
+  resolveServerReleaseConviction,
 } from './server/entitlements.ts';
 import { rlArenaEngine } from './server/rl/arenaEngine.ts';
 import { refreshLiveSettledClaims } from './server/rl/claimsSource.ts';
@@ -166,7 +167,7 @@ async function startServer() {
 
   // Post-calibration, post-refusal-gate SSE Live Movers stream (/api/stream, /stream):
   // Never emits a BET verdict for plays failing outlier, conflict, data-quality, sign-mismatch, or 60s expiry gates.
-  app.get(['/api/stream', '/stream'], (req, res) => {
+  app.get(['/api/stream', '/stream'], async (req, res) => {
     res.setHeader('content-type', 'text/event-stream; charset=utf-8');
     res.setHeader('cache-control', 'no-cache, no-transform');
     res.setHeader('connection', 'keep-alive');
@@ -177,6 +178,7 @@ async function startServer() {
     let closed = false;
     let beat = 0;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let authCtx = await resolveRequestAuthContext(req);
 
     const sendEvent = (event: string, data: unknown) => {
       if (closed || res.writableEnded) return;
@@ -210,7 +212,31 @@ async function startServer() {
         const movers: StreamMover[] = slate.rows
           .filter((row) => !row.audit.isExpiredOrLive)
           .slice(0, 10)
-          .map((row) => projectStreamMoverFromAudit(row.item, row.audit));
+          .map((row) => {
+            const m = projectStreamMoverFromAudit(row.item, row.audit);
+            const convictionIndex = m.calibratedProb ?? 68;
+            if (!authCtx.operatorBypass && !authCtx.unlockedReleaseIds.has(m.id)) {
+              const tier = getRequiredTier(convictionIndex);
+              const hasTierUsed = authCtx.unlockedReleaseTiers?.get(m.id);
+              let hasAccess = false;
+              if (hasTierUsed) {
+                if (tierRank(hasTierUsed) >= tierRank(tier)) {
+                   if (hasTierUsed === 'clubhouse' && authCtx.user?.subscriptionStatus === 'active') hasAccess = true;
+                   else if (hasTierUsed !== 'clubhouse') hasAccess = true;
+                }
+              }
+              if (!hasAccess && tier === 'clubhouse' && authCtx.user?.subscriptionStatus === 'active') {
+                hasAccess = true;
+              }
+              if (!hasAccess) {
+                m.pick = 'HIDDEN';
+                m.line = 'HIDDEN';
+                m.edge = null;
+                m.calibratedProb = null;
+              }
+            }
+            return m;
+          });
 
         sendEvent('movers', {
           ts: nowMs,
@@ -230,7 +256,7 @@ async function startServer() {
 
     void tick();
     timer = setInterval(() => {
-      void tick();
+      resolveRequestAuthContext(req).then(ctx => { authCtx = ctx; void tick(); }).catch(() => tick());
     }, 20_000);
   });
 
@@ -341,12 +367,42 @@ async function startServer() {
       res.status(400).json({ ok: false, error: 'Body needs a tool `name`.' });
       return;
     }
+    const authCtx = await resolveRequestAuthContext(req);
+    const liveTools = ['dvk_quote', 'dvk_rl_deployed_policies', 'dvk_rl_live_signals'];
+    if (liveTools.includes(name) && !authCtx.operatorBypass && !authCtx.authenticated) {
+      res.status(401).json({ ok: false, error: 'Authentication required for live trading tools.' });
+      return;
+    }
     const args = typeof req.body?.args === 'object' && req.body.args ? (req.body.args as Record<string, unknown>) : {};
     const result = await CALL_TOOL(name, args);
-    const text = result.content[0]?.text ?? '';
+    let text = result.content[0]?.text ?? '';
     let payload: unknown = null;
     try {
       payload = JSON.parse(text);
+      if (liveTools.includes(name) && Array.isArray(payload)) {
+         payload = payload.map(item => {
+           if (item && item.prediction && item.prediction.confidence) {
+             const audit = auditPredictionItem(item, { quoteTimestamp: new Date().toISOString() });
+             const idx = normalizeConvictionIndex(item.prediction.confidence, audit);
+             if (!authCtx.operatorBypass && !authCtx.unlockedReleaseIds.has(item.id)) {
+                // If it's a quote ladder array item, redact it. To avoid deep coupling here, we just redact basic fields if it looks like an item.
+                item.pick = 'REDACTED';
+                item.line = 'REDACTED';
+             }
+           }
+           return item;
+         });
+      } else if (liveTools.includes(name) && payload && typeof payload === 'object' && 'prediction' in (payload as any)) {
+           const item = payload as any;
+           if (item.prediction && item.prediction.confidence) {
+             const audit = auditPredictionItem(item, { quoteTimestamp: new Date().toISOString() });
+             const idx = normalizeConvictionIndex(item.prediction.confidence, audit);
+             if (!authCtx.operatorBypass && !authCtx.unlockedReleaseIds.has(item.id)) {
+                item.pick = 'REDACTED';
+                item.line = 'REDACTED';
+             }
+           }
+      }
     } catch {
       payload = { text };
     }
@@ -561,6 +617,13 @@ async function startServer() {
   // Don's Vegas Killer — Conversational Dual-Agent & Native Worker Desk Chat Endpoint (Synchronous)
   app.post('/api/dvk/chat', async (req, res) => {
     try {
+      const authCtx = await resolveRequestAuthContext(req);
+      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+          if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
+            res.status(401).json({ ok: false, error: 'Authentication or active membership required for chat.' });
+            return;
+          }
+      }
       const parsed = parseTradingDeskBody(req.body);
       if (!parsed.ok) {
         res.status(parsed.status).json({ ok: false, error: parsed.error });
@@ -586,8 +649,15 @@ async function startServer() {
   });
 
   // Don's Vegas Killer — Resumable Background Chat Job Endpoints (survive tab switch / mobile sleep / reload)
-  app.post('/api/dvk/chat/jobs', (req, res) => {
+  app.post('/api/dvk/chat/jobs', async (req, res) => {
     try {
+      const authCtx = await resolveRequestAuthContext(req);
+      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+          if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
+            res.status(401).json({ ok: false, error: 'Authentication or active membership required for chat.' });
+            return;
+          }
+      }
       const parsed = parseTradingDeskBody(req.body);
       if (!parsed.ok) {
         res.status(parsed.status).json({ ok: false, error: parsed.error });
@@ -1024,6 +1094,13 @@ async function startServer() {
   // Live Slate Predictive Recommendations & Stream Briefing
   app.post('/api/insights/slate', async (req, res) => {
     try {
+      const authCtx = await resolveRequestAuthContext(req);
+      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+          if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
+            res.status(401).json({ ok: false, error: 'Authentication or active membership required for insights.' });
+            return;
+          }
+      }
       const body = isRecord(req.body) ? req.body : {};
       const domain = typeof body.domain === 'string' ? body.domain.slice(0, 40) : 'all';
       const mode = parseInsightMode(body.mode);
@@ -1069,11 +1146,43 @@ async function startServer() {
         return;
       }
 
-      const [result, authCtx] = await Promise.all([
-        generateEventInsight({ item, mover, mode, marketType }),
-        resolveRequestAuthContext(req),
-      ]);
-      res.status(result.ok ? 200 : 502).json(redactEventInsightResponse(result, item, authCtx));
+      const authCtx = await resolveRequestAuthContext(req);
+      const resolved = await resolveServerReleaseConviction(item.id);
+      
+      const authoritativeItem = {
+        ...item,
+        prediction: {
+          ...item.prediction,
+          confidence: resolved.convictionIndex ?? item.prediction.confidence,
+        }
+      };
+
+      if (!resolved.found || resolved.convictionIndex === null) {
+        // Redact unverified items using fallback payload conviction, but DO NOT run the LLM.
+        res.status(resolved.transientError ? 503 : 200).json(
+          redactEventInsightResponse(
+            { ok: false, error: 'Cannot verify release server-side.' } as any,
+            authoritativeItem,
+            authCtx
+          )
+        );
+        return;
+      }
+
+      // 1. Redact locked releases BEFORE calling generateEventInsight
+      const preliminaryRedaction = redactEventInsightResponse(
+        { ok: true } as any,
+        authoritativeItem,
+        authCtx
+      );
+      if (preliminaryRedaction.locked) {
+        res.status(200).json(preliminaryRedaction);
+        return;
+      }
+
+      // 2. Actually generate the insight and return it
+      const result = await generateEventInsight({ item: authoritativeItem, mover, mode, marketType });
+      res.status(result.ok ? 200 : 502).json(redactEventInsightResponse(result, authoritativeItem, authCtx));
     } catch (err) {
       res.status(500).json({
         ok: false,
@@ -1085,6 +1194,13 @@ async function startServer() {
   // Interactive Live Analyst Question (slate or event scoped)
   app.post('/api/insights/ask', async (req, res) => {
     try {
+      const authCtx = await resolveRequestAuthContext(req);
+      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+          if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
+            res.status(401).json({ ok: false, error: 'Authentication or active membership required for analyst chat.' });
+            return;
+          }
+      }
       const body = isRecord(req.body) ? req.body : {};
       const question = typeof body.question === 'string' ? body.question.trim() : '';
       const mode = parseInsightMode(body.mode);

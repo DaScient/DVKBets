@@ -120,6 +120,8 @@ export function PaymentModal({
   useEffect(() => {
     if (open) {
       setActivePlan(initialPlan);
+      // Default to signup if a plan/release was explicitly clicked vs generic login
+      setAuthMode(targetRelease || initialPlan !== 'clubhouse_weekly' ? 'signup' : 'signin');
       setCompletionInfo(null);
       setCheckoutError(null);
       setAuthError(null);
@@ -132,7 +134,7 @@ export function PaymentModal({
         setSupabaseConfigured(isSupabaseBrowserConfigured());
       });
     }
-  }, [open, initialPlan]);
+  }, [open, initialPlan, targetRelease]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -187,12 +189,13 @@ export function PaymentModal({
       const statusRes = await fetchCheckoutSessionStatus(sessionId);
       await onWalletRefresh();
       let unlockedTarget = false;
+      let postUnlockRes: Awaited<ReturnType<typeof unlockReleaseReport>> | null = null;
       if (targetRelease) {
-        const unlockRes = await unlockReleaseReport(
+        postUnlockRes = await unlockReleaseReport(
           targetRelease.releaseId,
           targetRelease.convictionIndex,
         );
-        if (unlockRes.unlocked) {
+        if (postUnlockRes.unlocked) {
           unlockedTarget = true;
           await onWalletRefresh();
           onReleaseUnlocked?.(targetRelease.releaseId);
@@ -202,8 +205,8 @@ export function PaymentModal({
         planKey: statusRes.planKey ?? activePlan,
         welcomeBonusGranted: Boolean(statusRes.welcomeBonusGranted),
         unlockedTarget,
-        sharpCredits: statusRes.wallet?.sharpCredits ?? wallet?.user?.sharpCredits ?? 0,
-        apexCredits: statusRes.wallet?.apexCredits ?? wallet?.user?.apexCredits ?? 0,
+        sharpCredits: postUnlockRes?.sharpCredits ?? statusRes.wallet?.sharpCredits ?? wallet?.user?.sharpCredits ?? 0,
+        apexCredits: postUnlockRes?.apexCredits ?? statusRes.wallet?.apexCredits ?? wallet?.user?.apexCredits ?? 0,
       });
     } catch (err) {
       setCheckoutError(

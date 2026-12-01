@@ -557,6 +557,7 @@ export interface RequestAuthContext {
   operatorBypass: boolean;
   user: AuthenticatedUserSummary | null;
   unlockedReleaseIds: Set<string>;
+  unlockedReleaseTiers: Map<string, ReleaseTier>;
   recentTransactions: CreditTransactionRecord[];
 }
 
@@ -589,6 +590,7 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
         hasClaimedWelcomePick: false,
       },
       unlockedReleaseIds: new Set<string>(),
+      unlockedReleaseTiers: new Map<string, ReleaseTier>(),
       recentTransactions: [],
     };
   }
@@ -600,6 +602,10 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
     if (supaUser) {
       const wallet = await getUserWallet(supaUser.id, supaUser.email);
       if (wallet) {
+        const outTiers = new Map<string, ReleaseTier>();
+        for (const [rid, tier] of Object.entries(wallet.unlockedReleaseTiers || {})) {
+          outTiers.set(rid, tier);
+        }
         return {
           authenticated: true,
           operatorBypass: false,
@@ -614,6 +620,7 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
             stripeCustomerId: wallet.profile.stripe_customer_id,
           },
           unlockedReleaseIds: new Set(wallet.unlockedReleaseIds),
+          unlockedReleaseTiers: outTiers,
           recentTransactions: wallet.recentTransactions,
         };
       }
@@ -629,6 +636,7 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
           hasClaimedWelcomePick: false,
         },
         unlockedReleaseIds: new Set<string>(),
+        unlockedReleaseTiers: new Map<string, ReleaseTier>(),
         recentTransactions: [],
       };
     }
@@ -639,6 +647,7 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
     operatorBypass: false,
     user: null,
     unlockedReleaseIds: new Set<string>(),
+    unlockedReleaseTiers: new Map<string, ReleaseTier>(),
     recentTransactions: [],
   };
 }

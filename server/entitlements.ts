@@ -137,17 +137,40 @@ export async function resolveServerReleaseConviction(
   };
 }
 
+export function tierRank(tier: ConvictionTier): number {
+  if (tier === 'apex') return 3;
+  if (tier === 'sharp') return 2;
+  return 1;
+}
+
 export function canUserAccessRelease(
   ctx: RequestAuthContext,
   releaseId: string,
   convictionIndex: number,
 ): boolean {
   if (ctx.operatorBypass) return true;
-  if (ctx.unlockedReleaseIds.has(releaseId)) return true;
-  const tier = getRequiredTier(convictionIndex);
-  if (tier === 'clubhouse' && ctx.user?.subscriptionStatus === 'active') {
+  
+  const requiredTier = getRequiredTier(convictionIndex);
+  
+  // 1. Check if the user has an existing unlock that is sufficient for this tier
+  const existingTierUsed = ctx.unlockedReleaseTiers?.get(releaseId);
+  if (existingTierUsed) {
+    if (tierRank(existingTierUsed) >= tierRank(requiredTier)) {
+      // If they unlocked it with a clubhouse pass, that pass MUST still be active
+      if (existingTierUsed === 'clubhouse') {
+        if (ctx.user?.subscriptionStatus === 'active') return true;
+      } else {
+        // Sharp/Apex unlocks are permanent
+        return true;
+      }
+    }
+  }
+
+  // 2. Even if not previously unlocked in the DB, if it's a clubhouse pick and they have an active pass, allow it
+  if (requiredTier === 'clubhouse' && ctx.user?.subscriptionStatus === 'active') {
     return true;
   }
+  
   return false;
 }
 
@@ -448,7 +471,8 @@ export function redactQuoteLadderResponse(
   item: PredictionItem,
   ctx: RequestAuthContext,
 ): Record<string, unknown> {
-  const convictionIndex = normalizeConvictionIndex(item.prediction?.confidence);
+  const audit = auditPredictionItem(item, { quoteTimestamp: new Date().toISOString() });
+  const convictionIndex = normalizeConvictionIndex(item.prediction?.confidence, audit);
   const tier = getRequiredTier(convictionIndex);
   const unlocked = canUserAccessRelease(ctx, item.id, convictionIndex);
 
@@ -521,7 +545,8 @@ export function redactEventInsightResponse(
   convictionIndex: number;
   requiredTier: ConvictionTier;
 } {
-  const convictionIndex = normalizeConvictionIndex(item.prediction?.confidence);
+  const audit = auditPredictionItem(item, { quoteTimestamp: new Date().toISOString() });
+  const convictionIndex = normalizeConvictionIndex(item.prediction?.confidence, audit);
   const tier = getRequiredTier(convictionIndex);
   const unlocked = canUserAccessRelease(ctx, item.id, convictionIndex);
 
@@ -543,16 +568,12 @@ export function redactEventInsightResponse(
     convictionIndex,
     requiredTier: tier,
     headlineVerdict: 'Locked Intelligence Report',
+    verdict: 'LOCKED',
+    pick: 'HIDDEN',
+    line: 'HIDDEN',
+    edge: null,
     calibratedProb: null,
-    entryGuardrail: 'Unlock Intelligence Report to view execution guardrail.',
-    recommendedStake: 'Locked',
-    liveBrief: teaserHook,
-    catalysts: [],
-    edgeAudit: null,
-    bullCase: null,
-    bearCase: null,
-    invalidationTrigger: null,
-    groundingSources: [],
-    deepseekReasoning: null,
+    primaryReasoning: [teaserHook],
+    secondaryReasoning: [],
   };
 }
