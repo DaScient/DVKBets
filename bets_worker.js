@@ -4379,7 +4379,7 @@ async function settleEvent(ev) {
 // CATALOG_V1 §3 — Sleeper Picks is named as a props source but CATALOG_V1 gives no
 // path. Invariant N10: ship the call signature and a `not_configured` path rather
 // than guess a URL. Free, so no budget gate; still registered in COST for the ledger.
-const SLEEPER_PICKS_URL = null; // TODO: resolve URL from Sleeper docs (§3)
+const SLEEPER_PICKS_URL = null; // VERIFIED N10: docs.sleeper.com/v1 exposes fantasy only (no public Picks/props endpoint)
 
 async function sleeperPicks(league) {
   if (!SLEEPER_PICKS_URL) return { configured: false, reason: "not_configured", rows: [] };

@@ -1546,29 +1546,164 @@ function parseLineNum(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-function espnOdds(comp, domainKey) {
-  const o = (comp?.odds || [])[0];
-  if (!o) return null;
-  const home = parseAmericanSafe(o.moneyline?.home?.current?.odds ?? o.moneyline?.home?.close?.odds ?? o.homeTeamOdds?.moneyLine);
-  const away = parseAmericanSafe(o.moneyline?.away?.current?.odds ?? o.moneyline?.away?.close?.odds ?? o.awayTeamOdds?.moneyLine);
-  const draw = parseAmericanSafe(o.moneyline?.draw?.current?.odds ?? o.moneyline?.draw?.close?.odds ?? o.drawOdds?.moneyLine);
+function parseEspnDetailsSpread(details, home, away) {
+  if (!details || typeof details !== "string") return null;
+  const m = details.trim().match(/^([A-Za-z0-9.&'\-\s]{2,28})\s+([+-]?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const label = m[1].trim().toLowerCase();
+  const val = Number(m[2]);
+  if (!Number.isFinite(val)) return null;
+  const matchesTeam = (team) => {
+    if (!team) return false;
+    const candidates = [team.abbr, team.short, team.name]
+      .filter(Boolean)
+      .map((s) => String(s).trim().toLowerCase());
+    return candidates.some((c) => c === label || (c.length >= 4 && (c.includes(label) || label.includes(c))));
+  };
+  const isHome = matchesTeam(home);
+  const isAway = matchesTeam(away);
+  if (isHome && !isAway) return val;
+  if (isAway && !isHome) return -val;
+  return null;
+}
 
-  const rawSpread = parseLineNum(o.pointSpread?.home?.current?.line ?? o.pointSpread?.home?.close?.line ?? o.spread);
-  const rawAwaySpread = parseLineNum(o.pointSpread?.away?.current?.line ?? o.pointSpread?.away?.close?.line);
-  const spreadHomePrice = parseAmericanSafe(o.pointSpread?.home?.current?.odds ?? o.pointSpread?.home?.close?.odds ?? o.homeTeamOdds?.spreadOdds);
-  const spreadAwayPrice = parseAmericanSafe(o.pointSpread?.away?.current?.odds ?? o.pointSpread?.away?.close?.odds ?? o.awayTeamOdds?.spreadOdds);
+function formatVenueNameWorker(venue) {
+  if (!venue) return null;
+  if (typeof venue === "string") return venue.trim() || null;
+  const parts = [venue.name || venue.fullName, venue.city, venue.state].filter(Boolean);
+  return parts.length ? parts.join(", ") : null;
+}
+
+function espnOdds(comp, domainKey, homeTeamInfo, awayTeamInfo) {
+  const oddsList = Array.isArray(comp?.odds) ? comp.odds.filter(Boolean) : [];
+  if (!oddsList.length) return null;
+
+  let provider = null;
+  let url = null;
+  let home = null;
+  let away = null;
+  let draw = null;
+  let rawSpread = null;
+  let rawAwaySpread = null;
+  let spreadHomePrice = null;
+  let spreadAwayPrice = null;
+  let total = null;
+  let overPrice = null;
+  let underPrice = null;
+  let trackingLeagueSlug = null;
+  let homeFavFlag = null;
+
+  for (const o of oddsList) {
+    if (!provider && o.provider?.name) provider = o.provider.name;
+    if (!url && o.link?.href) url = o.link.href;
+
+    const hMl = parseAmericanSafe(
+      o.moneyline?.home?.current?.odds ??
+      o.moneyline?.home?.close?.odds ??
+      o.moneyline?.home?.open?.odds ??
+      o.homeTeamOdds?.moneyLine ??
+      o.homeTeamOdds?.current?.moneyLine
+    );
+    const aMl = parseAmericanSafe(
+      o.moneyline?.away?.current?.odds ??
+      o.moneyline?.away?.close?.odds ??
+      o.moneyline?.away?.open?.odds ??
+      o.awayTeamOdds?.moneyLine ??
+      o.awayTeamOdds?.current?.moneyLine
+    );
+    const dMl = parseAmericanSafe(
+      o.moneyline?.draw?.current?.odds ??
+      o.moneyline?.draw?.close?.odds ??
+      o.drawOdds?.moneyLine
+    );
+    if (home == null && hMl != null) home = hMl;
+    if (away == null && aMl != null) away = aMl;
+    if (draw == null && dMl != null) draw = dMl;
+
+    const candAwaySpread = parseLineNum(
+      o.pointSpread?.away?.current?.line ??
+      o.pointSpread?.away?.close?.line ??
+      o.pointSpread?.away?.open?.line ??
+      o.awayTeamOdds?.spread ??
+      o.awayTeamOdds?.current?.pointSpread?.alternateDisplayValue
+    );
+    let candHomeSpread = parseLineNum(
+      o.pointSpread?.home?.current?.line ??
+      o.pointSpread?.home?.close?.line ??
+      o.pointSpread?.home?.open?.line ??
+      o.spread ??
+      o.homeTeamOdds?.spread ??
+      o.homeTeamOdds?.current?.pointSpread?.alternateDisplayValue
+    );
+    if (candHomeSpread == null && candAwaySpread != null) {
+      candHomeSpread = -candAwaySpread;
+    }
+    if (candHomeSpread == null && typeof o.details === "string") {
+      candHomeSpread = parseEspnDetailsSpread(o.details, homeTeamInfo, awayTeamInfo);
+    }
+    if (rawSpread == null && candHomeSpread != null) {
+      rawSpread = candHomeSpread;
+      if (rawAwaySpread == null) rawAwaySpread = candAwaySpread != null ? candAwaySpread : -candHomeSpread;
+    }
+    if (spreadHomePrice == null) {
+      spreadHomePrice = parseAmericanSafe(
+        o.pointSpread?.home?.current?.odds ??
+        o.pointSpread?.home?.close?.odds ??
+        o.pointSpread?.home?.open?.odds ??
+        o.homeTeamOdds?.spreadOdds
+      );
+    }
+    if (spreadAwayPrice == null) {
+      spreadAwayPrice = parseAmericanSafe(
+        o.pointSpread?.away?.current?.odds ??
+        o.pointSpread?.away?.close?.odds ??
+        o.pointSpread?.away?.open?.odds ??
+        o.awayTeamOdds?.spreadOdds
+      );
+    }
+
+    if (total == null) {
+      total = parseLineNum(
+        o.overUnder ??
+        o.total?.over?.current?.line ??
+        o.total?.over?.close?.line ??
+        o.total?.over?.open?.line
+      );
+    }
+    if (overPrice == null) {
+      overPrice = parseAmericanSafe(o.total?.over?.current?.odds ?? o.total?.over?.close?.odds ?? o.overOdds);
+    }
+    if (underPrice == null) {
+      underPrice = parseAmericanSafe(o.total?.under?.current?.odds ?? o.total?.under?.close?.odds ?? o.underOdds);
+    }
+    if (!trackingLeagueSlug) {
+      trackingLeagueSlug =
+        o.moneyline?.home?.close?.link?.tracking?.tags?.league ??
+        o.moneyline?.home?.current?.link?.tracking?.tags?.league ??
+        o.total?.over?.close?.link?.tracking?.tags?.league ??
+        null;
+    }
+    if (homeFavFlag == null && o.homeTeamOdds?.favorite != null) {
+      homeFavFlag = Boolean(o.homeTeamOdds.favorite);
+    }
+  }
+
+  // If spread exists without explicit spread prices, default standard -110/-110 only if book omitted juice
+  if (rawSpread != null && spreadHomePrice == null && spreadAwayPrice == null) {
+    spreadHomePrice = -110;
+    spreadAwayPrice = -110;
+  }
+
   const signCheck = checkSpreadMoneylineSignSanityWorker({
     homeMl: home,
     awayMl: away,
     homeSpread: rawSpread,
     awaySpread: rawAwaySpread,
+    homeTeam: homeTeamInfo?.name,
+    awayTeam: awayTeamInfo?.name,
   });
   const spread = signCheck.ok ? rawSpread : null;
   const signMismatch = signCheck.ok ? null : signCheck.reason;
-
-  const total = parseLineNum(o.overUnder ?? o.total?.over?.current?.line ?? o.total?.over?.close?.line);
-  const overPrice = parseAmericanSafe(o.total?.over?.current?.odds ?? o.total?.over?.close?.odds ?? o.overOdds);
-  const underPrice = parseAmericanSafe(o.total?.under?.current?.odds ?? o.total?.under?.close?.odds ?? o.underOdds);
 
   const isSoccer = domainKey === "soccer";
   let dv = null;
@@ -1583,15 +1718,9 @@ function espnOdds(comp, domainKey) {
     dv = devig(home, away);
   }
 
-  const trackingLeagueSlug =
-    o.moneyline?.home?.close?.link?.tracking?.tags?.league ??
-    o.moneyline?.home?.current?.link?.tracking?.tags?.league ??
-    o.total?.over?.close?.link?.tracking?.tags?.league ??
-    null;
-
   return {
-    provider: o.provider?.name || "ESPN",
-    url: o.link?.href || null,
+    provider: provider || "ESPN",
+    url,
     homeMl: home,
     drawMl: draw,
     awayMl: away,
@@ -1613,7 +1742,7 @@ function espnOdds(comp, domainKey) {
       : null,
     incompleteThreeWay,
     trackingLeagueSlug,
-    homeFav: o.homeTeamOdds?.favorite != null ? !!o.homeTeamOdds.favorite : (home != null && away != null ? home < away : false),
+    homeFav: homeFavFlag != null ? homeFavFlag : (home != null && away != null ? home < away : rawSpread != null ? rawSpread < 0 : false),
     source: "espn",
   };
 }
@@ -1646,13 +1775,15 @@ function normalizeEspn(raw, domain, league) {
     ? {
         name: venueRaw.fullName,
         city: venueRaw.address?.city || null,
+        state: venueRaw.address?.state || null,
         country: venueRaw.address?.country || null,
         lat: +venueRaw.address?.latitude || null,
         lon: +venueRaw.address?.longitude || null,
       }
     : null;
+  const venueName = formatVenueNameWorker(venue);
 
-  const odds = espnOdds(comp, domain.key);
+  const odds = espnOdds(comp, domain.key, home, away);
 
   // Authoritative competition ID verification (prevents UCL <-> UEL cross-labeling)
   const metaSlug =
@@ -1678,6 +1809,7 @@ function normalizeEspn(raw, domain, league) {
     region: resolvedLeague.country || domain.region,
     name: neutralSite ? `${away.name} vs ${home.name}` : `${away.name} @ ${home.name}`,
     neutralSite,
+    venueName,
     home,
     away,
     startTs,
@@ -2069,10 +2201,22 @@ const teamKey = s =>
     .replace(/[^a-z0-9]+/g, "")
     .replace(/(united|fc|city|club|sc|ac|cf)$/g, "")
     .slice(0, 22);
-// Tokens used to decide whether a league-wide payload actually concerns a fixture.
-// The full name wins; a single token only counts at 4+ chars so "San"/"Los" do not
-// collide, and generic club words are dropped.
-const TEAM_STOPWORDS = new Set(["city", "club", "the", "team"]);
+// Strict entity tokens so generic college/pro mascots ("Raiders", "Cardinals", "Tech", "State",
+// "Texas", "Wildcats", "Tigers", "Eagles") NEVER cross-match unrelated games (e.g. Wright State Raiders
+// attaching to Texas Tech Red Raiders).
+const TEAM_STOPWORDS = new Set([
+  "city", "club", "the", "team", "state", "tech", "college", "university", "united", "athletic",
+  "north", "south", "east", "west", "central", "northern", "southern", "eastern", "western",
+  "blue", "red", "gold", "golden", "black", "white", "green", "orange", "purple", "crimson", "scarlet",
+  "raiders", "cardinals", "tigers", "wildcats", "eagles", "bulldogs", "bears", "lions", "hawks",
+  "knights", "warriors", "aggies", "cougars", "panthers", "wolves", "huskies", "rebels", "braves",
+  "mustangs", "pirates", "rams", "spartans", "trojans", "vikings", "falcons", "wolves", "owls",
+  "bruins", "gators", "horns", "devils", "saints", "giants", "kings", "jets", "sharks", "stars",
+  "texas", "florida", "california", "georgia", "virginia", "carolina", "michigan", "ohio",
+  "indiana", "illinois", "kansas", "missouri", "oklahoma", "oregon", "washington", "arizona",
+  "colorado", "utah", "nevada", "iowa", "minnesota", "wisconsin", "alabama", "tennessee",
+  "kentucky", "arkansas", "mississippi", "louisiana", "maryland", "pennsylvania", "new", "york",
+]);
 const teamName = t => (typeof t === "string" ? t : t?.name || t?.short || t?.displayName || "");
 const teamTokens = name => {
   const words = String(name || "")
@@ -2082,15 +2226,91 @@ const teamTokens = name => {
     .split(/\s+/)
     .filter(Boolean);
   const out = new Set();
-  if (words.length) out.add(words.join(""));
-  for (const w of words) if (w.length >= 4 && !TEAM_STOPWORDS.has(w)) out.add(w);
+  if (!words.length) return [];
+  // Always include the full normalized team name phrase
+  out.add(words.join(" "));
+  // Include 2-word prefixes (e.g. "texas tech", "wright state", "north carolina", "st bonaventure")
+  if (words.length >= 2) {
+    out.add(`${words[0]} ${words[1]}`);
+  }
+  // Include 3-word prefix if present (e.g. "texas tech red")
+  if (words.length >= 3) {
+    out.add(`${words[0]} ${words[1]} ${words[2]}`);
+  }
+  // Only allow a single word if it is distinctive (>= 5 chars, not a generic state/mascot/direction word)
+  for (const w of words) {
+    if (w.length >= 5 && !TEAM_STOPWORDS.has(w)) {
+      out.add(w);
+    }
+  }
   return [...out];
 };
 function matchesEventTeam(text, ...names) {
-  const hay = String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-  if (!hay) return false;
-  return names.some(name => teamTokens(name).some(tok => tok && hay.includes(tok)));
+  const padded = ` ${String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+  if (padded.trim().length === 0) return false;
+  return names.some(name => {
+    const resolved = teamName(name);
+    if (!resolved) return false;
+    return teamTokens(resolved).some(tok => tok && padded.includes(` ${tok} `));
+  });
 }
+
+const CATALYST_RECENCY_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const SEASON_ENDING_ROSTER_RX =
+  /\b(season[\s-]?ending|out for (the )?(rest of (the )?)?season|miss(es|ing)? (the )?(rest of (the )?)?season|torn acl|torn achilles|redshirt(ing|ed)? for (the )?season|ruled out for (the )?season)\b/i;
+
+function isSeasonEndingRosterUpdateWorker(item) {
+  if (!item) return false;
+  if (item.seasonEnding === true || item.season_ending === true) return true;
+  if (Array.isArray(item.tags) && item.tags.some(t => /season[\s_-]?ending/i.test(String(t)))) return true;
+  const text = `${item.headline || item.title || ""} ${item.description || item.summary || ""}`;
+  return SEASON_ENDING_ROSTER_RX.test(text);
+}
+
+function parseNewsPublishedTsWorker(item) {
+  const raw = item?.publishedAt ?? item?.published ?? item?.pub ?? null;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === "string" && raw.trim()) {
+    const ts = Date.parse(raw);
+    if (Number.isFinite(ts) && ts > 0) return ts;
+  }
+  return null;
+}
+
+function filterEventNewsWorker(newsList, ev, nowMs = Date.now(), maxAgeDays = 14) {
+  if (!Array.isArray(newsList) || !newsList.length || !ev) return [];
+  const refTs = Number.isFinite(ev.startTs) && ev.startTs > 0 ? ev.startTs : nowMs;
+  const ttlMs = maxAgeDays * 24 * 60 * 60 * 1000;
+  const homeId = ev.home?.id ? String(ev.home.id) : null;
+  const awayId = ev.away?.id ? String(ev.away.id) : null;
+
+  return newsList.filter((item) => {
+    if (!item) return false;
+    const text = `${item.headline || item.title || ""} ${item.description || item.summary || ""}`.trim();
+    if (!text) return false;
+
+    // 1) Strict recency TTL (14 days prior to event start, unless explicitly season-ending roster update)
+    const seasonEnding = isSeasonEndingRosterUpdateWorker(item);
+    const pubTs = parseNewsPublishedTsWorker(item);
+    if (!seasonEnding && pubTs != null && refTs - pubTs > ttlMs) {
+      return false;
+    }
+
+    // 2) Strict entity matching against exact participating team IDs or canonical team names
+    const itemTeamIds = Array.isArray(item.teamIds)
+      ? item.teamIds.map(String)
+      : item.teamId
+        ? [String(item.teamId)]
+        : [];
+    const matchedById =
+      itemTeamIds.length > 0 &&
+      ((homeId && itemTeamIds.includes(homeId)) || (awayId && itemTeamIds.includes(awayId)));
+    const matchedByName = matchesEventTeam(text, ev.home, ev.away);
+    if (itemTeamIds.length > 0 && !matchedById) return false;
+    return matchedById || matchedByName;
+  });
+}
+
 // Structured team-id comparison for injury rows, where both sides are full names and
 // same-city clubs ("New York Mets" / "New York Yankees") share every prose token.
 const sameTeam = (candidate, name) => {
@@ -2506,11 +2726,35 @@ function baseEventPrediction(ev) {
   };
   const sportUnit = scoringUnitForDomain(ev.domain || ev.sport);
 
+  const isHalfPointLineWorker = (lineVal) => {
+    if (lineVal == null || !Number.isFinite(Number(lineVal))) return false;
+    const frac = Math.abs(Math.abs(Number(lineVal)) % 1);
+    return Math.abs(frac - 0.5) < 1e-6;
+  };
+
   const validateMarketEntry = (entry) => {
     const reasons = [];
-    const pushProb = entry.push_prob != null && Number.isFinite(entry.push_prob) && entry.push_prob > 0 ? Math.min(0.45, entry.push_prob) : 0;
+    const lineVal = entry.posted_line != null ? Number(entry.posted_line) : null;
+    const isHalfPoint = lineVal != null && isHalfPointLineWorker(lineVal);
+    // Deterministic half-point (.5) hook rule: push is mathematically impossible.
+    // Hardcode can_push = false, push_prob = 0, and exact break-even = 1 / decimalOdds.
+    if (isHalfPoint) {
+      entry.can_push = false;
+      entry.push_prob = 0;
+    } else if (entry.market_type === "moneyline" || entry.market_type === "1x2") {
+      entry.can_push = false;
+      entry.push_prob = 0;
+    } else if (lineVal != null && Math.abs(lineVal - Math.round(lineVal)) < 1e-6) {
+      entry.can_push = true;
+    }
+    const pushProb =
+      isHalfPoint
+        ? 0
+        : entry.push_prob != null && Number.isFinite(entry.push_prob) && entry.push_prob > 0
+          ? Math.min(0.45, entry.push_prob)
+          : 0;
     const dec = americanToDec(entry.odds);
-    const breakEven = dec != null && dec > 1 ? (1 - pushProb) / dec : null;
+    const breakEven = dec != null && dec > 1 ? (isHalfPoint ? 1 / dec : (1 - pushProb) / dec) : null;
     if (
       pushProb === 0 &&
       breakEven != null &&
@@ -2543,6 +2787,8 @@ function baseEventPrediction(ev) {
       card_market_type: entry.market_type,
       bar_market_type: entry.market_type,
       rationale_market_type: entry.market_type,
+      can_push: Boolean(entry.can_push),
+      push_prob: pushProb,
       break_even_prob: breakEven != null ? round(breakEven, 4) : null,
       reasons,
     };
@@ -2826,6 +3072,7 @@ function baseEventPrediction(ev) {
   });
   if (ev.odds?.spread != null && !ev.odds?.signMismatch && spreadSignCheck.ok) {
     const homeSpread = ev.odds.spread;
+    const isSpreadHalfPoint = isHalfPointLineWorker(homeSpread);
     const rawHomeEdgePts = modelMargin + homeSpread; // positive => home covers
     let spreadPushProb = 0;
     let homeWinCover = 0.5;
@@ -2840,10 +3087,12 @@ function baseEventPrediction(ev) {
       }
       homeWinCover = clamp(hw, 0.02, 0.96);
       awayWinCover = clamp(aw, 0.02, 0.96);
-      spreadPushProb = clamp(pu, 0, 0.35);
+      spreadPushProb = isSpreadHalfPoint ? 0 : clamp(pu, 0, 0.35);
     } else {
       const sigma = spreadSigma;
-      spreadPushProb = estimateIntegerPushProb(ev.domain || ev.sport, -homeSpread, modelMargin, sigma, "spread");
+      spreadPushProb = isSpreadHalfPoint
+        ? 0
+        : estimateIntegerPushProb(ev.domain || ev.sport, -homeSpread, modelMargin, sigma, "spread");
       const rawHomeCover = clamp(logistic(rawHomeEdgePts / sigma), 0.05, 0.95);
       homeWinCover = rawHomeCover * (1 - spreadPushProb);
       awayWinCover = (1 - rawHomeCover) * (1 - spreadPushProb);
@@ -2967,6 +3216,7 @@ function baseEventPrediction(ev) {
   if (ev.odds?.total != null && priors.total) {
     // Win% is not an offensive rate: it says who wins, not how much is scored, so the
     // posted total is the anchor and only weather/injury load + a damped prior move it.
+    const isTotalHalfPoint = isHalfPointLineWorker(ev.odds.total);
     const anchorTotal = ev.odds.total * 0.88 + priors.total * 0.12;
     const modelTotal = soccerDc ? soccerDc.muTotal : anchorTotal * (1 + wx.totalAdj + (inj.totalAdj || 0));
     const rawOverEdgePts = modelTotal - ev.odds.total;
@@ -2983,10 +3233,12 @@ function baseEventPrediction(ev) {
       }
       overWinProb = clamp(ov, 0.04, 0.94);
       underWinProb = clamp(un, 0.04, 0.94);
-      totalPushProb = clamp(pu, 0, 0.35);
+      totalPushProb = isTotalHalfPoint ? 0 : clamp(pu, 0, 0.35);
     } else {
       const sigma = priors.totalScale || Math.max(0.9, (priors.total || 45) * 0.165);
-      totalPushProb = estimateIntegerPushProb(ev.domain || ev.sport, ev.odds.total, modelTotal, sigma, "total");
+      totalPushProb = isTotalHalfPoint
+        ? 0
+        : estimateIntegerPushProb(ev.domain || ev.sport, ev.odds.total, modelTotal, sigma, "total");
       const rawOverProb = clamp(logistic(rawOverEdgePts / sigma), 0.1, 0.9);
       overWinProb = rawOverProb * (1 - totalPushProb);
       underWinProb = (1 - rawOverProb) * (1 - totalPushProb);
@@ -3690,7 +3942,7 @@ async function enrichEvent(ev) {
     );
     tasks.push(
       espnLeagueNews(league.espn).then(news => {
-        const rel = news.filter(n => matchesEventTeam(`${n.headline || ""} ${n.description || ""}`, teamName(ev.home), teamName(ev.away)));
+        const rel = filterEventNewsWorker(news, ev);
         if (rel.length) ev.context.news.push(...rel.map(n => ({ ...n, source: "ESPN" })));
       })
     );
@@ -3700,10 +3952,18 @@ async function enrichEvent(ev) {
   tasks.push(
     intelSearch(query, 96, 5)
       .then(items => {
-        for (const i of items) {
-          ev.context.news.push({ headline: stripTags(i.title), description: excerpt(i.desc, 180), url: i.link, published: i.pub, source: i.src || "Intel" });
-          if (i.src && !ev.sources.some(s => s.name === i.src)) {
-            ev.sources.push({ name: i.src, url: i.link, type: "news" });
+        const mapped = items.map(i => ({
+          headline: stripTags(i.title),
+          description: excerpt(i.desc, 180),
+          url: i.link,
+          published: i.pub,
+          source: i.src || "Intel",
+        }));
+        const rel = filterEventNewsWorker(mapped, ev);
+        for (const item of rel) {
+          ev.context.news.push(item);
+          if (item.source && !ev.sources.some(s => s.name === item.source)) {
+            ev.sources.push({ name: item.source, url: item.url, type: "news" });
           }
         }
       })
@@ -3720,8 +3980,8 @@ async function enrichEvent(ev) {
     tasks.push(
       newsFor(league)
         .then(items => {
-          for (const i of items) {
-            if (!matchesEventTeam(`${i.headline || ""} ${i.description || ""}`, teamName(ev.home), teamName(ev.away))) continue;
+          const rel = filterEventNewsWorker(items, ev);
+          for (const i of rel) {
             ev.context.news.push({ headline: i.headline, description: excerpt(i.description, 180), url: i.url, published: i.published, source: i.source, tier: i.tier });
             if (!ev.sources.some(s => s.name === i.source)) ev.sources.push({ name: i.source, url: i.url, type: "news" });
           }
@@ -3731,6 +3991,7 @@ async function enrichEvent(ev) {
   }
 
   await Promise.allSettled(tasks);
+  ev.context.news = filterEventNewsWorker(ev.context.news, ev);
   ev.sources = dedupeSources(ev.sources);
   ev.headline = ev.headline || ev.context.news[0]?.headline || null;
   return ev;
@@ -4118,7 +4379,7 @@ async function settleEvent(ev) {
 // CATALOG_V1 §3 — Sleeper Picks is named as a props source but CATALOG_V1 gives no
 // path. Invariant N10: ship the call signature and a `not_configured` path rather
 // than guess a URL. Free, so no budget gate; still registered in COST for the ledger.
-const SLEEPER_PICKS_URL = null; // TODO: resolve URL from Sleeper docs (§3)
+const SLEEPER_PICKS_URL = null; // VERIFIED N10: docs.sleeper.com/v1 exposes fantasy only (no public Picks/props endpoint)
 
 async function sleeperPicks(league) {
   if (!SLEEPER_PICKS_URL) return { configured: false, reason: "not_configured", rows: [] };
@@ -4559,6 +4820,8 @@ function itemView(ev) {
     leagueName: ev.leagueName,
     region: ev.region,
     name: ev.name,
+    neutralSite: Boolean(ev.neutralSite),
+    venueName: ev.venueName || formatVenueNameWorker(ev.venue),
     start: new Date(ev.startTs || Date.now()).toISOString(),
     startTs: ev.startTs,
     venue: ev.venue,
@@ -6103,6 +6366,106 @@ function renderChatPage(origin) {
 </body></html>`;
 }
 
+// Deterministic spread-hook, push, and sign-inversion validator exported on BetsWorker™
+function isHalfPointLineTopLevel(line) {
+  if (line == null || !Number.isFinite(Number(line))) return false;
+  const frac = Math.abs(Math.abs(Number(line)) % 1);
+  return Math.abs(frac - 0.5) < 1e-6;
+}
+
+function evaluateSpreadHookAndPushWorker(input) {
+  const line = Number(input?.line);
+  const americanOdds = Number(input?.americanOdds ?? -110);
+  const dec = americanToDec(americanOdds);
+  const isHalfPoint = Number.isFinite(line) && isHalfPointLineTopLevel(line);
+  const isInteger = Number.isFinite(line) && Math.abs(line - Math.round(line)) < 1e-6;
+
+  // Deterministic rule: any .5 spread or total can NEVER push; break-even is strictly 1 / decimalOdds.
+  const canPush = isHalfPoint ? false : isInteger;
+  const pushProb = isHalfPoint
+    ? 0
+    : canPush && Number.isFinite(Number(input?.integerPushProb))
+      ? clamp(Number(input.integerPushProb), 0, 0.45)
+      : 0;
+  const breakEvenProb = dec != null && dec > 1 ? round((1 - pushProb) / dec, 6) : null;
+
+  let invertedSign = false;
+  let signMismatchCode = null;
+  let signMismatchReason = null;
+  let consensusTeamSpread = null;
+  let consensusFavorite = null;
+
+  const homeTeam = input?.consensusHomeTeam || null;
+  const awayTeam = input?.consensusAwayTeam || null;
+  const homeSpread = input?.consensusHomeSpread != null && Number.isFinite(Number(input.consensusHomeSpread))
+    ? Number(input.consensusHomeSpread)
+    : null;
+  const homeMl = input?.consensusHomeMl != null && Number.isFinite(Number(input.consensusHomeMl))
+    ? Number(input.consensusHomeMl)
+    : null;
+  const awayMl = input?.consensusAwayMl != null && Number.isFinite(Number(input.consensusAwayMl))
+    ? Number(input.consensusAwayMl)
+    : null;
+
+  if (homeSpread != null && homeSpread !== 0) {
+    consensusFavorite = homeSpread < 0 ? homeTeam : awayTeam;
+  } else if (homeMl != null && awayMl != null && homeMl !== awayMl) {
+    consensusFavorite = homeMl < awayMl ? homeTeam : awayTeam;
+  }
+
+  const targetTeam = input?.teamName || null;
+  if (targetTeam && Number.isFinite(line) && line !== 0) {
+    const isHome = homeTeam ? sameTeam(targetTeam, homeTeam) || matchesEventTeam(targetTeam, homeTeam) : false;
+    const isAway = awayTeam ? sameTeam(targetTeam, awayTeam) || matchesEventTeam(targetTeam, awayTeam) : false;
+    if (isHome !== isAway) {
+      consensusTeamSpread = homeSpread != null ? (isHome ? homeSpread : -homeSpread) : null;
+      const teamMl = isHome ? homeMl : awayMl;
+      const oppMl = isHome ? awayMl : homeMl;
+      const teamIsConsensusFav =
+        (consensusTeamSpread != null && consensusTeamSpread < 0) ||
+        (teamMl != null && oppMl != null && teamMl < 0 && oppMl > 0) ||
+        (teamMl != null && oppMl != null && teamMl < oppMl - 15);
+      const teamIsConsensusDog =
+        (consensusTeamSpread != null && consensusTeamSpread > 0) ||
+        (teamMl != null && oppMl != null && teamMl > 0 && oppMl < 0) ||
+        (teamMl != null && oppMl != null && teamMl > oppMl + 15);
+
+      if (teamIsConsensusFav && line > 0) {
+        invertedSign = true;
+        signMismatchCode = "SIGN_MISMATCH";
+        signMismatchReason = `Inverted spread sign: ${targetTeam} is quoted at +${line} (underdog), but consensus prices ${targetTeam} as favorite${consensusTeamSpread != null ? ` (${consensusTeamSpread})` : ""}${teamMl != null ? ` (ML ${fmtOdds(teamMl)})` : ""}.`;
+      } else if (teamIsConsensusDog && line < 0) {
+        invertedSign = true;
+        signMismatchCode = "SIGN_MISMATCH";
+        signMismatchReason = `Inverted spread sign: ${targetTeam} is quoted at ${line} (favorite), but consensus prices ${targetTeam} as underdog${consensusTeamSpread != null ? ` (+${consensusTeamSpread})` : ""}${teamMl != null ? ` (ML ${fmtOdds(teamMl)})` : ""}.`;
+      }
+    }
+  }
+
+  return {
+    line: Number.isFinite(line) ? line : null,
+    americanOdds: Number.isFinite(americanOdds) ? americanOdds : null,
+    decimalOdds: dec != null ? round(dec, 6) : null,
+    isHalfPoint,
+    canPush,
+    pushProb,
+    pushProbability: pushProb,
+    breakEvenProb,
+    breakEvenPct: breakEvenProb != null ? round(breakEvenProb * 100, 2) : null,
+    invertedSign,
+    signMismatch: invertedSign,
+    signMismatchCode,
+    signMismatchReason,
+    consensusTeamSpread,
+    consensusFavorite,
+    hookNote: isHalfPoint
+      ? `Half-point (${line > 0 ? `+${line}` : line}) hook: canPush=false, pushProb=0; exact break-even=${breakEvenProb != null ? `${(breakEvenProb * 100).toFixed(2)}%` : "n/a"} directly from ${fmtOdds(americanOdds)}.`
+      : canPush
+        ? `Integer line (${line > 0 ? `+${line}` : line}): push is possible on exact margin ${Math.abs(line)}.`
+        : "No spread hook.",
+  };
+}
+
 // Test surface only — additive named export, no runtime effect (invariant N1).
 export const __internals = {
   BUDGET, beginRequest, endRequest, budgetLeft, chargeSubrequest, safeFetch, intelGet,
@@ -6114,6 +6477,11 @@ export const __internals = {
   skyIdFor,
   skyNews, settleEvent, propBucket, propThreshold, COST,
   baseEventPrediction, matchesEventTeam, teamTokens, enrichEvent, calibrate,
+  espnOdds, normalizeEspn, formatVenueNameWorker, itemView,
+  isHalfPointLineWorker: isHalfPointLineTopLevel,
+  evaluateSpreadHookAndPushWorker,
+  filterEventNewsWorker,
+  isSeasonEndingRosterUpdateWorker,
   enforceStartTimeCutoffOnItems, isExpiredForPregameWorker,
   midOf, nameMatch, tickerPair, venueFor, kalshiBoard, venueAttach, VENUE_LEAGUES,
   KEYS, keyFor, keyed, secondBookBoard, replayRun, replayMetrics, replayEvent, REPLAY_FIXTURES, bookPref: BOOK_PREF, secondBookQuote, pairKey, SECOND_BOOK_LEAGUES,

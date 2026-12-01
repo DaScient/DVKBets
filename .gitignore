@@ -15,3 +15,7 @@ supabase/.temp/
 # Local CLI & Agent state
 .agents/
 supabase/.temp/
+
+# Python & Cloudflare caches
+__pycache__/
+.wrangler/
