@@ -343,12 +343,20 @@ export function selectPolicyAction(input: {
   }
 
   if (policy.agentId === 'MC-PRIVILEGED') {
+    // claim.isolationKey encodes the pick side and line. Example: 4slmr3::soccer::total::full_game::2.5::under
+    const isolationParts = claim.isolationKey.split('::');
+    const pickSide = isolationParts[isolationParts.length - 1]; // e.g. 'under', 'away', 'draw'
+    const isAway = pickSide === 'away' || pickSide === 'under'; // Approximation
+    const lineVal = isolationParts.length > 5 ? parseFloat(isolationParts[isolationParts.length - 2]) : undefined;
+    const resolvedLine = !isNaN(lineVal as number) ? lineVal : undefined;
+
     const dist = evaluateSportMarketDistribution({
       sportKey: claim.sport.toLowerCase(),
       marketType: claim.marketType,
-      side: 'home',
+      side: isAway ? 'away' : 'home',
+      line: resolvedLine,
       projectedHomeMargin: claim.scoreMargin * 0.75 + claim.momentumVelocity * 1.6,
-      projectedTotal: claim.sport === 'NBA' ? 224 : claim.sport === 'NFL' ? 46 : claim.sport === 'MLB' ? 8.5 : 2.6,
+      projectedTotal: claim.sport === 'NBA' ? 224 : claim.sport === 'NFL' ? 46 : claim.sport === 'MLB' ? 8.5 : claim.sport === 'NHL' ? 6.0 : 2.6,
     });
     const edge = dist.winProb - f.devigged_market_prob;
     const side: ActionSide = edge > 0.02 ? 'BACK' : edge < -0.025 ? 'LAY_FADE' : 'ABSTAIN';
@@ -475,10 +483,15 @@ export function selectPolicyAction(input: {
   const inventoryTax =
     hydrated.agentId === 'CITADEL-MM' ? f.active_exposure_norm * 0.028 : f.active_exposure_norm * 0.012;
 
-  const backScore = f.devigged_edge + (backProb - 0.5) * 0.06 - inventoryTax;
+  // LinUCB uncertainty exploration bonus for pregame Contextual Bandits (APEX-KELLY, SENTINEL-CLV)
+  const isContextualBandit = hydrated.agentId === 'APEX-KELLY' || hydrated.agentId === 'SENTINEL-CLV';
+  const ucbBonus = isContextualBandit ? Math.sqrt(Math.max(0, f.epistemic_uncertainty)) * 0.012 : 0;
+
+  const backScore = f.devigged_edge + (backProb - 0.5) * 0.06 + ucbBonus - inventoryTax;
   const layScore =
     -f.devigged_edge +
     (0.5 - backProb) * 0.06 +
+    ucbBonus +
     (fade.side === 'fade' ? fade.gap * 0.45 : 0) -
     inventoryTax;
 
@@ -615,18 +628,23 @@ export function updatePolicyFromSettlement(input: {
     };
   }
 
-  // 3-Action Softmax Actor-Critic TD(0) with gamma * V(s_{t+1}) bootstrap & trust-region regularization
+  // 3-Action Softmax Actor-Critic TD(0) / Contextual Bandit update with trust-region regularization
   const x = transition.state.values;
-  const gamma = 0.9;
+  // Contextual Bandits (APEX-KELLY, SENTINEL-CLV) operate as 1-step bandits (gamma = 0) so pregame updates never bleed value estimates across unrelated matchups;
+  // In-play MDP agents (BAYES-LIVE, CITADEL-MM) maintain multi-step gamma = 0.9 bootstrapping across sequential game states.
+  const isContextualBandit = policy.agentId === 'APEX-KELLY' || policy.agentId === 'SENTINEL-CLV';
+  const gamma = isContextualBandit ? 0 : 0.9;
   const vEst = dot(policy.criticWeights, x) + policy.criticBias;
-  const vNext = input.nextState ? dot(policy.criticWeights, input.nextState.values) + policy.criticBias : 0;
-  const tdTarget = breakdown.scalar + (input.nextState ? gamma * vNext : 0);
+  const vNext = (!isContextualBandit && input.nextState) ? dot(policy.criticWeights, input.nextState.values) + policy.criticBias : 0;
+  const tdTarget = breakdown.scalar + (gamma > 0 && input.nextState ? gamma * vNext : 0);
   const tdError = Math.max(-3, Math.min(3, tdTarget - vEst));
 
   const lrCritic = 0.008;
   const lrActor = 0.004;
   const lrAbstain = 0.004;
-  const priorAnchor = 0.012;
+
+  // Sample-adaptive prior decay: λ_n = λ_0 / sqrt(1 + N_steps / N_0), N_0 = 200
+  const priorAnchor = 0.012 / Math.sqrt(1 + policy.stepsTrained / 200);
   const initPrior = initialWeightsForAgent(policy.agentId as AdaptiveAgentId);
 
   const nextCritic = [...policy.criticWeights];
@@ -697,7 +715,8 @@ export function updatePolicyFromSettlement(input: {
 export function trainInitialGbdtForAgent(
   trainTransitions: readonly TransitionRecord[],
   valTransitions: readonly TransitionRecord[],
-  seed = 20261124,
+  customParamsOrSeed: Partial<GbdtHyperparams> | number = 20261124,
 ): TrainedGbdtEnsemble {
-  return trainGbdtEnsemble(trainTransitions, valTransitions, { seed });
+  const custom = typeof customParamsOrSeed === 'number' ? { seed: customParamsOrSeed } : customParamsOrSeed;
+  return trainGbdtEnsemble(trainTransitions, valTransitions, custom);
 }

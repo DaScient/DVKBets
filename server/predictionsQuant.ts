@@ -2487,7 +2487,6 @@ export function resolveEffectiveUserState(options: {
     clean(options.geoRegion) ||
     clean(inferStateFromTimeZone(options.clientTimeZone)) ||
     clean(options.envDefault) ||
-    clean(process.env.USER_DEFAULT_STATE) ||
     'US'
   );
 }

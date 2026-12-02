@@ -47,8 +47,8 @@ import {
   RL_SPORT_KEYS,
   type AdaptiveAgentId,
   type AgentId,
-  type ArenaAgentResult,
   type ArenaSimulationSummary,
+  type ArenaAgentResult,
   type BaselineAgentId,
   type ClaimAuditRow,
   type ClaimRecord,
@@ -65,6 +65,7 @@ import {
   type TransitionRecord,
 } from '../../src/lib/rl/types.ts';
 import { resolveSportClaimsWithProvenance } from './claimsSource.ts';
+import { savePolicyCheckpoint, getActivePolicy, saveTunedHpoConfig, loadTunedHpoConfig } from './rlDb.ts';
 
 const INITIAL_BANKROLL = 10_000;
 const MAX_CLI_HISTORY = 240;
@@ -274,12 +275,20 @@ export class RlArenaEngine {
     return this.deployedPolicies.get(sport) ?? null;
   }
 
-  private cacheKey(
+  cacheKey(
     sport: RlSportKey,
     scenario: ScenarioRegime,
     rewardObjective: RewardObjectiveId,
   ): string {
     return `${sport}::${scenario}::${rewardObjective}`;
+  }
+
+  emitFrameRaw(frame: TelemetryFrame): void {
+    this.cliHistory.push(frame);
+    if (this.cliHistory.length > MAX_CLI_HISTORY) {
+      this.cliHistory.splice(0, this.cliHistory.length - MAX_CLI_HISTORY);
+    }
+    this.emitter.emit('frame', frame);
   }
 
   /**
@@ -288,7 +297,50 @@ export class RlArenaEngine {
    *  - Warmup slice (first 30%) fits GBDT top-20% distillation + early-stopping validation slice (next 15%)
    *  - Strictly out-of-sample chronological walk-forward (final 55%) compares all 5 adaptive agents & 4 BBE baselines
    */
-  runArenaSimulation(options: {
+
+  async runArenaSimulation(options: {
+    sport?: RlSportKey;
+    scenario?: ScenarioRegime;
+    rewardObjective?: RewardObjectiveId;
+    selectedAgentId?: AdaptiveAgentId;
+    runSweep?: boolean;
+    emitTelemetry?: boolean;
+  } = {}): Promise<ArenaSimulationSummary> {
+    try {
+      const { runArenaSimulationOffThread } = await import('./workerPool.ts');
+      const { summary, learnedPolicies, auditRowsByAgent } = await runArenaSimulationOffThread({
+        ...options,
+        onTelemetry: (frame: TelemetryFrame) => this.emitFrameRaw(frame),
+      });
+
+      // Apply learned policies to main thread memory
+      for (const [key, state] of Object.entries(learnedPolicies)) {
+        this.learnedPolicies.set(key, state as any);
+      }
+
+      const key = this.cacheKey(
+        options.sport ?? 'NBA',
+        options.scenario ?? 'BALANCED_ECOLOGY',
+        options.rewardObjective ?? 'LOG_WEALTH_KELLY',
+      );
+
+      const auditMap = new Map<AgentId, ClaimAuditRow[]>();
+      if (auditRowsByAgent && typeof auditRowsByAgent === 'object') {
+        for (const [agentId, rows] of Object.entries(auditRowsByAgent)) {
+          auditMap.set(agentId as AgentId, rows as ClaimAuditRow[]);
+        }
+      }
+
+      this.cachedSummaries.set(key, { summary, auditRowsByAgent: auditMap });
+      this.persistCheckpointsToDisk();
+      return summary;
+    } catch {
+      // Graceful fallback to synchronous execution
+      return this.runArenaSimulationSync(options);
+    }
+  }
+
+  runArenaSimulationSync(options: {
     sport?: RlSportKey;
     scenario?: ScenarioRegime;
     rewardObjective?: RewardObjectiveId;
@@ -346,8 +398,20 @@ export class RlArenaEngine {
       });
     }
 
-    // Train initial XGB-DISTILL ensemble strictly on pre-OOS top-20% train/val
-    const initialGbdt: TrainedGbdtEnsemble = trainInitialGbdtForAgent(topQuintileTrain, valSlice);
+    const sweepResults = options.runSweep
+      ? this.runHyperparamSweepInternal(sport, scenario, rewardObjective, topQuintileTrain, valSlice, oosSlice)
+      : (this.cachedSummaries.get(this.cacheKey(sport, scenario, rewardObjective))?.summary.sweepResults ?? []);
+
+    // Train initial XGB-DISTILL ensemble with CLV/regret-weighted transitions and persistent tuned HPO parameters
+    const tunedHpo = loadTunedHpoConfig(sport) ?? {};
+    const trainTransitionsForGbdt = provenance.liveSettledCount > 0
+      ? buffer.extractRegretWeightedTrajectories(trainSlice)
+      : topQuintileTrain;
+    const initialGbdt: TrainedGbdtEnsemble = trainInitialGbdtForAgent(
+      trainTransitionsForGbdt,
+      valSlice,
+      { seed: 20261124, ...tunedHpo }
+    );
 
     if (emitTelemetry) {
       const topFeat = initialGbdt.fScores[0];
@@ -711,10 +775,6 @@ export class RlArenaEngine {
       });
     }
 
-    const sweepResults = options.runSweep
-      ? this.runHyperparamSweepInternal(sport, scenario, rewardObjective, topQuintileTrain, valSlice, oosSlice)
-      : (this.cachedSummaries.get(this.cacheKey(sport, scenario, rewardObjective))?.summary.sweepResults ?? []);
-
     const summary: ArenaSimulationSummary = {
       runId: `run_${sport}_${Date.now()}`,
       generatedAt: new Date().toISOString(),
@@ -886,15 +946,39 @@ export class RlArenaEngine {
       },
     });
 
-    return entries.sort((a, b) => a.cvLogLoss - b.cvLogLoss);
+    const sorted = entries.sort((a, b) => a.cvLogLoss - b.cvLogLoss);
+    const champion = sorted[0];
+    if (champion) {
+      saveTunedHpoConfig(sport, {
+        eta: champion.eta,
+        maxDepth: champion.maxDepth,
+        colsampleBytree: champion.colsampleBytree,
+        gamma: champion.gamma,
+      });
+      this.emitFrame({
+        sport,
+        isolationKey: `${sport}::HPO_CHAMPION`,
+        agentId: 'XGB-DISTILL',
+        stage: 'REASON',
+        message: `Persistent HPO tuned champion for ${sport}: eta=${champion.eta}, maxDepth=${champion.maxDepth}, colsampleBytree=${champion.colsampleBytree}, gamma=${champion.gamma} (best CV LogLoss=${champion.cvLogLoss.toFixed(4)}).`,
+        metrics: {
+          eta: champion.eta,
+          maxDepth: champion.maxDepth,
+          colsampleBytree: champion.colsampleBytree,
+          cvLogLoss: champion.cvLogLoss,
+        },
+      });
+    }
+
+    return sorted;
   }
 
-  getOrRunSummary(options: {
+  async getOrRunSummary(options: {
     sport: RlSportKey;
     scenario: ScenarioRegime;
     rewardObjective: RewardObjectiveId;
     selectedAgentId: AdaptiveAgentId;
-  }): ArenaSimulationSummary {
+  }): Promise<ArenaSimulationSummary> {
     const key = this.cacheKey(options.sport, options.scenario, options.rewardObjective);
     const existing = this.cachedSummaries.get(key);
     if (existing) {
@@ -905,17 +989,17 @@ export class RlArenaEngine {
         deployedPolicy: this.getDeployedPolicy(options.sport),
       };
     }
-    return this.runArenaSimulation(options);
+    return await this.runArenaSimulation(options);
   }
 
-  deployPolicy(options: {
+  async deployPolicy(options: {
     sport: RlSportKey;
     scenario: ScenarioRegime;
     rewardObjective: RewardObjectiveId;
     agentId: AdaptiveAgentId;
     forceOverride?: boolean;
-  }): { ok: boolean; record?: PolicyDeploymentRecord; error?: string } {
-    const summary = this.getOrRunSummary({
+  }): Promise<{ ok: boolean; record?: PolicyDeploymentRecord; error?: string }> {
+    const summary = await this.getOrRunSummary({
       sport: options.sport,
       scenario: options.scenario,
       rewardObjective: options.rewardObjective,
@@ -926,6 +1010,9 @@ export class RlArenaEngine {
       return { ok: false, error: `Agent ${options.agentId} not found in ${options.sport} arena.` };
     }
 
+    const isSyntheticCorpus = summary.provenance.sourceBadge.includes('BOOTSTRAP') || summary.provenance.bootstrapCount > 0;
+    const deploymentStatus: 'DEPLOYED' | 'CANARY_SHADOW' = isSyntheticCorpus ? 'CANARY_SHADOW' : 'DEPLOYED';
+    
     const gate = evaluatePromotionGate({
       sampleCount: candidate.confusion.total,
       wilcoxon: candidate.wilcoxonVsBaselines,
@@ -987,6 +1074,15 @@ export class RlArenaEngine {
       cachedEntry.summary.deployedPolicy = record;
     }
     this.persistCheckpointsToDisk();
+
+    // Persist to SQLite WAL registry & 5-slot rollback ring buffer
+    if (learned) {
+      try {
+        savePolicyCheckpoint(options.sport, options.agentId, record.provenanceHash, learned, deploymentStatus);
+      } catch (err) {
+        console.warn('[rlArenaEngine] Failed to save deployed policy to SQLite registry:', err);
+      }
+    }
 
     this.emitFrame({
       sport: options.sport,

@@ -64,7 +64,7 @@ function check(name: string, condition: boolean, detail?: unknown) {
   );
 }
 
-function runUnitInvariants(tempDataDir: string) {
+async function runUnitInvariants(tempDataDir: string) {
   // 1. Zero lookahead invariant (state extraction + concurrent-slate settledTs split check)
   const nbaClaims = buildDeterministicSportClaims('NBA', 'BALANCED_ECOLOGY', 90);
   const sample = nbaClaims[12];
@@ -223,7 +223,7 @@ function runUnitInvariants(tempDataDir: string) {
 
   // 3. Deterministic walk-forward replay, GBDT invariants, cache agent switching, & data provenance
   const engine1 = new RlArenaEngine();
-  const runA = engine1.runArenaSimulation({
+  const runA = await engine1.runArenaSimulation({
     sport: 'NBA',
     scenario: 'BALANCED_ECOLOGY',
     rewardObjective: 'LOG_WEALTH_KELLY',
@@ -231,7 +231,7 @@ function runUnitInvariants(tempDataDir: string) {
     runSweep: true,
     emitTelemetry: false,
   });
-  const runB = engine1.runArenaSimulation({
+  const runB = await engine1.runArenaSimulation({
     sport: 'NBA',
     scenario: 'BALANCED_ECOLOGY',
     rewardObjective: 'LOG_WEALTH_KELLY',
@@ -240,13 +240,13 @@ function runUnitInvariants(tempDataDir: string) {
     emitTelemetry: false,
   });
 
-  const cachedApex = engine1.getOrRunSummary({
+  const cachedApex = await engine1.getOrRunSummary({
     sport: 'NBA',
     scenario: 'BALANCED_ECOLOGY',
     rewardObjective: 'LOG_WEALTH_KELLY',
     selectedAgentId: 'APEX-KELLY',
   });
-  const cachedXgb = engine1.getOrRunSummary({
+  const cachedXgb = await engine1.getOrRunSummary({
     sport: 'NBA',
     scenario: 'BALANCED_ECOLOGY',
     rewardObjective: 'LOG_WEALTH_KELLY',
@@ -320,7 +320,7 @@ function runUnitInvariants(tempDataDir: string) {
   // 4. Durable checkpoint reload + tree-sensitive provenance hash
   const eligible = runA.agents.find((a) => !a.isBaseline && a.passesStatGate);
   const targetAgent = eligible ? (eligible.agentId as 'XGB-DISTILL' | 'APEX-KELLY' | 'SENTINEL-CLV' | 'BAYES-LIVE' | 'CITADEL-MM') : 'XGB-DISTILL';
-  const deployRes = engine1.deployPolicy({
+  const deployRes = await engine1.deployPolicy({
     sport: 'NBA',
     scenario: 'BALANCED_ECOLOGY',
     rewardObjective: 'LOG_WEALTH_KELLY',

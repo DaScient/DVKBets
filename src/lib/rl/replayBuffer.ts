@@ -216,6 +216,28 @@ export class SportIsolatedReplayBuffer {
     }
     return combined.sort((a, b) => a.claim.openTs - b.claim.openTs);
   }
+
+  /**
+   * Continuous CLV/Regret-Weighted Trajectory Mining:
+   * Instead of discarding 80% of settled transitions, weights 100% of real settled claims
+   * by |r_t - r_baseline| return deviation and closing line value (CLV) magnitude.
+   */
+  extractRegretWeightedTrajectories(
+    transitions: readonly TransitionRecord[],
+  ): TransitionRecord[] {
+    if (transitions.length === 0) return [];
+    return transitions.map((t) => {
+      const baselineDevigRet = (t.state.named.devigged_market_prob - 0.5) * 0.5;
+      const realizedRet = t.oracleBackLabel === 1 ? t.backUnitReturn : t.layUnitReturn;
+      const regret = Math.abs(realizedRet - baselineDevigRet);
+      const clvMagnitude = Math.abs(t.state.named.line_steam_pts || 0) * 0.2;
+      const sampleWeight = Number((1.0 + Math.min(3.0, regret) + Math.min(2.0, clvMagnitude)).toFixed(4));
+      return {
+        ...t,
+        oracleProfitProxy: sampleWeight,
+      };
+    });
+  }
 }
 
 /**

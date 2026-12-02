@@ -224,7 +224,8 @@ export function buildLiveClaimFromAuditedRow(
   // Extract genuine pre-open / live steam if prior implied odds are attached on item.odds.prior
   let lineSteamPts = 0;
   const priorImplied = row.item.odds?.prior?.implied;
-  if (priorImplied && typeof priorImplied.home === 'number' && typeof priorImplied.away === 'number') {
+  const isMoneyline = row.audit.market === 'moneyline' || (row.audit.market === '1x2' && row.item.domain === 'soccer');
+  if (isMoneyline && priorImplied && typeof priorImplied.home === 'number' && typeof priorImplied.away === 'number') {
     const priorSideProb = pickIsAway ? priorImplied.away : priorImplied.home;
     const currentImplied = row.audit.deviggedImpliedProb ?? 1 / backDec;
     // Positive steam when current implied moved toward the pick relative to prior

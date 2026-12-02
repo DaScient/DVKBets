@@ -31,12 +31,24 @@ import {
 } from '../../src/lib/rl/types.ts';
 import type { AuditedEventRow } from '../../src/types/dvk.ts';
 import { rlArenaEngine } from './arenaEngine.ts';
-import { resolveSportClaimsWithProvenance } from './claimsSource.ts';
+import { logDecision } from './rlDb.ts';
+import { resolveSportClaimsWithProvenance, getSettledClaimsCurrentMtimeMs } from './claimsSource.ts';
 
 const DEFAULT_EVAL_BANKROLL = 10_000;
 const shadowPolicyCache = new Map<string, AgentPolicyState>();
+let lastShadowClaimsMtimeMs = 0;
+
+export function invalidateShadowCacheIfClaimsStale(currentMtimeMs: number): void {
+  if (currentMtimeMs > lastShadowClaimsMtimeMs) {
+    shadowPolicyCache.clear();
+    lastShadowClaimsMtimeMs = currentMtimeMs;
+  }
+}
 
 function buildReadOnlyShadowPolicy(sport: RlSportKey, agentId: AdaptiveAgentId = 'XGB-DISTILL'): AgentPolicyState {
+  const currentMtime = getSettledClaimsCurrentMtimeMs();
+  invalidateShadowCacheIfClaimsStale(currentMtime);
+
   const cached = shadowPolicyCache.get(`${sport}::${agentId}`);
   if (cached) return cached;
 
@@ -253,10 +265,35 @@ export function evaluateAuditedRowWithRlPolicy(
   const wilcoxonP = deploymentStatus === 'DEPLOYED' && deployed ? deployed.wilcoxonPValue : null;
   const rewardObj = deploymentStatus === 'DEPLOYED' && deployed ? deployed.rewardObjective : 'LOG_WEALTH_KELLY';
 
+  const logDecisionToLedger = (finalAction: string) => {
+    if (!resolvedAgentId) return;
+    try {
+      logDecision({
+        eventId: row.audit.eventId,
+        sport,
+        marketType: row.audit.market || liveClaim.marketType,
+        stateVector: Array.from(state.values),
+        actionTaken: finalAction,
+        actionProbs: {
+          back: rawAction.backProb,
+          lay: rawAction.layProb ?? 0,
+          abstain: rawAction.abstainProb ?? Number(Math.max(0, 1 - rawAction.backProb - (rawAction.layProb ?? 0)).toFixed(4)),
+        },
+        openDecimalOdds: row.audit.decimalOdds || 2.0,
+        sharpAnchorProb: row.audit.deviggedImpliedProb || row.audit.calibratedProb || 0.5,
+        checkpointSha256: provenHash || 'SHADOW_UNVERIFIED',
+        slateId: 'slate_' + nowMs,
+      });
+    } catch {
+      // Non-blocking fire-and-forget logging
+    }
+  };
+
   // Hard safety gates ALWAYS veto every RL action (BACK & LAY_FADE);
   // Directional BACK-only pass gates (BELOW_EDGE_THRESHOLD, NEGATIVE_CALIBRATED_EV) veto BACK but allow LAY_FADE.
   const gateCheck = partitionRlRefusalGates(row.audit, rawAction.side);
   if (gateCheck.isVetoed) {
+    logDecisionToLedger('ABSTAIN');
     return {
       eventId: row.audit.eventId,
       eventName: row.audit.eventName,
@@ -324,7 +361,7 @@ export function evaluateAuditedRowWithRlPolicy(
     rationale = `${resolvedAgentId} filters to ABSTAIN (0.00u): uncertainty (${epistemicUncertaintyPct.toFixed(2)}%) or adverse steam masks the ${devigEdgePp.toFixed(2)} pp edge.`;
   }
 
-  return {
+  const signal: LivePolicySlateSignal = {
     eventId: row.audit.eventId,
     eventName: row.audit.eventName,
     league: row.audit.leagueName,
@@ -358,6 +395,11 @@ export function evaluateAuditedRowWithRlPolicy(
     stateHighlights,
     rationale,
   };
+
+  // Log full action propensities on live slate audit
+  logDecisionToLedger(rawAction.side);
+
+  return signal;
 }
 
 export function toCompactRlSignalSummary(signal: LivePolicySlateSignal): RlPolicySignalSummary {

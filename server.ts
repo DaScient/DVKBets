@@ -71,6 +71,8 @@ import {
 } from './server/entitlements.ts';
 import { rlArenaEngine } from './server/rl/arenaEngine.ts';
 import { refreshLiveSettledClaims } from './server/rl/claimsSource.ts';
+import { loadTunedHpoConfig } from './server/rl/rlDb.ts';
+import { startEvaluatorDaemon, getSportDriftStatus } from './server/rl/evaluatorDaemon.ts';
 import {
   RL_SPORT_KEYS,
   type AdaptiveAgentId,
@@ -1292,14 +1294,14 @@ async function startServer() {
     void handleMembersSession(req, res).catch(next);
   });
 
-  app.get('/api/members/rl/state', requireMembersAuth, (req, res) => {
+  app.get('/api/members/rl/state', requireMembersAuth, async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
       const sport = parseRlSport(req.query.sport);
       const scenario = parseScenario(req.query.scenario);
       const rewardObjective = parseReward(req.query.reward);
       const selectedAgentId = parseAdaptiveAgent(req.query.agent);
-      const summary = rlArenaEngine.getOrRunSummary({
+      const summary = await rlArenaEngine.getOrRunSummary({
         sport,
         scenario,
         rewardObjective,
@@ -1309,6 +1311,7 @@ async function startServer() {
         ok: true,
         summary,
         provenance: summary.provenance,
+        driftStatus: getSportDriftStatus(sport),
         sportsStatus: rlArenaEngine.getAllSportsStatus(),
         recentLogs: rlArenaEngine.getRecentFrames(80),
       });
@@ -1320,7 +1323,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/members/rl/simulate', requireMembersAuth, (req, res) => {
+  app.post('/api/members/rl/simulate', requireMembersAuth, async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
       const body = isRecord(req.body) ? req.body : {};
@@ -1328,7 +1331,7 @@ async function startServer() {
       const scenario = parseScenario(body.scenario);
       const rewardObjective = parseReward(body.rewardObjective);
       const selectedAgentId = parseAdaptiveAgent(body.agentId);
-      const summary = rlArenaEngine.runArenaSimulation({
+      const summary = await rlArenaEngine.runArenaSimulation({
         sport,
         scenario,
         rewardObjective,
@@ -1351,7 +1354,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/members/rl/tune', requireMembersAuth, (req, res) => {
+  app.post('/api/members/rl/tune', requireMembersAuth, async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
       const body = isRecord(req.body) ? req.body : {};
@@ -1359,7 +1362,7 @@ async function startServer() {
       const scenario = parseScenario(body.scenario);
       const rewardObjective = parseReward(body.rewardObjective);
       const selectedAgentId = parseAdaptiveAgent(body.agentId);
-      const summary = rlArenaEngine.runArenaSimulation({
+      const summary = await rlArenaEngine.runArenaSimulation({
         sport,
         scenario,
         rewardObjective,
@@ -1370,6 +1373,7 @@ async function startServer() {
       res.json({
         ok: true,
         summary,
+        tunedConfig: loadTunedHpoConfig(sport),
         provenance: summary.provenance,
         recentLogs: rlArenaEngine.getRecentFrames(80),
       });
@@ -1407,7 +1411,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/members/rl/deploy', requireMembersAuth, (req, res) => {
+  app.post('/api/members/rl/deploy', requireMembersAuth, async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
       const body = isRecord(req.body) ? req.body : {};
@@ -1415,7 +1419,7 @@ async function startServer() {
       const scenario = parseScenario(body.scenario);
       const rewardObjective = parseReward(body.rewardObjective);
       const agentId = parseAdaptiveAgent(body.agentId);
-      const result = rlArenaEngine.deployPolicy({
+      const result = await rlArenaEngine.deployPolicy({
         sport,
         scenario,
         rewardObjective,
@@ -1548,7 +1552,7 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Signal Wire server (with embedded bets_worker.js) listening on http://0.0.0.0:${PORT}`);
     warmBetsWorkerCache();
-    void refreshLiveSettledClaims().catch(() => {});
+    startEvaluatorDaemon();
   });
 }
 

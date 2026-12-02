@@ -120,7 +120,7 @@ async function main() {
 
     // Promote an NBA policy on disk and verify stdio MCP server picks up the SHA-256 provenance across process boundary
     const { rlArenaEngine } = await import('../server/rl/arenaEngine');
-    const simSummary = rlArenaEngine.runArenaSimulation({
+    const simSummary = await rlArenaEngine.runArenaSimulation({
       sport: 'NBA',
       scenario: 'BALANCED_ECOLOGY',
       rewardObjective: 'LOG_WEALTH_KELLY',
@@ -130,7 +130,7 @@ async function main() {
     });
     const passing = simSummary.agents.find((a) => !a.isBaseline && a.passesStatGate);
     const deployedRes = passing
-      ? rlArenaEngine.deployPolicy({
+      ? await rlArenaEngine.deployPolicy({
           sport: 'NBA',
           scenario: 'BALANCED_ECOLOGY',
           rewardObjective: 'LOG_WEALTH_KELLY',

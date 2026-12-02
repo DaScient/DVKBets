@@ -1,7 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
+
+function getSettledClaimsMtimeMs(): number {
+  try {
+    const dir = path.resolve(process.env.DVK_RL_DATA_DIR?.trim() || path.join(process.cwd(), '.data'));
+    const filePath = path.join(dir, 'settled-claims.json');
+    if (fs.existsSync(filePath)) {
+      return fs.statSync(filePath).mtimeMs;
+    }
+  } catch {}
+  return 0;
+}
+
 import { placeWager, settleWager, type Ledger, type SettlementResult } from '../../src/lib/desk/settlement.ts';
 import { buildIsolationPartitionKey } from '../../src/lib/rl/replayBuffer.ts';
+import { loadSettledClaims, saveSettledClaims } from './rlDb.ts';
 import type {
   ActionSide,
   ClaimRecord,
@@ -360,36 +373,32 @@ interface SettledClaimsDiskStore {
 }
 
 export function loadLiveSettledClaimsFromDisk(sport?: RlSportKey): ClaimRecord[] {
-  const filePath = resolveSettledClaimsPath();
-  if (!fs.existsSync(filePath)) return [];
   try {
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<SettledClaimsDiskStore>;
-    if (!Array.isArray(parsed.claims)) return [];
-    return parsed.claims.filter(
-      (c): c is ClaimRecord =>
-        Boolean(
-          c &&
-            typeof c.claimId === 'string' &&
-            typeof c.sport === 'string' &&
-            typeof c.openTs === 'number' &&
-            typeof c.settledTs === 'number' &&
-            c.settledTs >= c.openTs &&
-            (!sport || c.sport === sport),
-        ),
-    );
+    const claims = loadSettledClaims(sport);
+    if (claims && claims.length > 0) {
+      return claims.filter((c: ClaimRecord) => c.settledTs >= c.openTs);
+    }
   } catch (err) {
-    console.warn(
-      '[claimsSource] Failed to read settled-claims ledger:',
-      err instanceof Error ? err.message : err,
-    );
-    return [];
+    console.warn('[claimsSource] Failed to read SQLite settled-claims ledger:', err instanceof Error ? err.message : err);
   }
+
+  const filePath = resolveSettledClaimsPath();
+  if (fs.existsSync(filePath)) {
+    try {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      const claims: ClaimRecord[] = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.claims)
+          ? parsed.claims
+          : [];
+      return claims.filter((c) => (!sport || c.sport === sport) && c.settledTs >= c.openTs);
+    } catch {}
+  }
+  return [];
 }
 
 function persistSettledClaimsLedger(claims: ClaimRecord[]): void {
-  const filePath = resolveSettledClaimsPath();
-  const dir = path.dirname(filePath);
   const deduped = new Map<string, ClaimRecord>();
   for (const c of claims) {
     deduped.set(c.claimId, c);
@@ -397,22 +406,18 @@ function persistSettledClaimsLedger(claims: ClaimRecord[]): void {
   const ordered = Array.from(deduped.values())
     .sort((a, b) => a.openTs - b.openTs || a.claimId.localeCompare(b.claimId))
     .slice(-5000);
-  const payload: SettledClaimsDiskStore = {
-    version: 1,
-    updatedAt: new Date().toISOString(),
-    claims: ordered,
-  };
+  
   try {
-    fs.mkdirSync(dir, { recursive: true });
-    const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
-    fs.renameSync(tmpPath, filePath);
+    saveSettledClaims(ordered);
   } catch (err) {
-    console.warn(
-      '[claimsSource] Failed to persist settled-claims ledger:',
-      err instanceof Error ? err.message : err,
-    );
+    console.warn('[claimsSource] Failed to persist SQLite settled-claims ledger:', err instanceof Error ? err.message : err);
   }
+
+  try {
+    const filePath = resolveSettledClaimsPath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), claims: ordered }, null, 2), 'utf8');
+  } catch {}
 }
 
 export function recordSettledClaim(claim: ClaimRecord): void {
@@ -622,6 +627,10 @@ export function buildDeterministicSportClaims(
  * Live settled ledger + graded worker replay claims are ALWAYS primary; deterministic bootstrap
  * claims are explicitly appended only when real settled volume is below the 60-claim walk-forward floor.
  */
+export function getSettledClaimsCurrentMtimeMs(): number {
+  return getSettledClaimsMtimeMs();
+}
+
 export function resolveSportClaimsWithProvenance(
   sport: RlSportKey,
   scenario: ScenarioRegime,
