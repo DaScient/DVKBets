@@ -61,7 +61,8 @@ TEXT_EXTENSIONS = {
 MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB threshold
 
 SECRET_PATTERNS = [
-    ("Google / Gemini API Key", re.compile(r"\bAIzaSy[0-9A-Za-z_-]{33}\b")),
+    ("Google / Gemini API Key (AIza)", re.compile(r"\bAIzaSy[0-9A-Za-z_-]{33}\b")),
+    ("Google AI Studio Auth Key (AQ.)", re.compile(r"\bAQ\.Ab8[0-9A-Za-z_-]{30,}\b")),
     ("OpenAI / DeepSeek Style Key", re.compile(r"\bsk-[A-Za-z0-9]{24,}\b")),
     ("Private Cryptographic Key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
     ("AWS Access Key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
