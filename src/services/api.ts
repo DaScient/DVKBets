@@ -96,8 +96,16 @@ export async function fetchEventById(
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) return null;
-  const data = (await res.json()) as { ok: boolean; item?: PredictionItem };
-  return data.ok && data.item ? data.item : null;
+  const data = (await res.json()) as {
+    ok: boolean;
+    item?: PredictionItem;
+    meta?: PredictionItem['meta'];
+  };
+  if (!data.ok || !data.item) return null;
+  if (data.meta && !data.item.meta) {
+    return { ...data.item, meta: data.meta };
+  }
+  return data.item;
 }
 
 export async function fetchSecondOpinion(

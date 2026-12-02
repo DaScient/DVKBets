@@ -332,16 +332,17 @@ export function ArticleReader({
   const cardMarketType = activeMarket?.market_type ?? activeMarketType;
   const barMarketType = activeMarket?.market_type ?? activeMarketType;
   const rationaleMarketType = activeMarket?.market_type ?? activeMarketType;
-  const preRenderGuard = activeMarket
-    ? validatePickCard({
-        cardMarketType,
-        barMarketType,
-        rationaleMarketType,
-        market: activeMarket,
-        expectedMarketType: activeMarketType,
-        eventState: item?.status?.state,
-      })
-    : null;
+  const preRenderGuard =
+    activeMarket && !activeMarket.locked
+      ? validatePickCard({
+          cardMarketType,
+          barMarketType,
+          rationaleMarketType,
+          market: activeMarket,
+          expectedMarketType: activeMarketType,
+          eventState: item?.status?.state,
+        })
+      : null;
   const sportUnit =
     activeMarket?.scoring_unit || scoringUnitForSport(item?.sport || item?.league || item?.domain);
   const isExpiredOrLive = Boolean(
@@ -360,10 +361,14 @@ export function ArticleReader({
   );
   const auditBlocksBet = Boolean(
     item?.audit &&
-      (item.audit.auditedStatus !== 'qualifies' || item.audit.refusalGates.length > 0)
+      (item.audit.auditedStatus !== 'qualifies' || (item.audit.refusalGates?.length ?? 0) > 0)
+  );
+  const isMarketGated = Boolean(
+    activeMarket?.locked || (item?.meta?.gatedMarkets && activeMarket?.model_prob == null)
   );
   const isFlaggedForReview = Boolean(
-    !activeMarket || preRenderGuard?.flagged_for_review || activeMarket.validation?.flagged_for_review
+    !isMarketGated &&
+      (!activeMarket || preRenderGuard?.flagged_for_review || activeMarket.validation?.flagged_for_review)
   );
   const haltSizing = isFlaggedForReview || isExpiredOrLive || isSignMismatch || auditBlocksBet;
   const displayVerdictLabel = isExpiredOrLive
@@ -372,11 +377,11 @@ export function ArticleReader({
       ? 'SIGN MISMATCH'
       : isFlaggedForReview
         ? 'REVIEW'
-        : activeMarket?.verdict === 'bet' && auditBlocksBet
+        : (activeMarket?.verdict || p?.verdict) === 'bet' && auditBlocksBet
           ? item?.audit?.auditedStatus === 'lean'
             ? 'LEAN'
             : 'PASS'
-          : (activeMarket?.verdict || 'pass').toUpperCase();
+          : (activeMarket?.verdict || p?.verdict || 'pass').toUpperCase();
   const displayConvictionLabel = isExpiredOrLive
     ? 'Live / Expired — pre-game cutoff passed'
     : isSignMismatch
@@ -675,6 +680,62 @@ export function ArticleReader({
                       </p>
                     </div>
                   </div>
+                ) : isMarketGated ? (
+                  <div className="space-y-3.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div>
+                        <p className="text-xs text-stone-500 dark:text-zinc-400 capitalize">
+                          {activeMarket.market_type} forecast · {displayVerdictLabel}
+                        </p>
+                        <p className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50 mt-0.5">
+                          {activeMarket.selection || item.selected_pick?.selection || p?.pickName || 'Selected Pick'}{' '}
+                          <span className="font-mono text-base font-medium text-stone-600 dark:text-zinc-300">
+                            {activeMarket.american || p?.american || 'No live line'}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-mono tabular-nums text-2xl font-bold leading-none text-emerald-700 dark:text-emerald-400">
+                          {activeMarket.confidence ?? p?.confidence ?? 50}
+                          <span className="text-sm font-normal text-stone-500 dark:text-zinc-400">
+                            /100
+                          </span>
+                        </p>
+                        <p className="text-xs capitalize mt-0.5 text-stone-600 dark:text-zinc-400">
+                          {displayConvictionLabel}
+                        </p>
+                      </div>
+                    </div>
+
+                    {p?.impliedProb != null && (
+                      <div className="flex items-center justify-between text-xs font-mono tabular-nums text-stone-600 dark:text-zinc-400 pt-2 border-t border-stone-200 dark:border-white/[0.08]">
+                        <span>Baseline De-vigged Market</span>
+                        <span>{formatPercent(p.impliedProb, 1)}</span>
+                      </div>
+                    )}
+
+                    <div className="p-3.5 rounded-xl bg-[#06080D] text-zinc-200 border border-white/[0.08] space-y-2.5 text-xs">
+                      <div className="inline-flex items-center gap-1.5 font-mono font-semibold uppercase tracking-wider text-[#B8FF01]">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Pro Markets Locked ({activeMarket.market_type})</span>
+                      </div>
+                      <p className="text-zinc-300 leading-relaxed">
+                        Calibrated edge %, expected value, Kelly stake sizing, secondary +EV alternatives, and full signal breakdown require Pro access.
+                      </p>
+                      {onUnlockRelease && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUnlockRelease(item.id, convictionVal, formatHeadline(item))
+                          }
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] font-bold transition-colors whitespace-nowrap"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Unlock Pro Market Analysis</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 ) : (
                   <>
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -683,7 +744,7 @@ export function ArticleReader({
                           {activeMarket.market_type} forecast · {displayVerdictLabel}
                         </p>
                         <p className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50 mt-0.5">
-                          {activeMarket.selection}{' '}
+                          {activeMarket.selection || item.selected_pick?.selection || p?.pickName}{' '}
                           <span className="font-mono text-base font-medium text-stone-600 dark:text-zinc-300">
                             {activeMarket.american || 'No live line'}
                           </span>
@@ -710,7 +771,7 @@ export function ArticleReader({
                               : 'text-emerald-700 dark:text-emerald-400'
                           }`}
                         >
-                          {activeMarket.confidence}
+                          {activeMarket.confidence ?? p?.confidence ?? 0}
                           <span className="text-sm font-normal text-stone-500 dark:text-zinc-400">
                             /100
                           </span>
@@ -728,7 +789,7 @@ export function ArticleReader({
                     </div>
 
                     {/* Pre-Render Assertion Guard & Post-Gate Refusal Alert */}
-                    {(isFlaggedForReview || isExpiredOrLive || isSignMismatch || (item.audit && item.audit.refusalGates.length > 0)) && (
+                    {(isFlaggedForReview || isExpiredOrLive || isSignMismatch || ((item.audit?.refusalGates?.length ?? 0) > 0)) && (
                       <div
                         role="alert"
                         className="rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/80 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1"
@@ -742,7 +803,7 @@ export function ArticleReader({
                                 ? 'Quarantined (SIGN_MISMATCH) — spread sign contradicts moneyline favorite'
                                 : isFlaggedForReview
                                   ? 'Pre-render assertion failed — conviction downgraded & flagged for review'
-                                  : `Post-gate refusal active (${item.audit?.refusalGates.join(', ')}) — BET suppressed`}
+                                  : `Post-gate refusal active (${(item.audit?.refusalGates || []).join(', ')}) — BET suppressed`}
                           </span>
                         </div>
                         <ul className="space-y-0.5 pl-5 list-disc">
@@ -776,7 +837,7 @@ export function ArticleReader({
                               : 'bg-emerald-600 dark:bg-[#B8FF01]'
                           }`}
                           style={{
-                            width: `${Math.round(Math.min(100, Math.max(2, activeMarket.model_prob * 100)))}%`,
+                            width: `${Math.round(Math.min(100, Math.max(2, (activeMarket.model_prob ?? 0.5) * 100)))}%`,
                           }}
                         />
                         {activeMarket.market_devigged_prob != null && (
@@ -834,7 +895,7 @@ export function ArticleReader({
                       <div>
                         <dt className="text-xs text-stone-500 dark:text-zinc-400">Data quality</dt>
                         <dd className="font-mono tabular-nums text-sm font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
-                          {formatPercent(activeMarket.data_quality, 0)}
+                          {formatPercent(activeMarket.data_quality ?? p?.dataQuality, 0)}
                         </dd>
                       </div>
                     </dl>
@@ -1225,7 +1286,7 @@ export function ArticleReader({
               </section>
 
               {/* Model Reasoning — strictly scoped to activeMarket.rationale */}
-              {activeMarket && activeMarket.rationale.length > 0 && (
+              {activeMarket && !isMarketGated && (activeMarket.rationale?.length ?? 0) > 0 && (
                 <section
                   aria-label="Model reasoning"
                   data-market-type={rationaleMarketType}
@@ -1240,7 +1301,7 @@ export function ArticleReader({
                     </span>
                   </div>
                   <ul className="space-y-2 text-sm leading-relaxed text-stone-700 dark:text-zinc-300">
-                    {activeMarket.rationale.map((line, idx) => (
+                    {(activeMarket.rationale || []).map((line, idx) => (
                       <li key={idx} className="flex gap-2.5">
                         <span
                           aria-hidden="true"
@@ -1256,7 +1317,7 @@ export function ArticleReader({
               )}
 
               {/* Signal Breakdown Table — strictly filtered to activeMarket.signals */}
-              {activeMarket && activeMarket.signals.length > 0 && (
+              {activeMarket && !isMarketGated && (activeMarket.signals?.length ?? 0) > 0 && (
                 <section
                   aria-label="Signal breakdown"
                   data-market-type={activeMarket.market_type}
@@ -1275,18 +1336,18 @@ export function ArticleReader({
                       <thead>
                         <tr className="border-b border-stone-200 dark:border-white/[0.08] text-xs text-stone-500 dark:text-zinc-400">
                           <th className="py-2 pr-3 font-medium">Signal</th>
-                          <th className="py-2 px-2 font-medium text-right">Prob</th>
+                          <th className="py-2 px-2 font-medium text-right">Direction</th>
                           <th className="py-2 pl-3 font-medium">Notes</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
-                        {activeMarket.signals.map((sig) => (
+                        {(activeMarket.signals || []).map((sig) => (
                           <tr key={sig.key} className="align-top">
                             <td className="py-2.5 pr-3 font-medium text-stone-900 dark:text-zinc-100 whitespace-nowrap">
                               {sig.label}
                             </td>
-                            <td className="py-2.5 px-2 font-mono tabular-nums text-right text-stone-700 dark:text-zinc-300 whitespace-nowrap">
-                              {sig.prob != null ? formatPercent(sig.prob, 0) : '—'}
+                            <td className="py-2.5 px-2 font-mono tabular-nums text-right text-stone-700 dark:text-zinc-300 whitespace-nowrap uppercase text-xs">
+                              {sig.prob != null ? formatPercent(sig.prob, 0) : sig.agree || '—'}
                             </td>
                             <td className="py-2.5 pl-3 text-xs leading-relaxed text-stone-600 dark:text-zinc-400">
                               <p>{sig.detail}</p>
@@ -1712,7 +1773,7 @@ export function ArticleReader({
                 </div>
 
                 <p className="text-xs leading-relaxed text-stone-500 dark:text-zinc-400 pt-2">
-                  {activeMarket?.band_note || p.bandNote} {disclaimer}
+                  {activeMarket?.band_note || p?.bandNote || ''} {disclaimer}
                 </p>
                 {onOpenLegal && (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-stone-500 dark:text-zinc-500 pt-1">

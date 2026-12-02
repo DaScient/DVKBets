@@ -565,12 +565,12 @@ function runWorkerEnsemble(
     return Math.log(c / (1 - c));
   };
   const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
-  const usable = signals.filter((s) => s.prob != null && s.weight > 0);
-  const wsum = usable.reduce((acc, s) => acc + s.weight * (0.35 + 0.65 * s.quality), 0);
+  const usable = signals.filter((s) => s.prob != null && (s.weight ?? 0) > 0);
+  const wsum = usable.reduce((acc, s) => acc + (s.weight ?? 0) * (0.35 + 0.65 * (s.quality ?? 0.5)), 0);
   let model = market ? clamp(market.home, 0.04, 0.96) : 0.5;
   if (wsum > 0) {
     const weightedLogOdds =
-      usable.reduce((acc, s) => acc + logit(s.prob as number) * s.weight * (0.35 + 0.65 * s.quality), 0) /
+      usable.reduce((acc, s) => acc + logit(s.prob as number) * (s.weight ?? 0) * (0.35 + 0.65 * (s.quality ?? 0.5)), 0) /
       wsum;
     model = clamp(sigmoid(weightedLogOdds), 0.03, 0.97);
   }

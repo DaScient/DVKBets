@@ -116,20 +116,20 @@ assert.equal(isolated.markets.moneyline.selection, 'Cincinnati Bengals');
 pass('enforces market-scoped payload dictionary keyed by market_type');
 
 // 2. Test strict signal & rationale isolation (zero cross-market bleed)
-const totalSignalKeys = isolated.markets.total.signals.map((s) => s.key);
+const totalSignalKeys = (isolated.markets.total.signals ?? []).map((s) => s.key);
 assert.ok(totalSignalKeys.includes('totalAnchor'));
 assert.ok(totalSignalKeys.includes('weatherTotal'));
 assert.ok(totalSignalKeys.includes('injuryTotal'));
 assert.ok(!totalSignalKeys.includes('rating'), 'total must exclude Elo rating signal');
 assert.ok(!totalSignalKeys.includes('market'), 'total must exclude ML consensus signal');
 
-const mlSignalKeys = isolated.markets.moneyline.signals.map((s) => s.key);
+const mlSignalKeys = (isolated.markets.moneyline.signals ?? []).map((s) => s.key);
 assert.ok(mlSignalKeys.includes('rating'));
 assert.ok(mlSignalKeys.includes('market'));
 assert.ok(!mlSignalKeys.includes('totalAnchor'), 'moneyline must exclude totalAnchor');
 assert.ok(!mlSignalKeys.includes('weatherTotal'), 'moneyline must exclude weatherTotal');
 
-const totalRationaleText = isolated.markets.total.rationale.join(' ');
+const totalRationaleText = (isolated.markets.total.rationale ?? []).join(' ');
 assert.ok(totalRationaleText.includes('52.4'), 'total rationale includes total projection');
 assert.ok(!totalRationaleText.includes('rated 66% to win'), 'total rationale strips ML win% line');
 assert.ok(!totalRationaleText.includes('Market says 71%'), 'total rationale strips ML implied% line');
@@ -200,7 +200,7 @@ const pushValidMarket: MarketScopedMetrics = {
   model_prob: 0.49,
   push_prob: 0.095, // 49% > 47.40% push-adjusted break-even
   ev_pct: 3.0,
-  signals: isolated.markets.moneyline.signals.filter((s) => s.key === 'rating').map((s) => ({ ...s, market_type: 'spread' as const })),
+  signals: (isolated.markets.moneyline.signals ?? []).filter((s) => s.key === 'rating').map((s) => ({ ...s, market_type: 'spread' as const })),
 };
 const pushValidGuard = validatePickCard({
   cardMarketType: 'spread',
@@ -228,7 +228,7 @@ pass('pre-render assertion guard enforces push-aware EV > 0 => model_prob > brea
 const leakedMarket: MarketScopedMetrics = {
   ...isolated.markets.total,
   signals: [
-    ...isolated.markets.total.signals,
+    ...(isolated.markets.total.signals ?? []),
     { key: 'rating', label: 'Season strength (Elo-class)', weight: 0.25, quality: 0.9, prob: 0.66, agree: 'home', scope: 'moneyline', market_type: 'moneyline', detail: 'Leaked Elo' },
   ],
 };

@@ -417,7 +417,7 @@ async function run() {
     'Post-gate feed payload must NEVER emit BET when PALP_OR_MODEL_OUTLIER fires'
   );
   assert.equal(gatedOutlier.prediction.stakeUnits, 0);
-  assert.ok(gatedOutlier.audit?.refusalGates.includes('PALP_OR_MODEL_OUTLIER'));
+  assert.ok(gatedOutlier.audit?.refusalGates?.includes('PALP_OR_MODEL_OUTLIER'));
 
   // UI Copy Normalization: selected-team projected margin sign convention
   const awayDogItem = makeBaseItem({
@@ -455,8 +455,8 @@ async function run() {
     'Selected projected margin (-6.5) + posted line (+9.5) must equal +3.0 pts cushion'
   );
   assert.ok(
-    awaySpreadMkt.rationale[0].includes('-6.5'),
-    `Rationale must state selected-team signed margin (-6.5), got: ${awaySpreadMkt.rationale[0]}`
+    awaySpreadMkt.rationale?.[0]?.includes('-6.5'),
+    `Rationale must state selected-team signed margin (-6.5), got: ${awaySpreadMkt.rationale?.[0]}`
   );
 
   const homeFavItem = makeBaseItem({
@@ -522,7 +522,7 @@ async function run() {
   assert.equal(lockedRow.audit.calibratedEv, null);
   assert.equal(lockedRow.audit.calibratedStakeUnits, 0);
   assert.equal(lockedRow.item.whyReport, null);
-  assert.equal(lockedRow.item.prediction.reasoning.length, 0);
+  assert.equal((lockedRow.item.prediction.reasoning ?? []).length, 0);
 
   const clubhouseCtx: RequestAuthContext = {
     authenticated: true,

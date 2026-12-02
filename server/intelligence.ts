@@ -434,7 +434,7 @@ export function compactEventForPrompt(
     ev_pct: activeMarket?.ev_pct ?? null,
     kellyUnits: activeMarket?.stake_units ?? 0,
     conflicts: activeMarket?.conflicts ?? 0,
-    dataQualityPct: activeMarket ? Number((activeMarket.data_quality * 100).toFixed(0)) : 0,
+    dataQualityPct: activeMarket ? Number(((activeMarket.data_quality ?? 0) * 100).toFixed(0)) : 0,
     validation: activeMarket?.validation ?? null,
     rationale: Array.isArray(activeMarket?.rationale)
       ? activeMarket.rationale.slice(0, 4).map((r) => clampString(r, 180))

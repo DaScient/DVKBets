@@ -141,9 +141,9 @@ export interface MarketValidationResult {
 export interface PredictionSignal {
   key: string;
   label: string;
-  weight: number;
-  quality: number;
-  prob: number | null;
+  weight?: number;
+  quality?: number;
+  prob?: number | null;
   agree: string | null;
   scope?: 'side' | 'total' | 'spread' | 'moneyline' | '1x2' | 'draw_no_bet' | 'asian_handicap' | 'puck_line' | 'run_line' | 'team_total' | 'player_props' | 'market' | 'forecast' | string;
   market_type?: MarketType;
@@ -152,40 +152,41 @@ export interface PredictionSignal {
 }
 
 export interface MarketScopedMetrics {
+  locked?: boolean;
   market_type: MarketType;
   sport_key?: string;
   period?: MarketPeriod;
   canonical_key?: string;
   selection_side?: string;
-  selection: string;
-  pick: string;
-  odds: number | null;
-  american: string | null;
+  selection?: string;
+  pick?: string;
+  odds?: number | null;
+  american?: string | null;
   projected_value?: number | null;
   posted_line?: number | null;
   scoring_unit?: 'pts' | 'goals' | 'runs' | 'games' | 'sets' | 'rounds';
-  model_prob: number;
+  model_prob?: number;
   three_way_probs?: { home: number; draw: number; away: number } | null;
   can_push?: boolean;
   push_prob?: number;
   half_win_prob?: number;
   half_loss_prob?: number;
-  market_devigged_prob: number | null;
+  market_devigged_prob?: number | null;
   devig_method?: 'shin' | 'power' | 'multiplicative' | 'additive';
   distribution_model?: string;
   provenance_tier?: ProvenanceTier;
   edge_pct?: number | null;
   edge_pts?: number | null;
-  ev_pct: number | null;
-  stake_units: number;
-  confidence: number;
-  band: 'high' | 'strong' | 'notable' | 'lean' | 'review' | string;
-  band_note: string;
+  ev_pct?: number | null;
+  stake_units?: number;
+  confidence?: number;
+  band?: 'high' | 'strong' | 'notable' | 'lean' | 'review' | string;
+  band_note?: string;
   verdict: 'bet' | 'lean' | 'pass' | string;
-  conflicts: number;
-  data_quality: number;
-  signals: PredictionSignal[];
-  rationale: string[];
+  conflicts?: number;
+  data_quality?: number;
+  signals?: PredictionSignal[];
+  rationale?: string[];
   validation?: MarketValidationResult;
 }
 
@@ -214,21 +215,21 @@ export interface PredictionDetail {
   line: number | null;
   price: number | null;
   american: string | null;
-  prob: number;
-  modelHomeProb: number;
+  prob?: number;
+  modelHomeProb?: number;
   impliedProb: number | null;
-  edge: number | null;
+  edge?: number | null;
   edgePts?: number | null;
   projectedValue?: number | null;
-  ev: number | null;
+  ev?: number | null;
   confidence: number;
   band: 'high' | 'strong' | 'notable' | 'lean' | 'review' | string;
   bandNote: string;
   verdict: 'bet' | 'lean' | 'pass' | string;
-  stakeUnits: number;
-  signals: PredictionSignal[];
+  stakeUnits?: number;
+  signals?: PredictionSignal[];
   marketSignals?: string[] | null;
-  reasoning: string[];
+  reasoning?: string[];
   conflicts: number;
   divergencePts?: number | null;
   crossVenuePts?: number | null;
@@ -487,6 +488,14 @@ export interface PredictionItem {
   teaserHook?: string;
   sourceCatalystTags?: string[];
   whyReport?: WhyIntelligenceReport | null;
+  meta?: EventResponseMeta;
+}
+
+export type ViewerTier = 'anonymous' | 'free' | 'pro' | 'admin';
+
+export interface EventResponseMeta {
+  tier: ViewerTier;
+  gatedMarkets: boolean;
 }
 
 export type ConvictionTier = 'clubhouse' | 'sharp' | 'apex';
@@ -503,13 +512,13 @@ export interface WhyIntelligenceReport {
 
 export interface PredictionAuditSummary {
   auditedStatus: 'qualifies' | 'lean' | 'pass' | 'model_only' | 'suppressed';
-  calibratedProb: number;
-  rawProb: number;
-  calibratedEdge: number | null;
-  calibratedEv: number | null;
-  calibratedStakeUnits: number;
-  refusalGates: string[];
-  refusalReasons: string[];
+  calibratedProb?: number;
+  rawProb?: number;
+  calibratedEdge?: number | null;
+  calibratedEv?: number | null;
+  calibratedStakeUnits?: number;
+  refusalGates?: string[];
+  refusalReasons?: string[];
   isExpiredOrLive?: boolean;
   signMismatchDetail?: string | null;
   dataQuality?: number;

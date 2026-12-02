@@ -49,11 +49,11 @@ export function usePredictions(filters: FeedFilters): PredictionsState {
 
         // Client-side sort ensures consistent order even when cached responses return default order
         if (filters.sort === 'confidence') {
-          list.sort((a, b) => b.prediction.confidence - a.prediction.confidence);
+          list.sort((a, b) => (b.prediction?.confidence ?? 0) - (a.prediction?.confidence ?? 0));
         } else if (filters.sort === 'edge') {
-          list.sort((a, b) => (b.prediction.edge ?? -9) - (a.prediction.edge ?? -9));
+          list.sort((a, b) => (b.prediction?.edge ?? -9) - (a.prediction?.edge ?? -9));
         } else if (filters.sort === 'ev') {
-          list.sort((a, b) => (b.prediction.ev ?? -9) - (a.prediction.ev ?? -9));
+          list.sort((a, b) => (b.prediction?.ev ?? -9) - (a.prediction?.ev ?? -9));
         }
 
         setItems(list);

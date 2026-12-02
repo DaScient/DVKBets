@@ -143,6 +143,7 @@ async function startServer() {
   const workerEventHandler = createExpressWorkerHandler({
     resolveEventByIndex: true,
     applyPostGateAudit: true,
+    serializeEventResponse: true,
     getHealth: safeHealthGetter,
   });
   const workerExplainHandler = createExpressWorkerHandler({

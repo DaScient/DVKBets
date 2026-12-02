@@ -88,10 +88,11 @@ export function FeedItemRow({
     Boolean(item.audit?.refusalGates?.includes('SIGN_MISMATCH')) ||
     Boolean(item.odds?.signMismatch);
   const auditBlocksBet = Boolean(
-    item.audit && (item.audit.auditedStatus !== 'qualifies' || item.audit.refusalGates.length > 0)
+    item.audit && (item.audit.auditedStatus !== 'qualifies' || (item.audit.refusalGates?.length ?? 0) > 0)
   );
-  const isFlagged = Boolean(!activeMarket || guard?.flagged_for_review);
-  const rawVerdict = activeMarket?.verdict || item.prediction.verdict;
+  const isMarketGated = Boolean(activeMarket?.locked || item.meta?.gatedMarkets);
+  const isFlagged = Boolean(!isMarketGated && (!activeMarket || guard?.flagged_for_review));
+  const rawVerdict = activeMarket?.verdict || item.prediction?.verdict || 'pass';
   const gatedVerdict =
     rawVerdict === 'bet' && (auditBlocksBet || isExpiredOrLive || isSignMismatch)
       ? item.audit?.auditedStatus === 'lean' && !isExpiredOrLive && !isSignMismatch
@@ -107,21 +108,21 @@ export function FeedItemRow({
         : verdictStyle(gatedVerdict);
   const pickLine = activeMarket?.selection || selectedPick.selection;
   const when = formatRelativeStart(item.start, item.startTs);
-  const leadSummary = activeMarket?.rationale[0] || item.headline || '';
+  const leadSummary = activeMarket?.rationale?.[0] || item.headline || '';
   const matchup = isMatchupItem(item);
-  const edgeVal = activeMarket
+  const edgeVal = activeMarket && !isMarketGated
     ? isLineDifferentialMarket(activeMarket.market_type)
       ? activeMarket.edge_pts
       : activeMarket.edge_pct
     : null;
-  const confidenceVal = activeMarket?.confidence ?? item.prediction.confidence;
+  const confidenceVal = activeMarket?.confidence ?? item.prediction?.confidence ?? 0;
   const bandLabel = isExpiredOrLive
     ? 'Live / Expired'
     : isSignMismatch
       ? 'Quarantined'
       : isFlagged
         ? 'Flagged for review'
-        : activeMarket?.band || item.prediction.band;
+        : activeMarket?.band || item.prediction?.band || 'lean';
   const suppressPositiveTone = isFlagged || isExpiredOrLive || isSignMismatch || auditBlocksBet;
 
   return (

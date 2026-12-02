@@ -415,7 +415,7 @@ console.log('=== Pipeline Hardening Check (Anonymized Team A vs Team B) ===');
   assert.ok(spreadMarket, 'Isolated spread market must exist');
   assert.equal(spreadMarket.projected_value, -4.2, 'Selected Team B projected margin must be -4.2');
   assert.equal(spreadMarket.edge_pts, 4.3, 'Cushion must satisfy selectedMargin (-4.2) + line (+8.5) = +4.3');
-  const leadCopy = spreadMarket.rationale[0] || '';
+  const leadCopy = spreadMarket.rationale?.[0] || '';
   assert.match(leadCopy, /-4\.2 pts \(projected loss by 4\.2 pts\)/, `Unexpected spread margin copy: ${leadCopy}`);
   assert.match(leadCopy, /\+8\.5 \(\+4\.3 pts cushion\)/, `Unexpected spread cushion copy: ${leadCopy}`);
 

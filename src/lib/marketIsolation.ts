@@ -530,13 +530,13 @@ export function validatePickCard(input: {
   const pushProb = market.push_prob != null && Number.isFinite(market.push_prob) && market.push_prob > 0
     ? Math.min(0.5, market.push_prob)
     : 0;
-  const breakEvenProb = americanBreakEvenProb(market.odds, pushProb);
-  const decOdds = americanToDecimalOdds(market.odds);
+  const breakEvenProb = americanBreakEvenProb(market.odds ?? null, pushProb);
+  const decOdds = americanToDecimalOdds(market.odds ?? null);
 
-  if (!Number.isFinite(market.model_prob) || market.model_prob <= 0 || market.model_prob >= 1) {
+  if (market.model_prob == null || !Number.isFinite(market.model_prob) || market.model_prob <= 0 || market.model_prob >= 1) {
     reasons.push(`Model probability (${market.model_prob}) is out of valid (0, 1) range.`);
   }
-  if (market.model_prob + pushProb > 1 + 1e-4) {
+  if (market.model_prob != null && Number.isFinite(market.model_prob) && market.model_prob + pushProb > 1 + 1e-4) {
     reasons.push(`Probability sum violation: P(win)=${market.model_prob.toFixed(4)} + P(push)=${pushProb.toFixed(4)} > 1.`);
   }
 
@@ -555,7 +555,13 @@ export function validatePickCard(input: {
     );
   }
 
-  if (breakEvenProb != null && market.ev_pct != null && Number.isFinite(market.ev_pct)) {
+  if (
+    breakEvenProb != null &&
+    market.model_prob != null &&
+    Number.isFinite(market.model_prob) &&
+    market.ev_pct != null &&
+    Number.isFinite(market.ev_pct)
+  ) {
     const breakEvenPct = (breakEvenProb * 100).toFixed(2);
     const modelPct = (market.model_prob * 100).toFixed(2);
     const oddsStr = formatAmericanOddsValue(market.odds) || String(market.odds);
@@ -685,9 +691,9 @@ function buildFallbackRationale(market: MarketScopedMetrics, item: PredictionIte
         `Projected total ${market.projected_value} ${unit} vs posted ${market.posted_line}${diff ? ` (${diff} toward ${market.pick === 'over' ? 'Over' : 'Under'})` : ''}.`
       );
     }
-    if (market.market_devigged_prob != null) {
+    if (market.market_devigged_prob != null && market.model_prob != null) {
       lines.push(
-        `${market.selection} priced at ${market.american || 'live line'} — model ${(market.model_prob * 100).toFixed(1)}% vs de-vigged ${(market.market_devigged_prob * 100).toFixed(1)}%` +
+        `${market.selection ?? market.market_type} priced at ${market.american || 'live line'} — model ${(market.model_prob * 100).toFixed(1)}% vs de-vigged ${(market.market_devigged_prob * 100).toFixed(1)}%` +
           (market.push_prob && market.push_prob > 0 ? ` (push ${(market.push_prob * 100).toFixed(1)}%)` : '') +
           (market.ev_pct != null ? ` (EV ${formatSignedPctNumber(market.ev_pct, 1)}).` : '.')
       );
@@ -718,12 +724,12 @@ function buildFallbackRationale(market: MarketScopedMetrics, item: PredictionIte
             ? `projected win by ${market.projected_value.toFixed(1)} ${unit}`
             : `projected pick'em`;
       lines.push(
-        `${market.selection} projected margin ${projStr} (${outcomeDesc}) vs posted line ${market.posted_line > 0 ? '+' : ''}${market.posted_line}${diff ? ` (${diff} cushion)` : ''}.`
+        `${market.selection ?? market.market_type} projected margin ${projStr} (${outcomeDesc}) vs posted line ${market.posted_line > 0 ? '+' : ''}${market.posted_line}${diff ? ` (${diff} cushion)` : ''}.`
       );
     }
-    if (market.market_devigged_prob != null) {
+    if (market.market_devigged_prob != null && market.model_prob != null) {
       lines.push(
-        `${market.selection} cover probability ${(market.model_prob * 100).toFixed(1)}% vs de-vigged ${(market.market_devigged_prob * 100).toFixed(1)}%` +
+        `${market.selection ?? market.market_type} cover probability ${(market.model_prob * 100).toFixed(1)}% vs de-vigged ${(market.market_devigged_prob * 100).toFixed(1)}%` +
           (market.push_prob && market.push_prob > 0 ? ` (push ${(market.push_prob * 100).toFixed(1)}%)` : '') +
           (market.ev_pct != null ? ` (EV ${formatSignedPctNumber(market.ev_pct, 1)}).` : '.')
       );
@@ -733,9 +739,11 @@ function buildFallbackRationale(market: MarketScopedMetrics, item: PredictionIte
 
   if (market.market_type === 'moneyline' || market.market_type === '1x2' || market.market_type === 'draw_no_bet') {
     const label = market.market_type === '1x2' ? '90m 3-way model' : market.market_type === 'draw_no_bet' ? 'Draw No Bet model' : 'moneyline ensemble';
-    lines.push(
-      `${market.selection} rated ${(market.model_prob * 100).toFixed(1)}% by the ${label}.`
-    );
+    if (market.model_prob != null) {
+      lines.push(
+        `${market.selection ?? market.market_type} rated ${(market.model_prob * 100).toFixed(1)}% by the ${label}.`
+      );
+    }
     if (market.market_devigged_prob != null) {
       lines.push(
         `De-vigged ${market.market_type} implies ${(market.market_devigged_prob * 100).toFixed(1)}%` +
@@ -778,6 +786,14 @@ function sanitizeMarketEntry(
   item: PredictionItem
 ): MarketScopedMetrics {
   const marketType = normalizeMarketType(raw.market_type);
+  if (raw.locked === true) {
+    return {
+      locked: true,
+      market_type: marketType,
+      verdict: raw.verdict || 'pass',
+      ...(raw.selection !== undefined ? { selection: raw.selection } : {}),
+    };
+  }
   const sportKey = raw.sport_key || item.sport || item.league || 'unknown';
   const period = raw.period || (marketType === '1x2' ? 'regulation_90m' : 'full_game');
   const scoringUnit = raw.scoring_unit || scoringUnitForSport(sportKey);
@@ -900,9 +916,34 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
     };
   }
 
+  // Never reconstruct alpha markets client-side when server explicitly gated or locked this item
+  if (item.meta?.gatedMarkets === true || item.locked === true) {
+    const selection =
+      item.selected_pick?.selection ||
+      formatMarketSelection(selectedMarketType, p?.pick ?? 'home', p?.pickName ?? '', p?.line);
+    return {
+      event_id: eventId,
+      selected_pick: item.selected_pick ?? {
+        market_type: selectedMarketType,
+        selection,
+        line_value: p?.line ?? null,
+        selection_side: p?.pick,
+      },
+      markets: {
+        [selectedMarketType]: {
+          locked: true,
+          market_type: selectedMarketType,
+          verdict: p?.verdict ?? 'pass',
+        },
+      },
+    };
+  }
+
   // Legacy / fallback reconstruction: construct isolated per-market entries from item.prediction + item.odds
   const markets: MarketDictionary = {};
   const odds = item.odds;
+  const probVal = p?.prob ?? p?.impliedProb ?? 0.5;
+  const modelHomeVal = p?.modelHomeProb ?? probVal;
 
   // Primary selected market
   const primaryDevigProb = (() => {
@@ -930,7 +971,7 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
   })();
 
   const primaryEdgePct =
-    primaryDevigProb != null ? roundTo((p.prob - primaryDevigProb) * 100, 1) : null;
+    primaryDevigProb != null ? roundTo((probVal - primaryDevigProb) * 100, 1) : null;
   const primaryEvPct = p.ev != null ? roundTo(p.ev * 100, 1) : null;
 
   // Extract projected total / margin from reasoning if not directly attached
@@ -987,7 +1028,7 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
           edge_pts: edgePts,
         }
       : {}),
-    model_prob: roundTo(p.prob, 4),
+    model_prob: roundTo(probVal, 4),
     market_devigged_prob: primaryDevigProb != null ? roundTo(primaryDevigProb, 4) : null,
     edge_pct: primaryEdgePct,
     ev_pct: primaryEvPct,
@@ -1006,8 +1047,8 @@ export function resolveMarketScopedPayload(item: PredictionItem): MarketScopedPa
   // Also populate sibling moneyline (or 1x2 when drawMl is present) if odds exist and selected != moneyline/1x2
   const siblingMarket: MarketType = odds?.drawMl != null ? '1x2' : 'moneyline';
   if (selectedMarketType !== siblingMarket && odds?.homeMl != null && odds?.awayMl != null) {
-    const mlPick = p.modelHomeProb >= 0.5 ? 'home' : 'away';
-    const mlProb = mlPick === 'home' ? p.modelHomeProb : 1 - p.modelHomeProb;
+    const mlPick = modelHomeVal >= 0.5 ? 'home' : 'away';
+    const mlProb = mlPick === 'home' ? modelHomeVal : 1 - modelHomeVal;
     const mlPrice = mlPick === 'home' ? odds.homeMl : odds.awayMl;
     const mlImplied =
       siblingMarket === '1x2'
@@ -1099,7 +1140,7 @@ export function enforceMarketIsolationOnItem(item: PredictionItem): PredictionIt
   const payload = resolveMarketScopedPayload(item);
   const active = getMarketByType(payload, payload.selected_pick.market_type);
 
-  if (!active) {
+  if (!active || active.locked === true) {
     return {
       ...item,
       event_id: payload.event_id,
@@ -1109,7 +1150,7 @@ export function enforceMarketIsolationOnItem(item: PredictionItem): PredictionIt
   }
 
   const syncedEdge =
-    active.market_devigged_prob != null
+    active.model_prob != null && active.market_devigged_prob != null
       ? roundTo(active.model_prob - active.market_devigged_prob, 4)
       : item.prediction.edge;
 
@@ -1121,23 +1162,23 @@ export function enforceMarketIsolationOnItem(item: PredictionItem): PredictionIt
     prediction: {
       ...item.prediction,
       market: active.market_type,
-      pick: active.pick,
+      pick: active.pick ?? item.prediction.pick,
       line: active.posted_line ?? item.prediction.line,
-      price: active.odds,
-      american: active.american,
-      prob: active.model_prob,
-      impliedProb: active.market_devigged_prob,
+      price: active.odds ?? item.prediction.price,
+      american: active.american ?? item.prediction.american,
+      prob: active.model_prob ?? item.prediction.prob,
+      impliedProb: active.market_devigged_prob ?? item.prediction.impliedProb,
       edge: syncedEdge,
       edgePts: active.edge_pts ?? null,
       projectedValue: active.projected_value ?? null,
       ev: active.ev_pct != null ? roundTo(active.ev_pct / 100, 4) : null,
-      confidence: active.confidence,
-      band: active.band,
-      bandNote: active.band_note,
+      confidence: active.confidence ?? item.prediction.confidence,
+      band: active.band ?? item.prediction.band,
+      bandNote: active.band_note ?? item.prediction.bandNote,
       verdict: active.verdict,
-      stakeUnits: active.stake_units,
-      signals: active.signals,
-      reasoning: active.rationale,
+      stakeUnits: active.stake_units ?? item.prediction.stakeUnits,
+      signals: active.signals ?? item.prediction.signals,
+      reasoning: active.rationale ?? item.prediction.reasoning,
       validation: active.validation,
     },
   };
