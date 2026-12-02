@@ -278,6 +278,7 @@ export function createExpressWorkerHandler(options?: {
   resolveEventByIndex?: boolean;
   indexQueryParam?: 'id' | 'event';
   applyPostGateAudit?: boolean;
+  serializeEventResponse?: boolean;
   getHealth?: () => Promise<WorkerHealthSummary | null>;
 }) {
   return async (req: ExpressRequest, res: ExpressResponse): Promise<void> => {

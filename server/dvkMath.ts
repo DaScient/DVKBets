@@ -604,7 +604,7 @@ export function auditPredictionItem(
     : '2way';
   const modelSpaceMismatch = isThreeWayTarget && !threeWayValid;
 
-  const rawProb = Math.min(0.99 - pushProb, Math.max(0.01, p.prob));
+  const rawProb = Math.min(0.99 - pushProb, Math.max(0.01, p.prob ?? 0.5));
 
   // Step 1: Standalone out-of-sample calibration (temperature scaling, independent of book odds)
   const temperatureCalibratedProb =
@@ -910,7 +910,8 @@ export function auditPredictionItem(
     // Convert bankroll fraction to units (1 unit = 1% bankroll baseline, scaled by confidence/60 like worker)
     const confidenceMod = Math.min(1.25, Math.max(0.4, (p.confidence || 45) / 60));
     const kellyUnits = quarterKellyFraction * 100 * confidenceMod;
-    const workerCeiling = p.stakeUnits > 0 ? p.stakeUnits : SPEC_CONSTANTS.MAX_SINGLE_UNITS;
+    const workerStake = p.stakeUnits ?? 0;
+    const workerCeiling = workerStake > 0 ? workerStake : SPEC_CONSTANTS.MAX_SINGLE_UNITS;
     // §6.2: min(worker_stakeUnits, agent_kelly_stake, 3)
     let rawUnits = Math.min(workerCeiling, kellyUnits, SPEC_CONSTANTS.MAX_SINGLE_UNITS);
     if (agreement.demotedToLean) {
@@ -1100,7 +1101,7 @@ export function auditPredictionItem(
     dataQuality,
     dataQualityDiagnostics,
     workerVerdict: p.verdict,
-    workerStakeUnits: p.stakeUnits,
+    workerStakeUnits: p.stakeUnits ?? 0,
     calibratedStakeUnits,
     calibratedStakeDollars,
     agreement,
