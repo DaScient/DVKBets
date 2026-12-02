@@ -123,7 +123,8 @@ async function startServer() {
   validateMembersStartupEnv();
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', true);
+  const TRUST_PROXY_ENABLED = process.env.DVK_TRUST_PROXY === '1' || Boolean(process.env.GAE_APPLICATION);
+  app.set('trust proxy', TRUST_PROXY_ENABLED ? 1 : false);
   // Mount Stripe raw-body webhook strictly BEFORE express.json()
   app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), (req, res, next) => {
     void handleStripeWebhook(req, res).catch(next);
@@ -228,6 +229,7 @@ async function startServer() {
               m.edge = null;
               m.ev = null;
               m.prob = 0.5;
+              m.reasoning = [];
             }
             return m;
           });

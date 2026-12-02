@@ -26,23 +26,31 @@ export function serializeEventForClient(item: PredictionItem, viewerTier: Viewer
       delete (serialized.audit as any).rawProb;
       delete (serialized.audit as any).refusalGates;
       delete (serialized.audit as any).refusalReasons;
-      // Also clean up rationale strings to remove raw lambda parameters if they exist
     }
   }
 
-  if (isGated && gatingEnabled) {
-    // Strip actionable multi-market IP
-    if (serialized.markets) {
-      for (const k of Object.keys(serialized.markets)) {
-        const entry = serialized.markets[k as keyof typeof serialized.markets];
-        if (entry) {
-          delete (entry as any).edge_pct;
-          delete (entry as any).ev_pct;
-          delete (entry as any).stake_units;
-          (entry as any).locked = true;
-        }
+  const shouldGateMarkets = isGated && gatingEnabled;
+
+  if (serialized.markets && typeof serialized.markets === 'object') {
+    for (const [marketKey, marketVal] of Object.entries(serialized.markets as Record<string, any>)) {
+      if (!marketVal || typeof marketVal !== 'object') continue;
+      
+      if (shouldGateMarkets) {
+        (serialized.markets as Record<string, any>)[marketKey] = {
+          locked: true,
+          market_type: marketVal.market_type ?? marketKey,
+          verdict: marketVal.verdict ?? 'pass',
+        };
+      } else if (viewerTier !== 'admin' && Array.isArray(marketVal.signals)) {
+        // Strip weight, quality, prob from ALL nested market signals dynamically
+        marketVal.signals = marketVal.signals.map(
+          ({ weight: _w, quality: _q, prob: _p, ...safeSignal }: Record<string, unknown>) => safeSignal
+        );
       }
     }
+  }
+
+  if (shouldGateMarkets) {
     if (serialized.prediction) {
       delete (serialized.prediction as any).alternatives;
       delete (serialized.prediction as any).stakeUnits;

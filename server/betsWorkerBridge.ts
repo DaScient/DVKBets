@@ -24,13 +24,31 @@ function checkApiRateLimit(ip: string, nowMs = Date.now()): { allowed: boolean }
   return { allowed: true };
 }
 
+function isTrustedProxyEnv(): boolean {
+  return process.env.DVK_TRUST_PROXY === '1' || Boolean(process.env.GAE_APPLICATION);
+}
+
 function getClientIp(req: any): string {
-  if (process.env.DVK_TRUST_PROXY === '1') {
-    const xff = req.headers['x-forwarded-for'];
-    const raw = Array.isArray(xff) ? xff[0] : typeof xff === 'string' ? xff.split(',')[0] : '';
-    if (raw && raw.trim()) return raw.trim().slice(0, 64);
+  if (process.env.GAE_APPLICATION) {
+    const gaeIp = req.headers['x-appengine-user-ip'];
+    if (typeof gaeIp === 'string' && gaeIp.trim()) return gaeIp.trim();
   }
-  return (req.ip || req.socket.remoteAddress || 'unknown').trim().slice(0, 64);
+  
+  if (isTrustedProxyEnv()) {
+    const xff = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(xff) ? xff[0] : xff;
+    if (typeof raw === 'string' && raw.trim()) {
+      const hops = raw.split(',').map((part) => part.trim()).filter(Boolean);
+      if (hops.length > 0) {
+        const hopOffset = process.env.GAE_APPLICATION ? 2 : 1;
+        return hops[Math.max(0, hops.length - hopOffset)];
+      }
+    }
+    if (typeof req.ip === 'string' && req.ip.trim()) {
+      return req.ip.trim();
+    }
+  }
+  return req.socket?.remoteAddress || 'unknown';
 }
 
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
@@ -274,7 +292,20 @@ export function createExpressWorkerHandler(options?: {
       if (originHeader) {
         try {
           const originUrl = new URL(originHeader);
-          if (!originUrl.hostname.includes('localhost') && !originUrl.hostname.includes('127.0.0.1') && !originUrl.hostname.endsWith('dvkbets.local') && !originUrl.hostname.includes('dvkbets.com')) {
+          const originHost = originUrl.hostname.toLowerCase();
+          const reqHost = (req.get('host') || '').split(':')[0].toLowerCase();
+          let allowed = false;
+          if (originHost === reqHost) allowed = true;
+          else if (
+            originHost === 'localhost' ||
+            originHost === '127.0.0.1' ||
+            originHost === 'dvkbets.com' ||
+            originHost.endsWith('.dvkbets.com') ||
+            originHost.endsWith('dvkbets.local')
+          ) {
+            allowed = true;
+          }
+          if (!allowed) {
             res.status(403).json({ ok: false, error: 'Forbidden Origin' });
             return;
           }

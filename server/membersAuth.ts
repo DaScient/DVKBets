@@ -156,12 +156,26 @@ function revokeJti(jti: string, expMs: number): void {
 }
 
 function getClientIp(req: Request): string {
-  if (process.env.DVK_TRUST_PROXY === '1') {
-    const xff = req.headers['x-forwarded-for'];
-    const raw = Array.isArray(xff) ? xff[0] : typeof xff === 'string' ? xff.split(',')[0] : '';
-    if (raw && raw.trim()) return raw.trim().slice(0, 64);
+  if (process.env.GAE_APPLICATION) {
+    const gaeIp = req.headers['x-appengine-user-ip'];
+    if (typeof gaeIp === 'string' && gaeIp.trim()) return gaeIp.trim();
   }
-  return (req.ip || req.socket.remoteAddress || 'unknown').trim().slice(0, 64);
+
+  if (process.env.DVK_TRUST_PROXY === '1' || Boolean(process.env.GAE_APPLICATION)) {
+    const xff = req.headers['x-forwarded-for'];
+    const first = Array.isArray(xff) ? xff[0] : xff;
+    if (typeof first === 'string' && first.trim()) {
+      const hops = first.split(',').map((part) => part.trim()).filter(Boolean);
+      if (hops.length > 0) {
+        const hopOffset = process.env.GAE_APPLICATION ? 2 : 1;
+        return hops[Math.max(0, hops.length - hopOffset)];
+      }
+    }
+    if (typeof req.ip === 'string' && req.ip.trim()) {
+      return req.ip.trim();
+    }
+  }
+  return req.socket?.remoteAddress || 'unknown';
 }
 
 function isGlobalFailedLimited(nowMs = Date.now()): { limited: boolean; retryAfterSec: number } {

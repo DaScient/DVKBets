@@ -1293,6 +1293,7 @@ export function projectStreamMoverFromAudit(
   auditedStatus: CalibratedAudit['auditedStatus'];
   refusalGates: CalibratedAudit['refusalGates'];
   isExpiredOrLive: boolean;
+  reasoning?: string[];
 } {
   const blocked = audit.refusalGates.length > 0 || Boolean(audit.isExpiredOrLive);
   const verdict: 'bet' | 'lean' | 'pass' =
@@ -1312,13 +1313,15 @@ export function projectStreamMoverFromAudit(
     ev: audit.calibratedEv,
     edge: audit.calibratedEdge,
     market: audit.market,
-      reasoning: syncRationaleString(item.prediction.reasoning, audit.calibratedProb, audit.calibratedEdge, audit.calibratedEv),
     american: audit.americanOdds,
     startTs: audit.startTs ?? item.startTs ?? null,
     verdict,
     auditedStatus: audit.auditedStatus,
     refusalGates: audit.refusalGates,
     isExpiredOrLive: Boolean(audit.isExpiredOrLive),
+    reasoning: Array.isArray(item.prediction?.reasoning)
+      ? syncRationaleString(item.prediction.reasoning, audit.calibratedProb, audit.calibratedEdge, audit.calibratedEv)
+      : undefined,
   };
 }
 
