@@ -123,6 +123,7 @@ async function startServer() {
   validateMembersStartupEnv();
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', true);
   // Mount Stripe raw-body webhook strictly BEFORE express.json()
   app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), (req, res, next) => {
     void handleStripeWebhook(req, res).catch(next);

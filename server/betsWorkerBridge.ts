@@ -1,3 +1,38 @@
+import { resolveRequestAuthContext } from './membersAuth.ts';
+import { serializeEventForClient, type ViewerTier } from './eventSerializer.ts';
+
+const apiRateLimitMap = new Map<string, number[]>();
+const MAX_API_ATTEMPTS = 120;
+const API_WINDOW_MS = 60 * 1000;
+
+function checkApiRateLimit(ip: string, nowMs = Date.now()): { allowed: boolean } {
+  const cutoff = nowMs - API_WINDOW_MS;
+  const existing = (apiRateLimitMap.get(ip) ?? []).filter((ts) => ts > cutoff);
+  if (existing.length >= MAX_API_ATTEMPTS) {
+    apiRateLimitMap.set(ip, existing);
+    return { allowed: false };
+  }
+  existing.push(nowMs);
+  apiRateLimitMap.set(ip, existing);
+  if (apiRateLimitMap.size > 2000) {
+    for (const [key, list] of apiRateLimitMap.entries()) {
+      const fresh = list.filter((ts) => ts > cutoff);
+      if (fresh.length === 0) apiRateLimitMap.delete(key);
+      else apiRateLimitMap.set(key, fresh);
+    }
+  }
+  return { allowed: true };
+}
+
+function getClientIp(req: any): string {
+  if (process.env.DVK_TRUST_PROXY === '1') {
+    const xff = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(xff) ? xff[0] : typeof xff === 'string' ? xff.split(',')[0] : '';
+    if (raw && raw.trim()) return raw.trim().slice(0, 64);
+  }
+  return (req.ip || req.socket.remoteAddress || 'unknown').trim().slice(0, 64);
+}
+
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import betsWorker, { __internals as workerInternals } from '../bets_worker.js';
 import { enforceMarketIsolationOnItem } from '../src/lib/marketIsolation.ts';
@@ -229,6 +264,38 @@ export function createExpressWorkerHandler(options?: {
 }) {
   return async (req: ExpressRequest, res: ExpressResponse): Promise<void> => {
     try {
+      const ip = getClientIp(req);
+      if (!checkApiRateLimit(ip).allowed) {
+        res.status(429).json({ ok: false, error: 'Too many requests.' });
+        return;
+      }
+
+      const originHeader = req.headers.origin;
+      if (originHeader) {
+        try {
+          const originUrl = new URL(originHeader);
+          if (!originUrl.hostname.includes('localhost') && !originUrl.hostname.includes('127.0.0.1') && !originUrl.hostname.endsWith('dvkbets.local') && !originUrl.hostname.includes('dvkbets.com')) {
+            res.status(403).json({ ok: false, error: 'Forbidden Origin' });
+            return;
+          }
+        } catch {
+          res.status(403).json({ ok: false, error: 'Invalid Origin' });
+          return;
+        }
+      }
+
+      const authCtx = await resolveRequestAuthContext(req as any);
+      let viewerTier: ViewerTier = 'anonymous';
+      if (authCtx.operatorBypass) {
+        viewerTier = 'admin';
+      } else if (authCtx.authenticated && authCtx.user) {
+        if (authCtx.user.subscriptionStatus === 'active' || authCtx.user.sharpCredits > 0 || authCtx.user.apexCredits > 0) {
+          viewerTier = 'pro';
+        } else {
+          viewerTier = 'free';
+        }
+      }
+
       const origin = deriveSafeOrigin(req);
       let targetUrl = options?.overridePath
         ? `${options.overridePath}${req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''}`
@@ -298,7 +365,6 @@ export function createExpressWorkerHandler(options?: {
       });
 
       // Fallback to indexed cached item if /api/event/:id returned 404 from a rotated feed window
-      // Re-run post-gate audit at current Date.now() so stale cached entries enforce the 60s start-time cutoff.
       if (options?.resolveEventByIndex && workerRes.status === 404 && req.params.id) {
         const indexed = getIndexedEventEntry(req.params.id);
         if (indexed?.item) {
@@ -306,15 +372,26 @@ export function createExpressWorkerHandler(options?: {
           const health = options?.applyPostGateAudit && options.getHealth
             ? await options.getHealth().catch(() => null)
             : null;
-          const finalItem = options?.applyPostGateAudit
-            ? applyPostGateAuditToItem(
-                isolated,
-                auditPredictionItem(isolated, {
-                  quoteTimestamp: new Date().toISOString(),
-                  health,
-                })
-              )
-            : isolated;
+          let finalItem = isolated;
+          if (options?.applyPostGateAudit) {
+            finalItem = applyPostGateAuditToItem(
+              isolated,
+              auditPredictionItem(isolated, {
+                quoteTimestamp: new Date().toISOString(),
+                health,
+              })
+            );
+          }
+          finalItem = serializeEventForClient(finalItem, viewerTier);
+          
+          if (viewerTier === 'anonymous' || viewerTier === 'free') {
+            res.setHeader('cache-control', 'public, s-maxage=30, stale-while-revalidate=60');
+          } else {
+            res.setHeader('cache-control', 'private, max-age=15');
+            res.setHeader('vary', 'Cookie, Authorization');
+          }
+          res.setHeader('x-robots-tag', 'noindex, nofollow');
+          res.setHeader('x-bets-worker-runtime', 'embedded');
           res.status(200).json({ ok: true, item: finalItem, cached: true });
           return;
         }
@@ -328,6 +405,15 @@ export function createExpressWorkerHandler(options?: {
         }
       }
       res.setHeader('x-bets-worker-runtime', 'embedded');
+
+      // OVERRIDE CACHE HEADERS FOR API ROUTES (to avoid leaking via public cache and block indexing)
+      if (viewerTier === 'anonymous' || viewerTier === 'free') {
+        res.setHeader('cache-control', 'public, s-maxage=30, stale-while-revalidate=60');
+      } else {
+        res.setHeader('cache-control', 'private, max-age=15');
+        res.setHeader('vary', 'Cookie, Authorization');
+      }
+      res.setHeader('x-robots-tag', 'noindex, nofollow');
 
       if (workerRes.status === 204 || workerRes.status === 304 || req.method === 'HEAD') {
         res.end();
@@ -392,9 +478,12 @@ export function createExpressWorkerHandler(options?: {
           const processItem = (it: PredictionItem): PredictionItem => {
             if (!it || typeof it !== 'object' || !it.prediction) return it;
             const isolated = enforceMarketIsolationOnItem(it);
-            if (!options?.applyPostGateAudit) return isolated;
-            const audit = auditPredictionItem(isolated, { quoteTimestamp, health });
-            return applyPostGateAuditToItem(isolated, audit);
+            let processed = isolated;
+            if (options?.applyPostGateAudit) {
+              const audit = auditPredictionItem(isolated, { quoteTimestamp, health });
+              processed = applyPostGateAuditToItem(isolated, audit);
+            }
+            return serializeEventForClient(processed, viewerTier);
           };
 
           let mutated = false;
