@@ -185,9 +185,9 @@ function CopyHashButton({ hash }: { hash: string }) {
           .catch(() => {});
       }}
       title={`Copy full SHA-256: ${hash}`}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-stone-200 dark:border-zinc-700 text-[10px] font-mono text-stone-600 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors"
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-[10px] font-mono text-stone-600 dark:text-zinc-300 hover:bg-stone-100 dark:hover:border-white/30 transition-colors"
     >
-      {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+      {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
       <span>{copied ? 'Copied' : `#${hash.slice(0, 8)}`}</span>
     </button>
   );
@@ -250,7 +250,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 8: State Compliance Card */}
       {cards.compliance && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 p-3.5 text-xs space-y-1.5">
+        <div className="rounded-xl border border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 p-3.5 text-xs space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               Jurisdiction Compliance · {cards.compliance.stateName} ({cards.compliance.stateCode})
@@ -293,8 +293,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 1: Cross-Book Arbs, Middles & Near-Arbs */}
       {hasArbSection && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden text-xs">
-          <div className="px-3.5 py-2.5 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-hidden text-xs">
+          <div className="px-3.5 py-2.5 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               Cross-Book Efficiency Audit
             </span>
@@ -307,7 +307,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
           </div>
 
           {cards.booksUnavailable && cards.booksUnavailable.length > 0 && (
-            <div className="px-3.5 py-2 border-b border-stone-200/80 dark:border-zinc-800/80 text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50/50 dark:bg-amber-950/20">
+            <div className="px-3.5 py-2 border-b border-stone-200/80 dark:border-white/[0.08] text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50/50 dark:bg-amber-500/10">
               Unavailable books:{' '}
               {cards.booksUnavailable
                 .map((b) => `${BOOK_LABELS[b.book] || b.book} (${b.reason})`)
@@ -319,7 +319,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+                  <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] text-stone-500 dark:text-zinc-400">
                     <th className="py-2 px-3 font-medium">Event / Market</th>
                     <th className="py-2 px-2.5 font-medium">Leg A</th>
                     <th className="py-2 px-2.5 font-medium">Leg B</th>
@@ -328,7 +328,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                     <th className="py-2 px-3 font-medium text-right">$100 Split</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                   {cards.arbs.slice(0, 6).map((a) => (
                     <tr key={a.id}>
                       <td className="py-2 px-3">
@@ -385,14 +385,14 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
               </table>
             </div>
           ) : (
-            <div className="px-3.5 py-2.5 text-stone-600 dark:text-zinc-400 border-b border-stone-200/80 dark:border-zinc-800/80">
+            <div className="px-3.5 py-2.5 text-stone-600 dark:text-zinc-400 border-b border-stone-200/80 dark:border-white/[0.08]">
               Zero qualifying pure arbs (impliedSum &lt; 0.996 across distinct books on exact lines)
               are open right now.
             </div>
           )}
 
           {cards.middles && cards.middles.length > 0 && (
-            <div className="px-3.5 py-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1.5">
+            <div className="px-3.5 py-2.5 border-t border-stone-200/80 dark:border-white/[0.08] space-y-1.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                 Active Cross-Book Middles (Not Pure Arbs)
               </div>
@@ -424,7 +424,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
           )}
 
           {cards.nearArbs && cards.nearArbs.length > 0 && (
-            <div className="px-3.5 py-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1.5">
+            <div className="px-3.5 py-2.5 border-t border-stone-200/80 dark:border-white/[0.08] space-y-1.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                 Tightest Near-Arbs (Lowest Implied Sum)
               </div>
@@ -451,8 +451,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Multi-Provider +EV Value Bets */}
       {hasValueBets && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
-          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               +EV Sharp Value Bets (Multi-Book Consensus)
             </span>
@@ -462,14 +462,14 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] text-stone-500 dark:text-zinc-400">
                 <th className="py-2 px-3 font-medium">Event · Market</th>
                 <th className="py-2 px-2.5 font-medium">Selection &amp; Book</th>
                 <th className="py-2 px-2.5 font-medium text-right">Book / Fair</th>
                 <th className="py-2 px-3 font-medium text-right">Edge</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {cards.valueBets!.slice(0, 6).map((vb) => {
                 const resolvedFairOdds =
                   vb.fairOdds != null
@@ -529,8 +529,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 4: Game Segments (1Q / 1H / F5 / First Score / OT) */}
       {hasSegments && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
-          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               Game Segments (1Q / 1H / F5 / First Score / OT)
             </span>
@@ -540,14 +540,14 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] text-stone-500 dark:text-zinc-400">
                 <th className="py-2 px-3 font-medium">Event · Segment</th>
                 <th className="py-2 px-2.5 font-medium">Book</th>
                 <th className="py-2 px-2.5 font-medium text-right">Line</th>
                 <th className="py-2 px-3 font-medium text-right">Prices</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {cards.segments!.slice(0, 8).map((seg) => (
                 <tr key={seg.id}>
                   <td className="py-2 px-3">
@@ -577,8 +577,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 2: Live In-Play Latency & Pace */}
       {hasLive && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs">
-          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08] text-xs">
+          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-[#06080D]/70 font-semibold text-stone-900 dark:text-zinc-100">
             Live In-Play Feed &amp; Latency Status
           </div>
           {cards.liveSnapshots!.slice(0, 5).map((g) => (
@@ -633,7 +633,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 3: SGP Evaluation & Player Props */}
       {hasSgp && cards.sgpEvaluation && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3.5 text-xs space-y-2">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-3.5 text-xs space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               SGP Correlation &amp; Tax Audit
@@ -674,10 +674,10 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
       )}
 
       {hasProps && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto text-xs">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 text-[11px] text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 text-[11px] text-stone-500 dark:text-zinc-400">
                 <th className="py-2 px-3 font-medium">Player · Team</th>
                 <th className="py-2 px-2.5 font-medium">Market / Line</th>
                 <th className="py-2 px-2.5 font-medium">Status</th>
@@ -685,7 +685,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                 <th className="py-2 px-3 font-medium text-right">O/U Price</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {cards.props!.slice(0, 6).map((p, idx) => (
                 <tr key={p.id || `${p.playerId}-${idx}`}>
                   <td className="py-2 px-3">
@@ -738,8 +738,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Official League Injury & Availability Alerts (Realtime Sports API) */}
       {hasOfficialInjuries && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs">
-          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-zinc-900/50 flex items-center justify-between gap-2">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08] text-xs">
+          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-[#06080D]/70 flex items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               Official League Injury &amp; Availability Feed
             </span>
@@ -774,13 +774,13 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 6: Cross-Venue Futures & Prediction Markets */}
       {hasCrossVenue && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
-          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 font-semibold text-stone-900 dark:text-zinc-100">
             Cross-Venue Futures &amp; Prediction Markets
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] text-stone-500 dark:text-zinc-400">
                 <th className="py-2 px-3 font-medium">Market</th>
                 <th className="py-2 px-2.5 font-medium text-right">Book</th>
                 <th className="py-2 px-2.5 font-medium text-right">Poly / Kalshi</th>
@@ -788,7 +788,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                 <th className="py-2 px-3 font-medium text-right">Liquidity</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {cards.crossVenue!.slice(0, 6).map((m) => (
                 <tr key={m.id}>
                   <td className="py-2 px-3">
@@ -834,8 +834,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 5: Breaking News & Injury Attribution */}
       {hasCatalysts && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs">
-          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08] text-xs">
+          <div className="px-3.5 py-2 bg-stone-50/70 dark:bg-[#06080D]/70 font-semibold text-stone-900 dark:text-zinc-100">
             News &amp; Injury Catalysts
           </div>
           {cards.catalysts!.slice(0, 5).map((c) => (
@@ -878,13 +878,13 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Domain 7: Stream Telemetry */}
       {hasTelemetry && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
-          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 font-semibold text-stone-900 dark:text-zinc-100">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 font-semibold text-stone-900 dark:text-zinc-100">
             Multi-Tier Stream Telemetry
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] text-stone-500 dark:text-zinc-400">
                 <th className="py-1.5 px-3 font-medium">Feed</th>
                 <th className="py-1.5 px-2 font-medium">Tier</th>
                 <th className="py-1.5 px-2 font-medium">Status</th>
@@ -892,7 +892,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                 <th className="py-1.5 px-3 font-medium">Note</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {cards.telemetry!.slice(0, 8).map((t, idx) => (
                 <tr key={t.key || `${t.source}-${idx}`}>
                   <td className="py-1.5 px-3 font-medium text-stone-900 dark:text-zinc-100">
@@ -927,8 +927,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Read-Only RL & GBDT Policy Registry */}
       {hasRlPolicies && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
-          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               RL &amp; GBDT Policy Registry (Read-Only)
             </span>
@@ -938,7 +938,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] text-stone-500 dark:text-zinc-400">
                 <th className="py-1.5 px-3 font-medium">Sport</th>
                 <th className="py-1.5 px-2 font-medium">Status</th>
                 <th className="py-1.5 px-2 font-medium">Agent · Objective</th>
@@ -946,7 +946,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                 <th className="py-1.5 px-3 font-medium text-right">Provenance</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {cards.rlPolicies!.map((p) => (
                 <tr key={p.sport}>
                   <td className="py-1.5 px-3 font-mono font-semibold text-stone-900 dark:text-zinc-100">
@@ -979,8 +979,8 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
 
       {/* Read-Only RL Post-Gate Slate Signals */}
       {hasRlSignals && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto text-xs">
-          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto text-xs">
+          <div className="px-3.5 py-2 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]/70 flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-stone-900 dark:text-zinc-100">
               RL Policy Consensus &amp; Post-Gate Audit
             </span>
@@ -990,7 +990,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 text-[11px] text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] text-stone-500 dark:text-zinc-400">
                 <th className="py-1.5 px-3 font-medium">Event · Market</th>
                 <th className="py-1.5 px-2 font-medium">RL Action</th>
                 <th className="py-1.5 px-2 font-medium">Consensus</th>
@@ -998,7 +998,7 @@ function DeskStructuredCardsView({ cards }: DeskStructuredCardsViewProps) {
                 <th className="py-1.5 px-3 font-medium text-right">Provenance</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {cards.rlSignals!.slice(0, 8).map((s) => {
                 const isVetoOrFade =
                   s.verdictStatus === 'VETOED_BY_GUARDRAIL' || s.deskAgreement === 'DIVERGE_LAY_FADE';
@@ -1068,11 +1068,11 @@ function AssistantAuditDrawer({ message }: AssistantAuditDrawerProps) {
   if (stepCount === 0 && toolCount === 0 && sourceCount === 0 && !hasReasoning) return null;
 
   return (
-    <div className="mt-3 pt-2.5 border-t border-stone-200/70 dark:border-zinc-800/70">
+    <div className="mt-3 pt-2.5 border-t border-stone-200/70 dark:border-white/[0.08]">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100 transition-colors py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded"
+        className="inline-flex items-center gap-1.5 text-xs font-mono text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white transition-colors py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8FF01] rounded"
       >
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
         <span>
@@ -1155,7 +1155,7 @@ function AssistantAuditDrawer({ message }: AssistantAuditDrawerProps) {
                         href={src.uri}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline break-all"
+                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-[#B8FF01] hover:underline break-all"
                       >
                         <span>{src.title}</span>
                         <ExternalLink className="w-3 h-3 shrink-0" />
@@ -1172,12 +1172,12 @@ function AssistantAuditDrawer({ message }: AssistantAuditDrawerProps) {
               <button
                 type="button"
                 onClick={() => setShowReasoning((v) => !v)}
-                className="font-medium text-stone-700 dark:text-zinc-300 hover:text-stone-950 dark:hover:text-zinc-100 underline underline-offset-2"
+                className="font-medium text-stone-700 dark:text-zinc-300 hover:text-stone-950 dark:hover:text-white underline underline-offset-2"
               >
                 {showReasoning ? 'Hide DeepSeek reasoning trace' : 'Show DeepSeek reasoning trace'}
               </button>
               {showReasoning && (
-                <pre className="p-3 rounded-lg bg-stone-100 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-[11px] leading-relaxed font-mono text-stone-700 dark:text-zinc-300 whitespace-pre-wrap overflow-x-auto max-h-64">
+                <pre className="p-3 rounded-xl bg-stone-100 dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.08] text-[11px] leading-relaxed font-mono text-stone-700 dark:text-zinc-300 whitespace-pre-wrap overflow-x-auto max-h-64">
                   {message.deepseekReasoning}
                 </pre>
               )}
@@ -1326,14 +1326,14 @@ export function MadMoneyChatbot({
 
   const sidebarContent = (
     <div className="flex flex-col h-full">
-      <div className="p-4 border-b border-stone-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+      <div className="p-4 border-b border-stone-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
             onNewConversation();
             setSidebarOpen(false);
           }}
-          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold text-stone-900 dark:text-zinc-100 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap"
+          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-mono font-semibold text-stone-900 dark:text-white hover:bg-stone-100 dark:hover:border-white/30 transition-colors whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>New conversation</span>
@@ -1342,7 +1342,7 @@ export function MadMoneyChatbot({
           type="button"
           onClick={() => setSidebarOpen(false)}
           aria-label="Close sidebar"
-          className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-zinc-100"
+          className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-white"
         >
           <X className="w-4 h-4" />
         </button>
@@ -1350,7 +1350,7 @@ export function MadMoneyChatbot({
 
       {/* Conversation list */}
       <div className="flex-1 min-h-[120px] overflow-y-auto p-3 space-y-1">
-        <div className="px-2 py-1 text-xs font-medium text-stone-500 dark:text-zinc-400">
+        <div className="px-2 py-1 font-mono text-[11px] uppercase tracking-wider text-stone-500 dark:text-zinc-400">
           Desk Sessions
         </div>
         {conversations.map((conv) => {
@@ -1361,10 +1361,10 @@ export function MadMoneyChatbot({
           return (
             <div
               key={conv.id}
-              className={`group flex items-center gap-1 rounded-lg transition-colors ${
+              className={`group flex items-center gap-1 rounded-xl border transition-colors ${
                 active
-                  ? 'bg-stone-200/80 dark:bg-zinc-800/90 text-stone-950 dark:text-zinc-50'
-                  : 'text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-900'
+                  ? 'bg-stone-200/80 dark:bg-[#0E131F] border-stone-300/70 dark:border-white/[0.12] text-stone-950 dark:text-white'
+                  : 'border-transparent text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-[#0E131F]/60'
               }`}
             >
               <button
@@ -1379,7 +1379,9 @@ export function MadMoneyChatbot({
                   className={`w-3.5 h-3.5 shrink-0 ${
                     isRunning
                       ? 'text-emerald-600 dark:text-emerald-400 animate-pulse'
-                      : 'text-stone-400 dark:text-zinc-500'
+                      : active
+                        ? 'text-stone-700 dark:text-[#B8FF01]'
+                        : 'text-stone-400 dark:text-zinc-500'
                   }`}
                 />
                 <span className="truncate flex-1">{conv.title}</span>
@@ -1405,11 +1407,11 @@ export function MadMoneyChatbot({
       </div>
 
       {/* Jurisdiction, Bankroll & Live Worker Readiness */}
-      <div className="p-4 border-t border-stone-200 dark:border-zinc-800 space-y-4 overflow-y-auto max-h-[68%]">
+      <div className="p-4 border-t border-stone-200 dark:border-white/[0.08] space-y-4 overflow-y-auto max-h-[68%]">
         <div>
           <label
             htmlFor="dvk-user-state"
-            className="block text-xs font-medium text-stone-700 dark:text-zinc-300"
+            className="block font-mono text-[11px] uppercase tracking-wider text-stone-700 dark:text-zinc-400"
           >
             Jurisdiction (compliance context)
           </label>
@@ -1417,7 +1419,7 @@ export function MadMoneyChatbot({
             id="dvk-user-state"
             value={userState}
             onChange={(e) => onUserStateChange(e.target.value)}
-            className="mt-1.5 w-full min-h-[38px] px-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-900 dark:text-zinc-100 focus:outline-none focus:border-emerald-600"
+            className="mt-1.5 w-full min-h-[38px] px-2.5 rounded-xl bg-white dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.12] text-xs font-medium text-stone-900 dark:text-[#F4F6FA] focus:outline-none focus:border-[#B8FF01]"
           >
             {US_STATE_OPTIONS.map((st) => (
               <option key={st.code} value={st.code}>
@@ -1430,7 +1432,7 @@ export function MadMoneyChatbot({
         <div>
           <label
             htmlFor="dvk-bankroll"
-            className="block text-xs font-medium text-stone-700 dark:text-zinc-300"
+            className="block font-mono text-[11px] uppercase tracking-wider text-stone-700 dark:text-zinc-400"
           >
             Bankroll cap (optional, 2% max)
           </label>
@@ -1449,7 +1451,7 @@ export function MadMoneyChatbot({
                 if (e.key === 'Enter') handleBankrollBlur();
               }}
               placeholder="Unit sizing only"
-              className="w-full min-h-[38px] pl-6 pr-3 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs font-mono tabular-nums text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-emerald-600"
+              className="w-full min-h-[38px] pl-6 pr-3 rounded-xl bg-white dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.12] text-xs font-mono tabular-nums text-stone-900 dark:text-[#F4F6FA] placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#B8FF01]"
             />
           </div>
           {bankroll && (
@@ -1460,7 +1462,7 @@ export function MadMoneyChatbot({
         </div>
 
         {/* Subtle DVKbets Legal & Contact Micro-Footer */}
-        <div className="pt-3 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1 text-[11px] text-stone-500 dark:text-zinc-500">
+        <div className="pt-3 border-t border-stone-200/80 dark:border-white/[0.08] space-y-1 text-[11px] text-stone-500 dark:text-zinc-400">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <button
               type="button"
@@ -1541,7 +1543,7 @@ export function MadMoneyChatbot({
   return (
     <div className="flex-1 flex min-h-0 max-w-[1440px] w-full mx-auto">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col w-[272px] shrink-0 border-r border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-950">
+      <aside className="hidden lg:flex lg:flex-col w-[272px] shrink-0 border-r border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#06080D]">
         {sidebarContent}
       </aside>
 
@@ -1549,20 +1551,20 @@ export function MadMoneyChatbot({
       {sidebarOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-black/40"
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setSidebarOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-[284px] max-w-[85vw] bg-stone-50 dark:bg-zinc-950 border-r border-stone-200 dark:border-zinc-800 h-full">
+          <aside className="relative z-10 w-[284px] max-w-[85vw] bg-stone-50 dark:bg-[#06080D] border-r border-stone-200 dark:border-white/[0.08] h-full">
             {sidebarContent}
           </aside>
         </div>
       )}
 
       {/* Main Conversational Canvas */}
-      <section className="flex-1 flex flex-col min-w-0 bg-white dark:bg-zinc-950/60">
+      <section className="relative flex-1 flex flex-col min-w-0 bg-white dark:bg-[#06080D]">
         {/* Mobile compact bar */}
-        <div className="lg:hidden flex items-center justify-between px-4 py-2 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-950">
+        <div className="lg:hidden flex items-center justify-between px-4 py-2 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/60 dark:bg-[#06080D]">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
@@ -1578,25 +1580,31 @@ export function MadMoneyChatbot({
 
         {/* Circuit breaker banner if upstream market is tripped */}
         {health?.marketCircuitWarning && (
-          <div className="px-4 sm:px-6 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-900/50 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
+          <div className="px-4 sm:px-6 py-2.5 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 dark:border-amber-500/40 text-xs font-mono text-amber-900 dark:text-amber-200 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{health.marketCircuitWarning}</span>
           </div>
         )}
 
         {/* Message Scroll Area */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
-          <div className="max-w-3xl mx-auto">
+        <div className="relative flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+          {!hasMessages && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none hidden dark:block absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top_left,rgba(184,255,1,0.11),transparent_50%),radial-gradient(ellipse_at_top_right,rgba(255,184,0,0.09),transparent_48%)]"
+            />
+          )}
+          <div className="relative max-w-3xl mx-auto">
             {!hasMessages ? (
               <div className="py-5 sm:py-8 space-y-7">
                 <div className="space-y-2.5">
-                  <h1 className="font-display text-3xl sm:text-[38px] font-bold tracking-tight leading-[1.1] text-stone-950 dark:text-zinc-50">
+                  <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight leading-[1.04] text-stone-950 dark:text-white">
                     Evidence-backed sports market intelligence
                   </h1>
-                  <p className="text-sm sm:text-[15px] text-stone-600 dark:text-zinc-400 max-w-2xl leading-relaxed">
+                  <p className="text-sm sm:text-[15px] text-stone-600 dark:text-zinc-300 max-w-2xl leading-relaxed">
                     Audit any matchup, player prop, or cross-book line with Shin/Power de-vigging,
                     push-adjusted break-even thresholds, fractional Kelly sizing, and{' '}
-                    <span className="font-mono text-[13px] text-stone-900 dark:text-zinc-100">
+                    <span className="font-mono text-[13px] text-stone-900 dark:text-[#B8FF01]">
                       {userState}
                     </span>{' '}
                     jurisdiction rules.
@@ -1607,25 +1615,25 @@ export function MadMoneyChatbot({
                 {(loadingEdges || topEdges.length > 0) && (
                   <div className="space-y-2.5">
                     <div className="flex items-baseline justify-between gap-2">
-                      <h2 className="text-xs font-medium text-stone-500 dark:text-zinc-400">
+                      <h2 className="font-mono text-[11px] uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                         Live calibrated edges · {domainFocus === 'all' ? 'All sports' : domainFocus.toUpperCase()}
                       </h2>
-                      <span className="text-[11px] font-mono tabular-nums text-stone-400 dark:text-zinc-500">
+                      <span className="text-[11px] font-mono tabular-nums text-stone-400 dark:text-zinc-400">
                         Click any edge to audit
                       </span>
                     </div>
 
                     {loadingEdges ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-pulse">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 animate-pulse">
                         {[0, 1, 2].map((i) => (
                           <div
                             key={i}
-                            className="h-28 rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-900/50"
+                            className="h-32 rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-stone-50 dark:bg-[#0E131F]"
                           />
                         ))}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                         {topEdges.map((row) => {
                           const a = row.audit;
                           const conv = row.item.convictionIndex ?? a.confidence ?? 70;
@@ -1634,19 +1642,31 @@ export function MadMoneyChatbot({
                             a.requiredTier ??
                             (conv >= 90 ? 'apex' : conv >= 80 ? 'sharp' : 'clubhouse');
                           const isRowLocked = a.locked === true || row.item.locked === true;
+                          const tierCardStyle =
+                            tier === 'apex'
+                              ? 'border-stone-200 dark:border-[#FFB800]/45 dark:shadow-[0_0_32px_rgba(255,184,0,0.08)]'
+                              : tier === 'sharp'
+                                ? 'border-stone-200 dark:border-[#B8FF01]/45 dark:shadow-[0_0_32px_rgba(184,255,1,0.08)]'
+                                : 'border-stone-200 dark:border-white/[0.08] dark:hover:border-white/[0.15]';
                           return (
                             <div
                               key={a.eventId}
-                              className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900/40 p-3.5 flex flex-col justify-between gap-2.5 hover:border-stone-300 dark:hover:border-zinc-700 transition-colors"
+                              className={`rounded-2xl border bg-stone-50/60 dark:bg-[#0E131F] p-4 flex flex-col justify-between gap-2.5 transition-colors ${tierCardStyle}`}
                             >
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-zinc-400">
-                                  <span className="truncate">
+                                  <span className="truncate font-mono">
                                     {a.leagueName}
                                     {row.item.neutralSite ? ' · Neutral' : ''}
                                   </span>
                                   {isRowLocked ? (
-                                    <span className="font-mono tabular-nums text-[10px] font-semibold uppercase text-amber-600 dark:text-[#B8FF01] shrink-0">
+                                    <span
+                                      className={`font-mono tabular-nums text-[10px] font-semibold uppercase shrink-0 ${
+                                        tier === 'apex'
+                                          ? 'text-amber-700 dark:text-[#FFB800]'
+                                          : 'text-amber-600 dark:text-[#B8FF01]'
+                                      }`}
+                                    >
                                       Conviction {conv} · {tier}
                                     </span>
                                   ) : (
@@ -1655,9 +1675,15 @@ export function MadMoneyChatbot({
                                     </span>
                                   )}
                                 </div>
-                                <div className="font-display text-sm font-bold text-stone-950 dark:text-zinc-50 leading-snug">
+                                <div className="font-display text-sm font-bold text-stone-950 dark:text-white leading-snug">
                                   {isRowLocked ? (
-                                    <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-[#B8FF01]">
+                                    <span
+                                      className={`inline-flex items-center gap-1.5 ${
+                                        tier === 'apex'
+                                          ? 'text-amber-700 dark:text-[#FFB800]'
+                                          : 'text-amber-700 dark:text-[#B8FF01]'
+                                      }`}
+                                    >
                                       <Lock className="w-3.5 h-3.5 shrink-0" />
                                       <span>Paywall Protected Report</span>
                                     </span>
@@ -1672,13 +1698,13 @@ export function MadMoneyChatbot({
                                 </div>
                                 <div className="flex items-center justify-between gap-2 text-[11px] text-stone-600 dark:text-zinc-400">
                                   <span className="truncate">{a.eventName}</span>
-                                  <span className="shrink-0 font-mono text-[10px] font-medium px-1.5 py-0.5 rounded border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-stone-700 dark:text-zinc-300">
+                                  <span className="shrink-0 font-mono text-[10px] font-medium px-1.5 py-0.5 rounded-md border border-stone-200 dark:border-white/15 bg-white dark:bg-white/[0.04] text-stone-700 dark:text-zinc-300">
                                     {a.marketProviderLabel || 'Unverified Book'}
                                   </span>
                                 </div>
                               </div>
 
-                              <div className="space-y-2 pt-2 border-t border-stone-200/80 dark:border-zinc-800/80">
+                              <div className="space-y-2 pt-2 border-t border-stone-200/80 dark:border-white/[0.08]">
                                 <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-600 dark:text-zinc-400">
                                   {isRowLocked ? (
                                     <>
@@ -1693,7 +1719,7 @@ export function MadMoneyChatbot({
                                         {(a.calibratedProb * 100).toFixed(1)}% vs{' '}
                                         {a.breakEvenProb != null ? `${(a.breakEvenProb * 100).toFixed(1)}% BE` : 'mkt'}
                                       </span>
-                                      <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                                      <span className="font-semibold text-stone-900 dark:text-white">
                                         {a.calibratedStakeUnits.toFixed(2)}u
                                       </span>
                                     </>
@@ -1704,7 +1730,11 @@ export function MadMoneyChatbot({
                                     <button
                                       type="button"
                                       onClick={() => onUnlockRelease(a.eventId, conv, a.eventName)}
-                                      className="flex-1 min-h-[30px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-[11px] font-bold transition-colors whitespace-nowrap"
+                                      className={`flex-1 min-h-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl text-[#06080D] text-[11px] font-bold transition-colors whitespace-nowrap ${
+                                        tier === 'apex'
+                                          ? 'bg-[#FFB800] hover:bg-[#FFC633] shadow-[0_0_24px_rgba(255,184,0,0.22)]'
+                                          : 'bg-[#B8FF01] hover:bg-[#C8FF33] shadow-[0_0_24px_rgba(184,255,1,0.22)]'
+                                      }`}
                                     >
                                       <Lock className="w-3 h-3" />
                                       <span>Unlock &ldquo;The Why&rdquo;</span>
@@ -1719,7 +1749,7 @@ export function MadMoneyChatbot({
                                           a.domain
                                         )
                                       }
-                                      className="flex-1 min-h-[30px] px-2.5 py-1 rounded-md bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-[11px] font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors whitespace-nowrap"
+                                      className="flex-1 min-h-[36px] px-2.5 py-1 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-[#06080D] text-[11px] font-bold hover:bg-stone-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap"
                                     >
                                       Audit Play
                                     </button>
@@ -1728,7 +1758,7 @@ export function MadMoneyChatbot({
                                     type="button"
                                     onClick={() => onInspectEvent(a.eventId)}
                                     aria-label={`Inspect ${a.eventName}`}
-                                    className="min-h-[30px] px-2 py-1 rounded-md border border-stone-200 dark:border-zinc-800 text-stone-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800 transition-colors"
+                                    className="min-h-[36px] px-2.5 py-1 rounded-xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-stone-600 dark:text-zinc-300 hover:bg-stone-50 dark:hover:border-white/30 transition-colors"
                                   >
                                     <ArrowUpRight className="w-3.5 h-3.5" />
                                   </button>
@@ -1744,22 +1774,22 @@ export function MadMoneyChatbot({
 
                 {/* Curated Research Prompt Grid */}
                 <div className="space-y-2.5">
-                  <div className="text-xs font-medium text-stone-500 dark:text-zinc-400">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                     Start a research session
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {DESK_STARTER_PROMPTS.map((item) => (
                       <button
                         key={item.domainLabel}
                         type="button"
                         disabled={sending}
                         onClick={() => onSendMessage(item.prompt, item.sportDomain)}
-                        className="text-left p-3.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 hover:border-stone-300 dark:hover:border-zinc-700 hover:bg-stone-50/70 dark:hover:bg-zinc-900/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                        className="text-left p-4 rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] hover:border-stone-300 dark:hover:border-[#B8FF01]/40 hover:bg-stone-50/70 dark:hover:bg-[#0E131F] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8FF01]"
                       >
-                        <div className="text-[11px] font-mono font-medium text-emerald-700 dark:text-emerald-400">
+                        <div className="text-[11px] font-mono uppercase tracking-wider font-semibold text-emerald-700 dark:text-[#B8FF01]">
                           {item.domainLabel}
                         </div>
-                        <div className="mt-0.5 text-sm font-semibold text-stone-900 dark:text-zinc-100">
+                        <div className="mt-1 font-display text-sm font-bold text-stone-900 dark:text-white">
                           {item.label}
                         </div>
                         <p className="mt-1 text-xs text-stone-500 dark:text-zinc-400 line-clamp-1 leading-relaxed">
@@ -1771,9 +1801,9 @@ export function MadMoneyChatbot({
                 </div>
 
                 {/* Quantitative Standards Strip */}
-                <div className="pt-4 border-t border-stone-200/80 dark:border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-5 text-xs text-stone-600 dark:text-zinc-400">
+                <div className="pt-4 border-t border-stone-200/80 dark:border-white/[0.08] grid grid-cols-1 sm:grid-cols-3 gap-5 text-xs text-stone-600 dark:text-zinc-400">
                   <div>
-                    <div className="font-semibold text-stone-900 dark:text-zinc-200">
+                    <div className="font-semibold text-stone-900 dark:text-white">
                       Unbiased Pricing &amp; Shrinkage
                     </div>
                     <p className="mt-0.5 leading-relaxed">
@@ -1782,7 +1812,7 @@ export function MadMoneyChatbot({
                     </p>
                   </div>
                   <div>
-                    <div className="font-semibold text-stone-900 dark:text-zinc-200">
+                    <div className="font-semibold text-stone-900 dark:text-white">
                       Push-Aware EV &amp; Kelly Caps
                     </div>
                     <p className="mt-0.5 leading-relaxed">
@@ -1791,7 +1821,7 @@ export function MadMoneyChatbot({
                     </p>
                   </div>
                   <div>
-                    <div className="font-semibold text-stone-900 dark:text-zinc-200">
+                    <div className="font-semibold text-stone-900 dark:text-white">
                       Strict Market Isolation
                     </div>
                     <p className="mt-0.5 leading-relaxed">
@@ -1807,7 +1837,7 @@ export function MadMoneyChatbot({
                   if (msg.role === 'user') {
                     return (
                       <div key={msg.id} className="flex justify-end">
-                        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-4 py-3 text-sm sm:text-[15px] leading-relaxed">
+                        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl bg-stone-900 dark:bg-white text-white dark:text-[#06080D] font-medium px-4 py-3 text-sm sm:text-[15px] leading-relaxed">
                           {msg.content}
                         </div>
                       </div>
@@ -1821,19 +1851,19 @@ export function MadMoneyChatbot({
                     return (
                       <article key={msg.id} className="space-y-2 py-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-zinc-400">
-                          <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                          <span className="font-semibold text-stone-900 dark:text-white">
                             Don&apos;s Vegas Killer
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="text-stone-700 dark:text-zinc-300">
+                          <span className="text-stone-700 dark:text-[#B8FF01] font-mono text-[11px]">
                             {stageLabel}
                           </span>
                         </div>
                         <div className="space-y-2 animate-pulse max-w-xl">
-                          <div className="h-3.5 w-full rounded bg-stone-200 dark:bg-zinc-800" />
-                          <div className="h-3.5 w-5/6 rounded bg-stone-200 dark:bg-zinc-800" />
+                          <div className="h-3.5 w-full rounded bg-stone-200 dark:bg-[#0E131F]" />
+                          <div className="h-3.5 w-5/6 rounded bg-stone-200 dark:bg-[#0E131F]" />
                           {isDeepStage && (
-                            <div className="h-3.5 w-2/3 rounded bg-stone-100 dark:bg-zinc-900" />
+                            <div className="h-3.5 w-2/3 rounded bg-stone-100 dark:bg-[#0E131F]/60" />
                           )}
                         </div>
                         {isDeepStage && (
@@ -1850,7 +1880,7 @@ export function MadMoneyChatbot({
                   return (
                     <article key={normalizedMsg.id} className="space-y-2">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-zinc-400">
-                        <span className="font-semibold text-stone-900 dark:text-zinc-100">
+                        <span className="font-semibold text-stone-900 dark:text-white">
                           Don&apos;s Vegas Killer
                         </span>
                         <span aria-hidden="true">·</span>
@@ -1866,13 +1896,13 @@ export function MadMoneyChatbot({
                       </div>
 
                       {normalizedMsg.error ? (
-                        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-4 text-sm text-rose-900 dark:text-rose-200 flex flex-wrap items-center justify-between gap-3">
+                        <div className="rounded-2xl border border-rose-200 dark:border-rose-500/40 bg-rose-50/70 dark:bg-rose-500/10 p-4 text-sm text-rose-900 dark:text-rose-200 flex flex-wrap items-center justify-between gap-3">
                           <span>{normalizedMsg.error}</span>
                           {onRetryMessage && !sending && (
                             <button
                               type="button"
                               onClick={() => onRetryMessage(normalizedMsg.id)}
-                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-zinc-900 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors whitespace-nowrap shrink-0"
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-300 dark:border-rose-400/40 bg-white dark:bg-[#0E131F] text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-50 dark:hover:bg-rose-500/20 transition-colors whitespace-nowrap shrink-0"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>Retry</span>
@@ -1882,7 +1912,7 @@ export function MadMoneyChatbot({
                       ) : (
                         <>
                           {normalizedMsg.warnings && normalizedMsg.warnings.length > 0 && (
-                            <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 space-y-1 text-xs text-amber-900 dark:text-amber-200">
+                            <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 px-3.5 py-2.5 space-y-1 text-xs font-mono text-amber-900 dark:text-amber-200">
                               {normalizedMsg.warnings.map((w, idx) => (
                                 <div key={idx} className="flex items-start gap-2">
                                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -1919,9 +1949,9 @@ export function MadMoneyChatbot({
         </div>
 
         {/* Bottom Composer Dock */}
-        <div className="border-t border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-950/90 px-4 sm:px-8 py-3.5">
+        <div className="border-t border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/90 backdrop-blur-md px-4 sm:px-8 py-3.5">
           <div className="max-w-3xl mx-auto space-y-2.5">
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus-within:border-stone-400 dark:focus-within:border-zinc-600 transition-colors p-2">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] focus-within:border-stone-400 dark:focus-within:border-[#B8FF01]/50 transition-colors p-2">
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -1930,16 +1960,16 @@ export function MadMoneyChatbot({
                 onKeyDown={handleKeyDown}
                 placeholder="Chat naturally, ask about betting math, check a game or player, or run a deep multi-book audit…"
                 aria-label="Message Don's Vegas Killer trading desk"
-                className="w-full resize-none bg-transparent px-2.5 py-1.5 text-sm sm:text-[15px] text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none leading-relaxed"
+                className="w-full resize-none bg-transparent px-2.5 py-1.5 text-sm sm:text-[15px] text-stone-900 dark:text-[#F4F6FA] placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none leading-relaxed"
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 px-1 border-t border-stone-100 dark:border-zinc-800/80">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 px-1 border-t border-stone-100 dark:border-white/[0.08]">
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Agent Engine Segmented Control */}
                   <div
                     role="group"
                     aria-label="Agent engine"
-                    className="inline-flex items-center p-0.5 rounded-lg bg-stone-100 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800"
+                    className="inline-flex items-center p-1 rounded-xl bg-stone-100 dark:bg-[#06080D] border border-stone-200/80 dark:border-white/[0.08]"
                   >
                     {(
                       [
@@ -1955,10 +1985,10 @@ export function MadMoneyChatbot({
                           key={opt.key}
                           type="button"
                           onClick={() => onModeChange(opt.key)}
-                          className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          className={`min-h-[30px] px-2.5 py-1 rounded-lg font-mono text-xs whitespace-nowrap shrink-0 transition-colors ${
                             active
-                              ? 'bg-white dark:bg-zinc-800 text-stone-950 dark:text-zinc-50 shadow-xs'
-                              : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
+                              ? 'bg-white dark:bg-[#B8FF01] text-stone-950 dark:text-[#06080D] font-bold shadow-xs'
+                              : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
                           }`}
                         >
                           {opt.label}
@@ -1972,7 +2002,7 @@ export function MadMoneyChatbot({
                     aria-label="Sport focus"
                     value={domainFocus}
                     onChange={(e) => onDomainFocusChange(e.target.value)}
-                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-300 focus:outline-none focus:border-emerald-600"
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-stone-100 dark:bg-[#06080D] border border-stone-200/80 dark:border-white/[0.08] font-mono text-xs font-medium text-stone-700 dark:text-zinc-200 focus:outline-none focus:border-[#B8FF01]"
                   >
                     {FOCUS_DOMAINS.map((d) => (
                       <option key={d.key} value={d.key}>
@@ -1986,7 +2016,7 @@ export function MadMoneyChatbot({
                   <button
                     type="button"
                     onClick={onStopRequest}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-bold hover:bg-rose-800 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Square className="w-3 h-3 fill-current" />
                     <span>Stop</span>
@@ -1996,7 +2026,7 @@ export function MadMoneyChatbot({
                     type="button"
                     onClick={() => onSendMessage()}
                     disabled={draftInput.trim().length < 2}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-700 dark:bg-[#B8FF01] text-white dark:text-[#06080D] text-xs font-bold hover:bg-emerald-800 dark:hover:bg-[#C8FF33] dark:shadow-[0_0_24px_rgba(184,255,1,0.22)] disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
                   >
                     <span>Send</span>
                     <ArrowUp className="w-3.5 h-3.5" />
@@ -2005,7 +2035,7 @@ export function MadMoneyChatbot({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-stone-500 dark:text-zinc-500 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-stone-500 dark:text-zinc-400 text-center">
               <span>
                 Informational analytics only (not a sportsbook or financial advice) · 18+/21+
               </span>
@@ -2015,7 +2045,7 @@ export function MadMoneyChatbot({
                   <button
                     type="button"
                     onClick={() => onOpenLegal('terms')}
-                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                    className="hover:text-stone-900 dark:hover:text-white underline-offset-2 hover:underline transition-colors"
                   >
                     Terms
                   </button>
@@ -2023,7 +2053,7 @@ export function MadMoneyChatbot({
                   <button
                     type="button"
                     onClick={() => onOpenLegal('privacy')}
-                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                    className="hover:text-stone-900 dark:hover:text-white underline-offset-2 hover:underline transition-colors"
                   >
                     Privacy
                   </button>
@@ -2031,7 +2061,7 @@ export function MadMoneyChatbot({
                   <button
                     type="button"
                     onClick={() => onOpenLegal('responsible')}
-                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                    className="hover:text-stone-900 dark:hover:text-white underline-offset-2 hover:underline transition-colors"
                   >
                     Responsible Gaming
                   </button>
@@ -2039,7 +2069,7 @@ export function MadMoneyChatbot({
                   <button
                     type="button"
                     onClick={() => onOpenLegal('contact')}
-                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                    className="hover:text-stone-900 dark:hover:text-white underline-offset-2 hover:underline transition-colors"
                   >
                     Contact
                   </button>
@@ -2051,7 +2081,7 @@ export function MadMoneyChatbot({
                   <button
                     type="button"
                     onClick={onOpenDonation}
-                    className="hover:text-stone-900 dark:hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+                    className="hover:text-stone-900 dark:hover:text-white underline-offset-2 hover:underline transition-colors"
                   >
                     Donate
                   </button>

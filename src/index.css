@@ -27,6 +27,7 @@
 
   .dark body {
     background-color: #06080D;
+    color: #F4F6FA;
     letter-spacing: 0.005em;
   }
 }

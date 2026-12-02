@@ -57,20 +57,20 @@ const PANELS: Panel[] = [
 const TICK_SPACING_MS = 60_000;
 
 const VERDICT_TONE: Record<string, string> = {
-  take_now: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900',
-  wait: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900',
-  neutral: 'bg-stone-50 text-stone-600 border-stone-200 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-800',
-  calibrated: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900',
-  beating: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900',
-  over_confident: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-300 dark:border-rose-900',
-  under_confident: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900',
-  thin_sample: 'bg-stone-100 text-stone-600 border-stone-300 dark:bg-zinc-900 dark:text-zinc-300 dark:border-zinc-700',
-  losing: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-300 dark:border-rose-900',
-  flat: 'bg-stone-50 text-stone-600 border-stone-200 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-800',
+  take_now: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30',
+  wait: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/40',
+  neutral: 'bg-stone-50 text-stone-600 border-stone-200 dark:bg-[#06080D] dark:text-zinc-400 dark:border-white/[0.08]',
+  calibrated: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30',
+  beating: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30',
+  over_confident: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/35',
+  under_confident: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/40',
+  thin_sample: 'bg-stone-100 text-stone-600 border-stone-300 dark:bg-[#06080D] dark:text-zinc-300 dark:border-white/[0.15]',
+  losing: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/35',
+  flat: 'bg-stone-50 text-stone-600 border-stone-200 dark:bg-[#06080D] dark:text-zinc-400 dark:border-white/[0.08]',
 };
 
-const FLAG_TONE = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900';
-const CLEAR_TONE = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900';
+const FLAG_TONE = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/40';
+const CLEAR_TONE = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30';
 
 function Chip({ children, tone }: { children: React.ReactNode; tone: string }) {
   return <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${tone}`}>{children}</span>;
@@ -87,7 +87,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 const inputClass =
-  'w-full font-mono text-xs p-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950';
+  'w-full font-mono text-xs p-2.5 rounded-xl border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#06080D] text-stone-900 dark:text-[#F4F6FA] focus:outline-none focus:border-emerald-600 dark:focus:border-[#B8FF01]';
 
 export function ScoreboardView() {
   const [board, setBoard] = useState<Board>('movement');
@@ -160,7 +160,7 @@ export function ScoreboardView() {
           key={key}
           type="button"
           onClick={() => apply(source[key].body)}
-          className="text-[11px] px-2 py-1 rounded-md border border-stone-200 dark:border-zinc-800 hover:bg-stone-50 dark:hover:bg-zinc-900"
+          className="text-[11px] px-2.5 py-1 rounded-md border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:border-white/30 transition-colors"
         >
           {preset.label}
         </button>
@@ -173,7 +173,7 @@ export function ScoreboardView() {
       type="button"
       onClick={() => void run(which)}
       disabled={busy === which}
-      className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white disabled:opacity-50"
+      className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 dark:bg-[#B8FF01] text-white dark:text-[#06080D] text-xs font-bold hover:bg-stone-800 dark:hover:bg-[#C8FF33] dark:shadow-[0_0_24px_rgba(184,255,1,0.22)] disabled:opacity-50 transition-colors whitespace-nowrap"
     >
       <RotateCcw className={`w-3 h-3 ${busy === which ? 'animate-spin' : ''}`} />
       {busy === which ? 'Scoring…' : 'Score it'}
@@ -182,8 +182,8 @@ export function ScoreboardView() {
 
   return (
     <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <div className="pb-4 border-b border-stone-200 dark:border-zinc-800">
-        <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">Scoreboard</h1>
+      <div className="pb-4 border-b border-stone-200 dark:border-white/[0.08]">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-stone-950 dark:text-white">Scoreboard</h1>
         <p className="text-sm text-stone-600 dark:text-zinc-400 mt-1">
           The desk scoring its own prices instead of the results. Each panel answers with a flag, and refuses
           on a sample too thin to carry one.
@@ -199,10 +199,10 @@ export function ScoreboardView() {
               key={panel.key}
               type="button"
               onClick={() => setBoard(panel.key)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
                 active
-                  ? 'border-stone-900 dark:border-zinc-100 bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                  : 'border-stone-200 dark:border-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900'
+                  ? 'border-stone-900 bg-stone-900 text-white dark:border-[#B8FF01] dark:bg-[#B8FF01] dark:text-[#06080D] dark:font-semibold'
+                  : 'border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:border-white/30'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -215,13 +215,13 @@ export function ScoreboardView() {
       <p className="text-xs text-stone-600 dark:text-zinc-400">{PANELS.find((panel) => panel.key === board)?.blurb}</p>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-3 text-xs text-rose-800 dark:text-rose-200">
+        <div className="rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200">
           {error}
         </div>
       )}
 
       {board === 'movement' && (
-        <section className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3">
+        <section className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-5 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Price track" hint="Comma-separated decimal prices, one minute apart, one side only.">
               <input value={prices} onChange={(event) => setPrices(event.target.value)} className={inputClass} />
@@ -238,7 +238,7 @@ export function ScoreboardView() {
           {runButton('movement')}
 
           {movement && (
-            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-zinc-800">
+            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-white/[0.08]">
               <div className="flex flex-wrap items-center gap-2">
                 <Chip tone={VERDICT_TONE[movement.movement.verdict]}>{movement.movement.verdict.replace('_', ' ')}</Chip>
                 <Chip tone={movement.steam.alert === 'steam' ? FLAG_TONE : CLEAR_TONE}>{movement.steam.alert}</Chip>
@@ -255,7 +255,7 @@ export function ScoreboardView() {
       )}
 
       {board === 'calibration' && (
-        <section className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3">
+        <section className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-5 space-y-3">
           {presetRow(CALIBRATION_PRESETS, setCalibrationBody, CALIBRATION_PRESETS)}
           <textarea
             value={calibrationBody}
@@ -267,7 +267,7 @@ export function ScoreboardView() {
           {runButton('calibration')}
 
           {calibration && (
-            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-zinc-800">
+            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-white/[0.08]">
               <div className="flex flex-wrap items-center gap-2">
                 <Chip tone={VERDICT_TONE[calibration.report.verdict]}>{calibration.report.verdict.replace('_', ' ')}</Chip>
                 <span className="font-mono text-xs tabular-nums text-stone-700 dark:text-zinc-300">
@@ -278,7 +278,7 @@ export function ScoreboardView() {
               <p className="text-xs text-stone-600 dark:text-zinc-400">{calibration.report.note}</p>
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead>
-                  <tr className="text-stone-500 dark:text-zinc-400 border-b border-stone-200 dark:border-zinc-800">
+                  <tr className="text-stone-500 dark:text-zinc-400 border-b border-stone-200 dark:border-white/[0.08]">
                     <th className="py-1.5 pr-3 font-medium">Bin</th>
                     <th className="py-1.5 pr-3 font-medium text-right">n</th>
                     <th className="py-1.5 pr-3 font-medium text-right">Quoted</th>
@@ -286,7 +286,7 @@ export function ScoreboardView() {
                     <th className="py-1.5 font-medium text-right">Gap</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80 font-mono tabular-nums">
+                <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08] font-mono tabular-nums">
                   {calibration.report.bins.map((bin) => (
                     <tr key={bin.from}>
                       <td className="py-1 pr-3">
@@ -316,7 +316,7 @@ export function ScoreboardView() {
       )}
 
       {board === 'backtest' && (
-        <section className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3">
+        <section className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-5 space-y-3">
           {presetRow(BACKTEST_PRESETS, setBacktestBody, BACKTEST_PRESETS)}
           <textarea
             value={backtestBody}
@@ -328,7 +328,7 @@ export function ScoreboardView() {
           {runButton('backtest')}
 
           {backtest && (
-            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-zinc-800">
+            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-white/[0.08]">
               <div className="flex flex-wrap items-center gap-2">
                 <Chip tone={backtest.usable ? CLEAR_TONE : FLAG_TONE}>{backtest.usable ? 'usable' : 'not usable'}</Chip>
                 {backtest.flags.map((flag) => (
@@ -349,7 +349,7 @@ export function ScoreboardView() {
       )}
 
       {board === 'clv' && (
-        <section className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3">
+        <section className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-5 space-y-3">
           {presetRow(CLV_PRESETS, setClvBody, CLV_PRESETS)}
           <textarea
             value={clvBody}
@@ -361,7 +361,7 @@ export function ScoreboardView() {
           {runButton('clv')}
 
           {clv && (
-            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-zinc-800">
+            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-white/[0.08]">
               <div className="flex flex-wrap items-center gap-2">
                 <Chip tone={VERDICT_TONE[clv.summary.verdict]}>{clv.summary.verdict.replace('_', ' ')}</Chip>
                 <span className="font-mono text-xs tabular-nums text-stone-700 dark:text-zinc-300">

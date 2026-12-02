@@ -199,7 +199,7 @@ export function SplashPricingView({
               <button
                 type="button"
                 onClick={() => onSelectPlan('clubhouse_weekly')}
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-sm font-bold tracking-tight transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)]"
+                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-sm font-bold tracking-tight transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
               >
                 <Zap className="w-4 h-4 shrink-0" />
                 <span>Join Clubhouse ($5/wk) &amp; Claim 1 FREE Sharp Release ($50 Value)</span>
@@ -208,7 +208,7 @@ export function SplashPricingView({
               <button
                 type="button"
                 onClick={() => onEnterDesk('slate')}
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-white/15 bg-[#0E131F] hover:border-white/30 text-white text-sm font-semibold transition-colors"
+                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-white/15 bg-[#0E131F] hover:border-white/30 text-white text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 <span>Explore Live Desk</span>
                 <ArrowRight className="w-4 h-4" />
@@ -295,10 +295,10 @@ export function SplashPricingView({
             <article className="rounded-2xl border border-white/[0.1] bg-[#0E131F] p-6 flex flex-col justify-between gap-6">
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs uppercase tracking-wider text-zinc-300">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-300">
                     Clubhouse Pass
                   </span>
-                  <span className="font-mono text-xs tabular-nums px-2 py-0.5 rounded border border-white/15 bg-white/[0.04] text-zinc-200">
+                  <span className="font-mono text-[11px] tabular-nums px-2 py-0.5 rounded-md border border-white/15 bg-white/[0.04] text-zinc-200 whitespace-nowrap">
                     Conviction 0–79
                   </span>
                 </div>
@@ -346,7 +346,7 @@ export function SplashPricingView({
               <button
                 type="button"
                 onClick={() => onSelectPlan('clubhouse_weekly')}
-                className="w-full min-h-[44px] rounded-xl bg-white hover:bg-zinc-200 text-[#06080D] text-xs font-bold tracking-wide transition-colors"
+                className="w-full min-h-[44px] rounded-xl bg-white hover:bg-zinc-200 text-[#06080D] text-xs font-bold tracking-wide transition-colors whitespace-nowrap"
               >
                 Start Clubhouse ($5/wk)
               </button>
@@ -356,10 +356,10 @@ export function SplashPricingView({
             <article className="rounded-2xl border border-[#B8FF01]/45 bg-[#0E131F] p-6 flex flex-col justify-between gap-6 shadow-[0_0_32px_rgba(184,255,1,0.08)]">
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs uppercase tracking-wider text-[#B8FF01] font-semibold">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#B8FF01] font-semibold">
                     Sharp Research Tier
                   </span>
-                  <span className="font-mono text-xs tabular-nums px-2 py-0.5 rounded border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01]">
+                  <span className="font-mono text-[11px] tabular-nums px-2 py-0.5 rounded-md border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] whitespace-nowrap">
                     Conviction 80–89
                   </span>
                 </div>
@@ -426,7 +426,7 @@ export function SplashPricingView({
               <button
                 type="button"
                 onClick={() => onSelectPlan(sharpPack)}
-                className="w-full min-h-[44px] rounded-xl bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-xs font-bold tracking-wide transition-colors"
+                className="w-full min-h-[44px] rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-xs font-bold tracking-wide transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
               >
                 {sharpPack === 'sharp_3'
                   ? 'Acquire 3 Sharp Credits ($125)'
@@ -438,10 +438,10 @@ export function SplashPricingView({
             <article className="rounded-2xl border border-[#FFB800]/45 bg-[#0E131F] p-6 flex flex-col justify-between gap-6 shadow-[0_0_32px_rgba(255,184,0,0.08)]">
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs uppercase tracking-wider text-[#FFB800] font-semibold">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#FFB800] font-semibold">
                     Apex Research Tier
                   </span>
-                  <span className="font-mono text-xs tabular-nums px-2 py-0.5 rounded border border-[#FFB800]/40 bg-[#FFB800]/10 text-[#FFB800]">
+                  <span className="font-mono text-[11px] tabular-nums px-2 py-0.5 rounded-md border border-[#FFB800]/40 bg-[#FFB800]/10 text-[#FFB800] whitespace-nowrap">
                     Conviction 90–100
                   </span>
                 </div>
@@ -508,7 +508,7 @@ export function SplashPricingView({
               <button
                 type="button"
                 onClick={() => onSelectPlan(apexPack)}
-                className="w-full min-h-[44px] rounded-xl bg-[#FFB800] hover:bg-[#ffc633] text-[#06080D] text-xs font-bold tracking-wide transition-colors"
+                className="w-full min-h-[44px] rounded-xl bg-[#FFB800] hover:bg-[#FFC633] text-[#06080D] text-xs font-bold tracking-wide transition-colors shadow-[0_0_24px_rgba(255,184,0,0.22)] whitespace-nowrap"
               >
                 {apexPack === 'apex_3'
                   ? 'Acquire 3 Apex Credits ($249)'

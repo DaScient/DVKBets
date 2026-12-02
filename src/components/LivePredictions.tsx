@@ -224,12 +224,12 @@ export function LivePredictions({
   return (
     <div className="w-full">
       {/* Workspace Mode Sub-Navigation */}
-      <div className="border-b border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+      <div className="border-b border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#06080D]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div
             role="tablist"
             aria-label="Live market views"
-            className="flex items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-zinc-900 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#0E131F] border border-transparent dark:border-white/[0.08] overflow-x-auto no-scrollbar"
           >
             {BOARD_TABS.map((t) => {
               const active = tab === t.key;
@@ -240,10 +240,10 @@ export function LivePredictions({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTab(t.key)}
-                  className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`min-h-[36px] px-3 py-1 rounded-lg font-mono text-xs whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-white dark:bg-zinc-800 text-stone-950 dark:text-zinc-50 shadow-xs'
-                      : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
+                      ? 'bg-white dark:bg-[#B8FF01] text-stone-950 dark:text-[#06080D] font-bold shadow-xs'
+                      : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
                   }`}
                 >
                   {t.label}
@@ -261,10 +261,10 @@ export function LivePredictions({
                     key={s.key}
                     type="button"
                     onClick={() => setSport(s.key)}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg font-mono text-xs whitespace-nowrap shrink-0 transition-colors ${
                       active
-                        ? 'bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                        : 'bg-stone-100 dark:bg-zinc-900 text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
+                        ? 'bg-stone-900 dark:bg-[#B8FF01] text-white dark:text-[#06080D] font-bold'
+                        : 'bg-stone-100 dark:bg-[#0E131F] border border-transparent dark:border-white/[0.08] text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
                     }`}
                   >
                     {s.label}
@@ -290,7 +290,7 @@ export function LivePredictions({
       {/* TAB 2: ARBS & MIDDLES */}
       {tab === 'arbs' && (
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-white/[0.08]">
             <div>
               <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
                 Cross-Book Arbitrage, Middles &amp; Line Shopping
@@ -307,13 +307,13 @@ export function LivePredictions({
                 onChange={(e) => setSlateDate(e.target.value)}
                 placeholder="Date e.g. MM-DD"
                 aria-label="Filter by slate date"
-                className="min-h-[36px] w-32 px-3 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-mono text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
+                className="min-h-[36px] w-32 px-3 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] text-xs font-mono text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
               />
               <button
                 type="button"
                 onClick={() => void loadArbs()}
                 disabled={arbLoading}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-800"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${arbLoading ? 'animate-spin' : ''}`} />
                 <span>Scan Books</span>
@@ -323,7 +323,7 @@ export function LivePredictions({
 
           {/* Book Feed Coverage Strip (zero-pill inline text) */}
           {arbData && (
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3 text-xs space-y-1.5">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] px-4 py-3 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-stone-700 dark:text-zinc-300">
                 <span className="font-semibold text-stone-900 dark:text-zinc-100">
                   {arbData.totalEventsEvaluated} events evaluated
@@ -349,13 +349,13 @@ export function LivePredictions({
           )}
 
           {arbError && (
-            <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-4 text-xs text-rose-800 dark:text-rose-200">
+            <div className="rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-500/10 p-4 text-xs text-rose-800 dark:text-rose-200">
               {arbError}
             </div>
           )}
 
           {arbLoading ? (
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 text-xs text-stone-500 dark:text-zinc-400">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-6 text-xs text-stone-500 dark:text-zinc-400">
               Scanning live sportsbooks for exact-line arbs and cross-book middles…
             </div>
           ) : (
@@ -372,7 +372,7 @@ export function LivePredictions({
                     </span>
                   </div>
                   {arbData.arbs.length === 0 ? (
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-5 text-xs text-stone-600 dark:text-zinc-400 flex flex-wrap items-center justify-between gap-3">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-5 text-xs text-stone-600 dark:text-zinc-400 flex flex-wrap items-center justify-between gap-3">
                       <span>
                         Zero qualifying pure arbitrage lines are open across responding books for{' '}
                         {sport.toUpperCase()}
@@ -387,16 +387,16 @@ export function LivePredictions({
                             sport
                           )
                         }
-                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-semibold whitespace-nowrap shrink-0"
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-[#06080D] hover:bg-stone-800 dark:hover:bg-zinc-200 font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         Audit in Trading Desk
                       </button>
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                          <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-stone-500 dark:text-zinc-400">
                             <th className="py-2.5 px-4 font-medium">Matchup / Market</th>
                             <th className="py-2.5 px-3 font-medium">Leg A (Book &amp; $100 Stake)</th>
                             <th className="py-2.5 px-3 font-medium">Leg B (Book &amp; $100 Stake)</th>
@@ -405,7 +405,7 @@ export function LivePredictions({
                             <th className="py-2.5 px-4 font-medium">Flags</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                        <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                           {arbData.arbs.map((a) => (
                             <tr key={a.id}>
                               <td className="py-3 px-4">
@@ -465,7 +465,7 @@ export function LivePredictions({
                     <h2 className="font-display text-base font-bold text-stone-950 dark:text-zinc-50">
                       Cross-Book Middles (Mismatched Lines)
                     </h2>
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                       {arbData.middles.length === 0 ? (
                         <div className="p-4 text-xs text-stone-500 dark:text-zinc-400">
                           No cross-book spread or total middles open across responding books.
@@ -495,7 +495,7 @@ export function LivePredictions({
                     <h2 className="font-display text-base font-bold text-stone-950 dark:text-zinc-50">
                       Tightest Near-Arbs (Closest to 1.000)
                     </h2>
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                       {arbData.nearArbs.length === 0 ? (
                         <div className="p-4 text-xs text-stone-500 dark:text-zinc-400">
                           Requires at least 2 distinct sportsbooks returning overlapping games to
@@ -534,10 +534,10 @@ export function LivePredictions({
                         {arbData.valueBets.length} flagged
                       </span>
                     </div>
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                          <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-stone-500 dark:text-zinc-400">
                             <th className="py-2.5 px-4 font-medium">Matchup / Market</th>
                             <th className="py-2.5 px-3 font-medium">Selection &amp; Book</th>
                             <th className="py-2.5 px-3 font-medium text-right">Book Odds</th>
@@ -546,7 +546,7 @@ export function LivePredictions({
                             <th className="py-2.5 px-4 font-medium">Risk Flag</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                        <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                           {arbData.valueBets.slice(0, 12).map((vb) => {
                             const conv = vb.convictionIndex ?? 75;
                             const tier =
@@ -594,7 +594,11 @@ export function LivePredictions({
                                       onClick={() =>
                                         onUnlockRelease(vb.eventId || vb.id, conv, vb.eventName)
                                       }
-                                      className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-[11px] font-bold whitespace-nowrap transition-colors"
+                                      className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[#06080D] text-[11px] font-bold whitespace-nowrap transition-colors ${
+                                        tier === 'apex'
+                                          ? 'bg-[#FFB800] hover:bg-[#FFC633]'
+                                          : 'bg-[#B8FF01] hover:bg-[#C8FF33]'
+                                      }`}
                                     >
                                       <Lock className="w-3 h-3" />
                                       <span>Unlock &ldquo;The Why&rdquo;</span>
@@ -629,17 +633,17 @@ export function LivePredictions({
                         {arbData.segments.length} lines
                       </span>
                     </div>
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                          <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-stone-500 dark:text-zinc-400">
                             <th className="py-2.5 px-4 font-medium">Event / Segment</th>
                             <th className="py-2.5 px-3 font-medium">Book</th>
                             <th className="py-2.5 px-3 font-medium text-right">Line</th>
                             <th className="py-2.5 px-4 font-medium text-right">Two-Way Price</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                        <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                           {arbData.segments.slice(0, 12).map((seg) => (
                             <tr key={seg.id}>
                               <td className="py-2.5 px-4">
@@ -674,10 +678,10 @@ export function LivePredictions({
                     <h2 className="font-display text-base font-bold text-stone-950 dark:text-zinc-50">
                       Cross-Book Odds Matrices ({arbData.eventBoards.length} events)
                     </h2>
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                          <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-stone-500 dark:text-zinc-400">
                             <th className="py-2.5 px-4 font-medium">Event</th>
                             <th className="py-2.5 px-3 font-medium">Books Quoted</th>
                             <th className="py-2.5 px-3 font-medium text-right">Benchmark No-Vig (Side A)</th>
@@ -685,9 +689,9 @@ export function LivePredictions({
                             <th className="py-2.5 px-4 font-medium text-right">Matrix</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                        <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                           {arbData.eventBoards.slice(0, 20).map((ev) => (
-                            <tr key={ev.eventId} className="hover:bg-stone-50/70 dark:hover:bg-zinc-900/40">
+                            <tr key={ev.eventId} className="hover:bg-stone-50/70 dark:hover:bg-white/[0.03] transition-colors">
                               <td className="py-2.5 px-4">
                                 <div className="font-medium text-stone-900 dark:text-zinc-100">
                                   {ev.eventName}
@@ -730,7 +734,7 @@ export function LivePredictions({
                                 <button
                                   type="button"
                                   onClick={() => setSelectedMatrix(ev)}
-                                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-stone-200 dark:border-zinc-800 text-stone-700 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800"
+                                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-stone-700 dark:text-zinc-200 hover:bg-stone-100 dark:hover:border-white/30 transition-colors"
                                 >
                                   <span>Inspect</span>
                                   <ArrowUpRight className="w-3 h-3" />
@@ -752,7 +756,7 @@ export function LivePredictions({
       {/* TAB 3: LIVE IN-PLAY & LATENCY */}
       {tab === 'live' && (
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-5">
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-white/[0.08]">
             <div>
               <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
                 Live In-Play Game State &amp; Latency Monitor
@@ -766,7 +770,7 @@ export function LivePredictions({
               type="button"
               onClick={() => void loadLive()}
               disabled={liveLoading}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-800"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${liveLoading ? 'animate-spin' : ''}`} />
               <span>Refresh 10s Feed</span>
@@ -774,17 +778,17 @@ export function LivePredictions({
           </div>
 
           {liveError && (
-            <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-4 text-xs text-rose-800 dark:text-rose-200">
+            <div className="rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-500/10 p-4 text-xs text-rose-800 dark:text-rose-200">
               {liveError}
             </div>
           )}
 
           {liveLoading ? (
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 text-xs text-stone-500 dark:text-zinc-400">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-6 text-xs text-stone-500 dark:text-zinc-400">
               Pulling live ESPN scoreboard &amp; play-by-play situations…
             </div>
           ) : liveGames.length === 0 ? (
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-8 text-center text-xs text-stone-500 dark:text-zinc-400">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-8 text-center text-xs text-stone-500 dark:text-zinc-400">
               No active or scheduled games returned for {sport.toUpperCase()} right now.
             </div>
           ) : (
@@ -792,7 +796,7 @@ export function LivePredictions({
               {liveGames.map((g) => (
                 <div
                   key={g.eventId}
-                  className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3"
+                  className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -823,7 +827,7 @@ export function LivePredictions({
                     <button
                       type="button"
                       onClick={() => void handleInspectLiveEvent(g)}
-                      className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-900 whitespace-nowrap shrink-0"
+                      className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
                     >
                       <span>Deep PBP</span>
                       <ArrowUpRight className="w-3 h-3" />
@@ -844,13 +848,13 @@ export function LivePredictions({
                   )}
 
                   {g.latencyWarning && (
-                    <div className="flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                    <div className="flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>{g.latencyWarning}</span>
                     </div>
                   )}
 
-                  <dl className="grid grid-cols-3 gap-2 pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 text-xs font-mono tabular-nums">
+                  <dl className="grid grid-cols-3 gap-2 pt-2.5 border-t border-stone-200/80 dark:border-white/[0.08] text-xs font-mono tabular-nums">
                     <div>
                       <dt className="text-stone-500 dark:text-zinc-400 font-sans">Odds Latency</dt>
                       <dd
@@ -898,7 +902,7 @@ export function LivePredictions({
       {/* TAB 4: PLAYER PROPS & SGP CORRELATION ENGINE */}
       {tab === 'props' && (
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-white/[0.08]">
             <div>
               <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
                 Player Props, Injury Risk &amp; SGP Correlation Lab
@@ -916,14 +920,14 @@ export function LivePredictions({
                   value={propSearch}
                   onChange={(e) => setPropSearch(e.target.value)}
                   placeholder="Filter player…"
-                  className="min-h-[36px] pl-8 pr-3 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-stone-900 dark:text-zinc-100"
+                  className="min-h-[36px] pl-8 pr-3 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] text-xs text-stone-900 dark:text-zinc-100"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => void loadProps()}
                 disabled={propsLoading}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${propsLoading ? 'animate-spin' : ''}`} />
                 <span>Reload</span>
@@ -932,7 +936,7 @@ export function LivePredictions({
           </div>
 
           {/* Interactive SGP Correlation Tax Calculator */}
-          <section className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-5 space-y-4">
+          <section className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-5 space-y-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-bold text-stone-950 dark:text-zinc-50">
@@ -958,7 +962,7 @@ export function LivePredictions({
                     },
                   ])
                 }
-                className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-900"
+                className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Leg</span>
@@ -977,7 +981,7 @@ export function LivePredictions({
                       )
                     }
                     aria-label={`Leg ${idx + 1} label`}
-                    className="sm:col-span-5 min-h-[36px] px-3 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs text-stone-900 dark:text-zinc-100"
+                    className="sm:col-span-5 min-h-[36px] px-3 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/60 dark:bg-[#06080D] text-xs text-stone-900 dark:text-zinc-100"
                   />
                   <select
                     value={leg.marketType || 'passing_yards'}
@@ -987,7 +991,7 @@ export function LivePredictions({
                       )
                     }
                     aria-label={`Leg ${idx + 1} market type`}
-                    className="sm:col-span-2 min-h-[36px] px-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs text-stone-800 dark:text-zinc-200"
+                    className="sm:col-span-2 min-h-[36px] px-2 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/60 dark:bg-[#06080D] text-xs text-stone-800 dark:text-zinc-200"
                   >
                     <option value="passing_yards">Passing Yds</option>
                     <option value="receiving_yards">Receiving Yds</option>
@@ -1011,7 +1015,7 @@ export function LivePredictions({
                       );
                     }}
                     aria-label={`Leg ${idx + 1} American odds`}
-                    className="sm:col-span-2 min-h-[36px] px-2.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs font-mono tabular-nums text-stone-900 dark:text-zinc-100"
+                    className="sm:col-span-2 min-h-[36px] px-2.5 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/60 dark:bg-[#06080D] text-xs font-mono tabular-nums text-stone-900 dark:text-zinc-100"
                   />
                   <select
                     value={leg.injuryStatus || 'ACTIVE'}
@@ -1025,7 +1029,7 @@ export function LivePredictions({
                       )
                     }
                     aria-label={`Leg ${idx + 1} injury status`}
-                    className="sm:col-span-2 min-h-[36px] px-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs text-stone-800 dark:text-zinc-200"
+                    className="sm:col-span-2 min-h-[36px] px-2 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/60 dark:bg-[#06080D] text-xs text-stone-800 dark:text-zinc-200"
                   >
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="PROBABLE">PROBABLE</option>
@@ -1049,7 +1053,7 @@ export function LivePredictions({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-stone-200/80 dark:border-zinc-800/80">
+            <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-stone-200/80 dark:border-white/[0.08]">
               <div>
                 <label className="block text-[11px] text-stone-500 dark:text-zinc-400">
                   Book Quoted SGP Decimal (optional)
@@ -1058,7 +1062,7 @@ export function LivePredictions({
                   type="text"
                   value={quotedSgpDec}
                   onChange={(e) => setQuotedSgpDec(e.target.value)}
-                  className="mt-1 min-h-[34px] w-36 px-2.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs font-mono tabular-nums"
+                  className="mt-1 min-h-[34px] w-36 px-2.5 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/60 dark:bg-[#06080D] text-xs font-mono tabular-nums"
                 />
               </div>
               <div>
@@ -1069,14 +1073,14 @@ export function LivePredictions({
                   type="text"
                   value={windKph}
                   onChange={(e) => setWindKph(e.target.value)}
-                  className="mt-1 min-h-[34px] w-28 px-2.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900 text-xs font-mono tabular-nums"
+                  className="mt-1 min-h-[34px] w-28 px-2.5 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/60 dark:bg-[#06080D] text-xs font-mono tabular-nums"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => void handleEvaluateSgp()}
                 disabled={sgpLoading}
-                className="min-h-[36px] px-4 py-1.5 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500"
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-700 dark:bg-[#B8FF01] text-white dark:text-[#06080D] text-xs font-bold hover:bg-emerald-800 dark:hover:bg-[#C8FF33] dark:shadow-[0_0_24px_rgba(184,255,1,0.22)] transition-colors whitespace-nowrap"
               >
                 {sgpLoading ? 'Evaluating…' : 'Calculate Correlation Tax'}
               </button>
@@ -1085,7 +1089,7 @@ export function LivePredictions({
             {sgpError && <p className="text-xs text-rose-700 dark:text-rose-400">{sgpError}</p>}
 
             {sgpResult && (
-              <div className="rounded-lg bg-stone-50 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 p-4 space-y-3 text-xs">
+              <div className="rounded-xl bg-stone-50 dark:bg-[#06080D] border border-stone-200 dark:border-white/[0.08] p-4 space-y-3 text-xs">
                 <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
                   <div>
                     <dt className="font-sans text-stone-500 dark:text-zinc-400">Uncorrelated Product</dt>
@@ -1155,8 +1159,8 @@ export function LivePredictions({
           {propsData && (
             <div className="space-y-4">
               {propsData.officialInjuries && propsData.officialInjuries.length > 0 && (
-                <section className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden">
-                  <div className="px-4 py-2.5 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <section className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-stone-900 dark:text-zinc-100">
                       Official League Injury &amp; Availability Alerts (Realtime Sports API)
                     </span>
@@ -1164,7 +1168,7 @@ export function LivePredictions({
                       {propsData.officialInjuries.length} active flags
                     </span>
                   </div>
-                  <div className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                  <div className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                     {propsData.officialInjuries.slice(0, 8).map((inj, idx) => (
                       <div
                         key={`${inj.playerId}-${idx}`}
@@ -1201,10 +1205,10 @@ export function LivePredictions({
                     : ''}
                 </p>
                 {propsError && <p className="text-xs text-rose-700 dark:text-rose-400">{propsError}</p>}
-                <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+                <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                      <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-stone-500 dark:text-zinc-400">
                         <th className="py-2.5 px-4 font-medium">Player / Team</th>
                         <th className="py-2.5 px-3 font-medium">Injury Status</th>
                         <th className="py-2.5 px-3 font-medium">Market / Book</th>
@@ -1213,7 +1217,7 @@ export function LivePredictions({
                         <th className="py-2.5 px-4 font-medium">Risk Flags</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                    <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                       {propsData.props.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-6 px-4 text-center text-stone-500 dark:text-zinc-400">
@@ -1293,7 +1297,7 @@ export function LivePredictions({
       {/* TAB 5: FUTURES & CROSS-VENUE DIVERGENCE */}
       {tab === 'futures' && (
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-5">
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-white/[0.08]">
             <div>
               <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
                 Futures &amp; Cross-Venue Prediction Market Divergence
@@ -1311,14 +1315,14 @@ export function LivePredictions({
                   value={futuresQuery}
                   onChange={(e) => setFuturesQuery(e.target.value)}
                   placeholder="Filter e.g. Super Bowl, Fed…"
-                  className="min-h-[36px] pl-8 pr-3 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-stone-900 dark:text-zinc-100"
+                  className="min-h-[36px] pl-8 pr-3 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] text-xs text-stone-900 dark:text-zinc-100"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => void loadFutures()}
                 disabled={futuresLoading}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${futuresLoading ? 'animate-spin' : ''}`} />
                 <span>Refresh Venues</span>
@@ -1327,21 +1331,21 @@ export function LivePredictions({
           </div>
 
           {futuresError && (
-            <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-4 text-xs text-rose-800 dark:text-rose-200">
+            <div className="rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-500/10 p-4 text-xs text-rose-800 dark:text-rose-200">
               {futuresError}
             </div>
           )}
 
           {futuresLoading ? (
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 text-xs text-stone-500 dark:text-zinc-400">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-6 text-xs text-stone-500 dark:text-zinc-400">
               Querying live Polymarket Gamma &amp; Kalshi order books…
             </div>
           ) : (
             futuresData && (
-              <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+              <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                    <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-stone-500 dark:text-zinc-400">
                       <th className="py-2.5 px-4 font-medium">Contract / Market</th>
                       <th className="py-2.5 px-3 font-medium text-right">Baseline / Book</th>
                       <th className="py-2.5 px-3 font-medium text-right">Polymarket</th>
@@ -1351,7 +1355,7 @@ export function LivePredictions({
                       <th className="py-2.5 px-4 font-medium text-right">Venues</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                  <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                     {futuresData.markets.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="py-6 px-4 text-center text-stone-500 dark:text-zinc-400">
@@ -1360,7 +1364,7 @@ export function LivePredictions({
                       </tr>
                     ) : (
                       futuresData.markets.map((m) => (
-                        <tr key={m.id} className="hover:bg-stone-50/70 dark:hover:bg-zinc-900/40">
+                        <tr key={m.id} className="hover:bg-stone-50/70 dark:hover:bg-white/[0.03] transition-colors">
                           <td className="py-3 px-4 max-w-[340px]">
                             <div className="font-medium text-stone-900 dark:text-zinc-100">
                               {m.eventTitle}
@@ -1430,19 +1434,19 @@ export function LivePredictions({
       {/* Cross-Book Matrix Slide-Over Drawer */}
       {selectedMatrix && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           onClick={() => setSelectedMatrix(null)}
         >
           <div
-            className="w-full max-w-xl bg-white dark:bg-zinc-950 border-l border-stone-200 dark:border-zinc-800 h-full overflow-y-auto p-6 space-y-5"
+            className="w-full max-w-xl bg-white dark:bg-[#06080D] border-l border-stone-200 dark:border-white/[0.08] h-full overflow-y-auto p-6 space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-200 dark:border-zinc-800">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-200 dark:border-white/[0.08]">
               <div>
-                <p className="text-xs text-stone-500 dark:text-zinc-400">{selectedMatrix.league}</p>
-                <h2 className="font-display text-lg font-bold text-stone-950 dark:text-zinc-50">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-stone-500 dark:text-[#B8FF01]">{selectedMatrix.league}</p>
+                <h2 className="font-display text-lg font-bold text-stone-950 dark:text-white">
                   {selectedMatrix.eventName}
                 </h2>
               </div>
@@ -1450,26 +1454,26 @@ export function LivePredictions({
                 type="button"
                 onClick={() => setSelectedMatrix(null)}
                 aria-label="Close odds matrix"
-                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-zinc-800"
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-stone-500 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-white/[0.06] hover:text-stone-900 dark:hover:text-white transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 overflow-x-auto">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-900 text-stone-500 dark:text-zinc-400">
+                  <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50 dark:bg-[#06080D]/80 text-stone-500 dark:text-zinc-400">
                     <th className="py-2 px-3 font-medium">Book</th>
                     <th className="py-2 px-3 font-medium text-right">Moneyline (H/A)</th>
                     <th className="py-2 px-3 font-medium text-right">Spread</th>
                     <th className="py-2 px-3 font-medium text-right">Total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80 font-mono tabular-nums">
+                <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08] font-mono tabular-nums">
                   {selectedMatrix.books.map((b) => (
                     <tr key={b.book}>
-                      <td className="py-2.5 px-3 font-sans font-medium text-stone-900 dark:text-zinc-100">
+                      <td className="py-2.5 px-3 font-sans font-medium text-stone-900 dark:text-white">
                         {BOOK_LABELS[b.book]}
                       </td>
                       <td className="py-2.5 px-3 text-right">
@@ -1493,15 +1497,15 @@ export function LivePredictions({
 
             {selectedMatrix.books.some((b) => b.segments && (b.segments.q1 || b.segments.h1 || b.segments.f5 || b.segments.overtime)) && (
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                <h3 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                   Segment Lines (1Q / 1H / F5 / OT)
                 </h3>
-                <div className="rounded-xl border border-stone-200 dark:border-zinc-800 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs font-mono tabular-nums">
+                <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08] text-xs font-mono tabular-nums">
                   {selectedMatrix.books
                     .filter((b) => b.segments && (b.segments.q1 || b.segments.h1 || b.segments.f5 || b.segments.overtime))
                     .map((b) => (
-                      <div key={`${b.book}-seg`} className="px-3 py-2 space-y-0.5">
-                        <div className="font-sans font-medium text-stone-900 dark:text-zinc-100">
+                      <div key={`${b.book}-seg`} className="px-3.5 py-2.5 space-y-0.5">
+                        <div className="font-sans font-medium text-stone-900 dark:text-white">
                           {BOOK_LABELS[b.book]}
                         </div>
                         <div className="text-[11px] text-stone-600 dark:text-zinc-400 flex flex-wrap gap-x-3 gap-y-0.5">
@@ -1547,7 +1551,7 @@ export function LivePredictions({
                 setSelectedMatrix(null);
                 onAskPrompt(`Line shop ${evName} across all responding books and flag best price, sharp edge, and any middles.`, dom);
               }}
-              className="w-full min-h-[40px] rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500"
+              className="w-full min-h-[44px] rounded-xl bg-emerald-700 dark:bg-[#B8FF01] text-white dark:text-[#06080D] text-xs font-bold hover:bg-emerald-800 dark:hover:bg-[#C8FF33] dark:shadow-[0_0_24px_rgba(184,255,1,0.22)] transition-colors whitespace-nowrap"
             >
               Audit {selectedMatrix.eventName} in Trading Desk
             </button>
@@ -1558,21 +1562,21 @@ export function LivePredictions({
       {/* Live Deep Play-by-Play Modal Drawer */}
       {(liveDetail || liveDetailLoading) && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           onClick={() => setLiveDetail(null)}
         >
           <div
-            className="w-full max-w-xl bg-white dark:bg-zinc-950 border-l border-stone-200 dark:border-zinc-800 h-full overflow-y-auto p-6 space-y-5"
+            className="w-full max-w-xl bg-white dark:bg-[#06080D] border-l border-stone-200 dark:border-white/[0.08] h-full overflow-y-auto p-6 space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-200 dark:border-zinc-800">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-200 dark:border-white/[0.08]">
               <div>
-                <p className="text-xs text-stone-500 dark:text-zinc-400">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-stone-500 dark:text-[#B8FF01]">
                   {liveDetail?.league || 'Live In-Play'}
                 </p>
-                <h2 className="font-display text-lg font-bold text-stone-950 dark:text-zinc-50">
+                <h2 className="font-display text-lg font-bold text-stone-950 dark:text-white">
                   {liveDetail?.eventName || 'Loading live play-by-play…'}
                 </h2>
               </div>
@@ -1580,18 +1584,18 @@ export function LivePredictions({
                 type="button"
                 onClick={() => setLiveDetail(null)}
                 aria-label="Close live event inspector"
-                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-zinc-800"
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-stone-500 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-white/[0.06] hover:text-stone-900 dark:hover:text-white transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {liveDetailLoading || !liveDetail ? (
-              <p className="text-xs text-stone-500 dark:text-zinc-400">Fetching ESPN /summary play-by-play…</p>
+              <p className="text-xs font-mono text-stone-500 dark:text-zinc-400">Fetching ESPN /summary play-by-play…</p>
             ) : (
               <div className="space-y-4 text-xs">
-                <div className="p-4 rounded-xl bg-stone-50 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 space-y-2">
-                  <div className="font-mono tabular-nums text-base font-bold text-stone-950 dark:text-zinc-50">
+                <div className="p-4 rounded-2xl bg-stone-50 dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.08] space-y-2">
+                  <div className="font-mono tabular-nums text-base font-bold text-stone-950 dark:text-white">
                     {liveDetail.liveState.awayTeam} {liveDetail.liveState.awayScore ?? 0} –{' '}
                     {liveDetail.liveState.homeTeam} {liveDetail.liveState.homeScore ?? 0}
                   </div>
@@ -1607,15 +1611,15 @@ export function LivePredictions({
                 </div>
 
                 {liveDetail.liveState.latencyWarning && (
-                  <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-900 dark:text-amber-200">
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/40 font-mono text-amber-900 dark:text-amber-200">
                     {liveDetail.liveState.latencyWarning}
                   </div>
                 )}
 
-                <dl className="grid grid-cols-3 gap-3 font-mono tabular-nums border-y border-stone-200 dark:border-zinc-800 py-3">
+                <dl className="grid grid-cols-3 gap-3 font-mono tabular-nums border-y border-stone-200 dark:border-white/[0.08] py-3">
                   <div>
                     <dt className="font-sans text-stone-500 dark:text-zinc-400">Odds Latency</dt>
-                    <dd className="font-semibold mt-0.5">
+                    <dd className="font-semibold text-stone-900 dark:text-white mt-0.5">
                       {liveDetail.liveState.oddsLatencyMs != null
                         ? `${(liveDetail.liveState.oddsLatencyMs / 1000).toFixed(1)}s`
                         : 'N/A'}
@@ -1623,13 +1627,13 @@ export function LivePredictions({
                   </div>
                   <div>
                     <dt className="font-sans text-stone-500 dark:text-zinc-400">Pace Proj. Total</dt>
-                    <dd className="font-semibold mt-0.5">
+                    <dd className="font-semibold text-stone-900 dark:text-white mt-0.5">
                       {liveDetail.liveState.paceAdjustedTotal ?? '—'}
                     </dd>
                   </div>
                   <div>
                     <dt className="font-sans text-stone-500 dark:text-zinc-400">Divergence</dt>
-                    <dd className="font-semibold mt-0.5">
+                    <dd className="font-semibold text-stone-900 dark:text-white mt-0.5">
                       {liveDetail.liveState.totalDivergencePts != null
                         ? `${liveDetail.liveState.totalDivergencePts > 0 ? '+' : ''}${liveDetail.liveState.totalDivergencePts} pts`
                         : '—'}
@@ -1649,7 +1653,7 @@ export function LivePredictions({
                       dom
                     );
                   }}
-                  className="w-full min-h-[40px] rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500"
+                  className="w-full min-h-[44px] rounded-xl bg-emerald-700 dark:bg-[#B8FF01] text-white dark:text-[#06080D] font-bold hover:bg-emerald-800 dark:hover:bg-[#C8FF33] dark:shadow-[0_0_24px_rgba(184,255,1,0.22)] transition-colors whitespace-nowrap"
                 >
                   Run Live Latency Audit in Desk
                 </button>

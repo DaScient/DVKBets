@@ -37,17 +37,21 @@ export type StripePublishableKeyStatus =
 
 export type StripeSecretKeyStatus = 'ok' | 'missing' | 'invalid_format';
 
+function normalizeEnvKeyValue(value: string | undefined | null): string {
+  return (value || '').trim().replace(/^['"]|['"]$/g, '').trim();
+}
+
 function isValidStripePublishableKey(value: string): boolean {
-  return /^pk_(?:test|live)_[A-Za-z0-9]+/.test(value.trim());
+  return /^pk_(?:test|live)_[A-Za-z0-9]+/.test(normalizeEnvKeyValue(value));
 }
 
 function isValidStripeSecretKey(value: string): boolean {
-  const trimmed = value.trim();
+  const trimmed = normalizeEnvKeyValue(value);
   return /^sk_(?:test|live)_[A-Za-z0-9]+/.test(trimmed) || /^rk_(?:test|live)_[A-Za-z0-9]+/.test(trimmed);
 }
 
 function getStripeClient(): Stripe | null {
-  const secretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+  const secretKey = normalizeEnvKeyValue(process.env.STRIPE_SECRET_KEY);
   if (!secretKey || !isValidStripeSecretKey(secretKey)) return null;
   if (!cachedStripe || cachedStripeKey !== secretKey) {
     cachedStripe = new Stripe(secretKey);
@@ -757,8 +761,8 @@ export interface PublicBillingConfig {
 
 export function resolvePublicBillingConfig(): PublicBillingConfig {
   const pubCandidates = [
-    (process.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim(),
-    (process.env.STRIPE_PUBLISHABLE_KEY || '').trim(),
+    normalizeEnvKeyValue(process.env.VITE_STRIPE_PUBLISHABLE_KEY),
+    normalizeEnvKeyValue(process.env.STRIPE_PUBLISHABLE_KEY),
   ].filter(Boolean);
 
   const validStripePub = pubCandidates.find((c) => isValidStripePublishableKey(c)) || '';
@@ -776,7 +780,7 @@ export function resolvePublicBillingConfig(): PublicBillingConfig {
     }
   }
 
-  const rawSecret = (process.env.STRIPE_SECRET_KEY || '').trim();
+  const rawSecret = normalizeEnvKeyValue(process.env.STRIPE_SECRET_KEY);
   const stripeServerConfigured = isValidStripeSecretKey(rawSecret);
   const stripeSecretKeyStatus: StripeSecretKeyStatus = stripeServerConfigured
     ? 'ok'
@@ -906,7 +910,7 @@ export function registerBillingRoutes(app: Express): void {
 
       const stripe = getStripeClient();
       if (!stripe) {
-        const rawSecret = (process.env.STRIPE_SECRET_KEY || '').trim();
+        const rawSecret = normalizeEnvKeyValue(process.env.STRIPE_SECRET_KEY);
         res.status(503).json({
           ok: false,
           error: rawSecret

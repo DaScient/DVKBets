@@ -230,7 +230,7 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen bg-[#090A0C] text-[#9CA3AF] flex items-center justify-center font-mono text-xs">
+      <div className="min-h-screen bg-[#06080D] text-zinc-400 flex items-center justify-center font-mono text-xs selection:bg-[#B8FF01] selection:text-[#06080D]">
         Verifying cryptographic session…
       </div>
     );
@@ -247,42 +247,43 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#090A0C] text-[#F3F4F6] flex flex-col">
+    <div className="min-h-screen bg-[#06080D] text-[#F4F6FA] flex flex-col selection:bg-[#B8FF01] selection:text-[#06080D]">
       {/* Top Telemetry Bar */}
-      <header className="border-b border-white/[0.08] bg-[#0E1014]">
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#06080D]/90 backdrop-blur-md">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <button
               type="button"
               onClick={onExitPortal}
-              className="inline-flex items-center gap-1.5 text-xs font-mono text-[#9CA3AF] hover:text-[#F3F4F6] whitespace-nowrap shrink-0"
+              className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400 hover:text-white whitespace-nowrap shrink-0 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>DESK</span>
             </button>
             <div className="h-4 w-px bg-white/[0.08]" />
             <div className="flex items-center gap-2.5 truncate">
-              <ShieldCheck className="w-4 h-4 text-[#10B981] shrink-0" />
-              <span className="font-display text-sm font-semibold tracking-tight text-[#F3F4F6] whitespace-nowrap">
-                DVKBets RL &amp; GBDT Command Center
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-display text-sm font-bold tracking-tight text-white whitespace-nowrap">
+                DVKbets<sup className="text-[#B8FF01] ml-0.5 text-[10px]">™</sup> RL &amp; GBDT Command Center
               </span>
-              <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] text-[10px] font-mono font-semibold whitespace-nowrap shrink-0">
+              <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-[11px] font-mono font-semibold whitespace-nowrap shrink-0">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 OPERATOR BYPASS: ALL TIERS UNLOCKED
               </span>
               {summary?.provenance && (
                 <span
                   title={summary.provenance.detail}
-                  className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                  className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
                     summary.provenance.sourceBadge === 'LIVE SETTLED LOGS'
-                      ? 'border-[#10B981]/40 bg-[#10B981]/10 text-[#10B981]'
-                      : 'border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#F59E0B]'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
                   }`}
                 >
                   <span>{summary.provenance.sourceBadge}</span>
-                  <span className="text-[#9CA3AF]">·</span>
+                  <span className="text-zinc-400">·</span>
                   <span>{summary.provenance.totalClaims} CLAIMS</span>
                   {(summary.provenance.liveSettledCount > 0 || summary.provenance.workerReplayCount > 0) && (
-                    <span className="text-[#9CA3AF]">
+                    <span className="text-zinc-400">
                       ({summary.provenance.liveSettledCount}L/{summary.provenance.workerReplayCount}W)
                     </span>
                   )}
@@ -300,10 +301,10 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
                   key={s}
                   type="button"
                   onClick={() => setSport(s)}
-                  className={`h-8 px-2.5 rounded text-xs font-mono whitespace-nowrap shrink-0 transition-colors ${
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-[#F3F4F6] text-[#090A0C] font-semibold'
-                      : 'text-[#9CA3AF] hover:text-[#F3F4F6] hover:bg-white/[0.04]'
+                      ? 'bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] font-bold shadow-[0_0_20px_rgba(184,255,1,0.18)]'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
                   }`}
                 >
                   {s}
@@ -315,7 +316,7 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="h-8 px-3 inline-flex items-center gap-1.5 border border-white/[0.08] hover:border-white/25 rounded text-xs font-mono text-[#9CA3AF] hover:text-[#F3F4F6] whitespace-nowrap shrink-0"
+            className="min-h-[36px] px-3 inline-flex items-center gap-1.5 bg-[#0E131F] border border-white/15 hover:border-white/30 rounded-xl text-xs font-mono text-zinc-300 hover:text-white whitespace-nowrap shrink-0 transition-colors"
           >
             <LogOut className="w-3 h-3" />
             <span>Lock</span>
@@ -324,7 +325,7 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
       </header>
 
       {/* Sub-ribbon: Model Switcher & Live KPI Telemetry */}
-      <div className="border-b border-white/[0.08] bg-[#090A0C]">
+      <div className="border-b border-white/[0.08] bg-[#06080D]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {ADAPTIVE_AGENTS.map((ag) => {
@@ -335,10 +336,10 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
                   type="button"
                   onClick={() => setSelectedAgentId(ag.id)}
                   title={ag.architecture}
-                  className={`h-8 px-2.5 rounded text-xs font-mono whitespace-nowrap shrink-0 border transition-colors ${
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 border transition-colors ${
                     active
-                      ? 'border-[#10B981] bg-[#10B981]/10 text-[#10B981]'
-                      : 'border-white/[0.08] bg-[#0E1014] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                      ? 'border-[#B8FF01]/50 bg-[#B8FF01]/10 text-[#B8FF01] font-semibold'
+                      : 'border-white/[0.08] bg-[#0E131F] text-zinc-400 hover:text-white hover:border-white/20'
                   }`}
                 >
                   {ag.label}
@@ -348,30 +349,30 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
           </div>
 
           {selectedAgent && (
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tabular-nums text-[#9CA3AF]">
+            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tabular-nums text-zinc-400">
               <span>
                 NET{' '}
-                <strong className={selectedAgent.netProfitPct >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
+                <strong className={selectedAgent.netProfitPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                   {selectedAgent.netProfitPct >= 0 ? '+' : ''}
                   {selectedAgent.netProfitPct.toFixed(2)}%
                 </strong>
               </span>
               <span>
-                SHARPE <strong className="text-[#F3F4F6]">{selectedAgent.sharpeRatio.toFixed(2)}</strong>
+                SHARPE <strong className="text-white">{selectedAgent.sharpeRatio.toFixed(2)}</strong>
               </span>
               <span>
                 CLV{' '}
-                <strong className={selectedAgent.meanClvPct >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
+                <strong className={selectedAgent.meanClvPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                   {selectedAgent.meanClvPct >= 0 ? '+' : ''}
                   {selectedAgent.meanClvPct.toFixed(2)}%
                 </strong>
               </span>
               <span>
-                ECE <strong className="text-[#F3F4F6]">{selectedAgent.ece.toFixed(4)}</strong>
+                ECE <strong className="text-white">{selectedAgent.ece.toFixed(4)}</strong>
               </span>
               <span>
                 WILCOXON p{' '}
-                <strong className={selectedAgent.passesStatGate ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
+                <strong className={selectedAgent.passesStatGate ? 'text-emerald-400' : 'text-[#FFB800]'}>
                   {selectedAgent.worstBaselinePValue.toFixed(4)}
                 </strong>
               </span>
@@ -381,15 +382,15 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
       </div>
 
       {/* Main Command Center Grid */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
         {loadError && (
-          <div className="p-3 bg-[#EF4444]/10 border border-[#EF4444]/30 rounded text-xs font-mono text-[#EF4444]">
+          <div className="p-3 bg-amber-500/10 border border-amber-500/40 rounded-lg text-xs font-mono text-amber-200">
             {loadError}
           </div>
         )}
 
         {loadingState && !summary ? (
-          <div className="p-12 text-center text-xs font-mono text-[#9CA3AF]">
+          <div className="p-12 text-center text-xs font-mono text-zinc-400">
             Running chronological {sport} replay buffer &amp; Top-20% distillation…
           </div>
         ) : summary ? (

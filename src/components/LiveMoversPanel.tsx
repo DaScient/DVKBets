@@ -21,7 +21,7 @@ function statusMeta(status: MoversStreamState['status']): {
     case 'live':
       return {
         label: 'Live stream connected',
-        dotClass: 'bg-emerald-600 dark:bg-emerald-400',
+        dotClass: 'bg-emerald-600 dark:bg-emerald-400 animate-pulse',
         textClass: 'text-emerald-700 dark:text-emerald-400',
       };
     case 'connecting':
@@ -75,9 +75,9 @@ export function LiveMoversPanel({
 
   return (
     <section aria-label="Live market movers stream" className="w-full">
-      <div className="flex items-center justify-between gap-3 pb-3 border-b border-stone-200 dark:border-zinc-800">
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-stone-200 dark:border-white/[0.08]">
         <div className="min-w-0">
-          <h2 className="font-display text-base font-bold text-stone-950 dark:text-zinc-50">
+          <h2 className="font-display text-base font-bold text-stone-950 dark:text-white">
             Live Movers
           </h2>
           {/* Real SSE stream connection state paired with explicit text */}
@@ -105,7 +105,7 @@ export function LiveMoversPanel({
             type="button"
             onClick={stream.togglePause}
             aria-label={stream.paused ? 'Resume live stream' : 'Pause live stream'}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-600 dark:text-zinc-300 hover:bg-stone-200/70 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-600 dark:text-zinc-300 hover:bg-stone-200/70 dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-[#B8FF01]"
           >
             {stream.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
           </button>
@@ -113,7 +113,7 @@ export function LiveMoversPanel({
             type="button"
             onClick={stream.reconnect}
             aria-label="Reconnect live stream"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-600 dark:text-zinc-300 hover:bg-stone-200/70 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-600 dark:text-zinc-300 hover:bg-stone-200/70 dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-[#B8FF01]"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -135,7 +135,7 @@ export function LiveMoversPanel({
           </p>
         </div>
       ) : (
-        <ul className="divide-y divide-stone-200 dark:divide-zinc-800/90">
+        <ul className="divide-y divide-stone-200 dark:divide-white/[0.08]">
           {stream.movers.map((mover) => {
             const isActive = selectedId === mover.id;
             const delta = mover.confidenceDelta ?? 0;
@@ -169,10 +169,10 @@ export function LiveMoversPanel({
                 <button
                   type="button"
                   onClick={() => onSelectMover(mover)}
-                  className={`w-full text-left flex items-center gap-3 py-3.5 px-2 -mx-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                  className={`w-full text-left flex items-center gap-3 py-3.5 px-2.5 -mx-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-[#B8FF01] ${
                     isActive
-                      ? 'bg-stone-200/70 dark:bg-zinc-800/80'
-                      : 'hover:bg-stone-100 dark:hover:bg-zinc-900'
+                      ? 'bg-stone-200/70 dark:bg-[#06080D] dark:border dark:border-[#B8FF01]/35'
+                      : 'hover:bg-stone-100 dark:hover:bg-[#06080D]/60'
                   }`}
                 >
                   <div className="w-11 shrink-0 text-left">
@@ -247,7 +247,7 @@ export function LiveMoversPanel({
         </ul>
       )}
 
-      <p className="mt-3 pt-3 border-t border-stone-200 dark:border-zinc-800 text-xs text-stone-500 dark:text-zinc-400">
+      <p className="mt-3 pt-3 border-t border-stone-200 dark:border-white/[0.08] text-xs text-stone-500 dark:text-zinc-400">
         Updates every 20 seconds via post-gate Server-Sent Events (calibrated probabilities &amp; refusal gates enforced).
       </p>
     </section>

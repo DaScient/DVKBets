@@ -57,7 +57,7 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = '#090A0C';
+    ctx.fillStyle = '#06080D';
     ctx.fillRect(0, 0, width, height);
 
     // Subtle 1px structural grid lines
@@ -83,7 +83,7 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
       const barWidthMax = width * 0.44;
 
       ctx.font = '10px "IBM Plex Mono", monospace';
-      ctx.fillStyle = '#9CA3AF';
+      ctx.fillStyle = '#A1A1AA';
       ctx.fillText('TOP-20% DISTILLED SPLIT F-SCORES', barStartX, 20);
 
       const maxF = Math.max(1, ...features.map((f) => f.fScore));
@@ -92,37 +92,37 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
         const ratio = feat.fScore / maxF;
         ctx.fillStyle = 'rgba(255,255,255,0.06)';
         ctx.fillRect(barStartX, y + 4, barWidthMax, 8);
-        ctx.fillStyle = idx === 0 ? '#10B981' : idx < 3 ? '#F3F4F6' : '#9CA3AF';
+        ctx.fillStyle = idx === 0 ? '#B8FF01' : idx < 3 ? '#F4F6FA' : '#A1A1AA';
         ctx.fillRect(barStartX, y + 4, Math.max(2, barWidthMax * ratio), 8);
 
-        ctx.fillStyle = '#F3F4F6';
+        ctx.fillStyle = '#F4F6FA';
         ctx.fillText(feat.feature, barStartX, y + 1);
-        ctx.fillStyle = '#9CA3AF';
+        ctx.fillStyle = '#A1A1AA';
         const label = `F=${feat.fScore} (${feat.normalizedPct.toFixed(1)}%)`;
         ctx.fillText(label, barStartX + barWidthMax + 8, y + 11);
       });
 
       // Right pane: Tree ensemble early stopping + Class-1 vs Class-0 probability gate
       const rightX = width * 0.64;
-      ctx.fillStyle = '#9CA3AF';
+      ctx.fillStyle = '#A1A1AA';
       ctx.fillText('ENSEMBLE MARGIN & GATE', rightX, 20);
 
       const { pBack, pLay, pAbstain } = resolveCanvasActionProbs(latestAudit);
       const tiers: Array<{ label: string; value: number; color: string }> = [
-        { label: 'CLASS-1 BACK', value: pBack, color: '#10B981' },
-        { label: 'CLASS-0 LAY', value: pLay, color: '#EF4444' },
-        { label: 'ABSTAIN / NO-BET', value: pAbstain, color: '#F59E0B' },
+        { label: 'CLASS-1 BACK', value: pBack, color: '#B8FF01' },
+        { label: 'CLASS-0 LAY', value: pLay, color: '#FB7185' },
+        { label: 'ABSTAIN / NO-BET', value: pAbstain, color: '#FFB800' },
         {
           label: 'EARLY-STOP HORIZON',
           value: Math.min(1, (agent.earlyStoppedRound ?? 12) / 42),
-          color: '#F3F4F6',
+          color: '#F4F6FA',
         },
       ];
 
       tiers.forEach((t, idx) => {
         const y = 40 + idx * 42;
         const bw = Math.max(80, width - rightX - 20);
-        ctx.fillStyle = '#9CA3AF';
+        ctx.fillStyle = '#A1A1AA';
         ctx.fillText(`${t.label}: ${(t.value * 100).toFixed(1)}%`, rightX, y);
         ctx.fillStyle = 'rgba(255,255,255,0.06)';
         ctx.fillRect(rightX, y + 8, bw, 10);
@@ -152,7 +152,7 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
     const col3X = width * 0.78;
 
     ctx.font = '10px "IBM Plex Mono", monospace';
-    ctx.fillStyle = '#9CA3AF';
+    ctx.fillStyle = '#A1A1AA';
     ctx.fillText('STATE VECTOR s_t', 14, 18);
     ctx.fillText('ACTOR POLICY θ', col2X - 36, 18);
     ctx.fillText('JOINT ACTION a_t', col3X - 24, 18);
@@ -174,25 +174,25 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
         ctx.lineTo(col2X - 10, hn.y);
         ctx.strokeStyle =
           wVal >= 0
-            ? `rgba(16, 185, 129, ${(0.14 + mag * 0.65).toFixed(2)})`
-            : `rgba(239, 68, 68, ${(0.14 + mag * 0.65).toFixed(2)})`;
+            ? `rgba(184, 255, 1, ${(0.14 + mag * 0.65).toFixed(2)})`
+            : `rgba(251, 113, 133, ${(0.14 + mag * 0.65).toFixed(2)})`;
         ctx.lineWidth = 0.8 + mag * 1.8;
         ctx.stroke();
       });
 
       // State node dot + label
-      ctx.fillStyle = wVal >= 0 ? '#10B981' : '#EF4444';
+      ctx.fillStyle = wVal >= 0 ? '#B8FF01' : '#FB7185';
       ctx.fillRect(col1X - 3, y1 - 3, 6, 6);
-      ctx.fillStyle = '#9CA3AF';
+      ctx.fillStyle = '#A1A1AA';
       ctx.fillText(`${lbl} (${wVal.toFixed(1)})`, col1X + 12, y1 + 3);
     });
 
     const { pBack, pLay, pAbstain } = resolveCanvasActionProbs(latestAudit);
     const activeSide = latestAudit?.agentAction.side ?? 'ABSTAIN';
     const actionNodes = [
-      { side: 'BACK', y: height * 0.28, prob: pBack, color: '#10B981' },
-      { side: 'LAY_FADE', y: height * 0.52, prob: pLay, color: '#EF4444' },
-      { side: 'ABSTAIN', y: height * 0.76, prob: pAbstain, color: '#F59E0B' },
+      { side: 'BACK', y: height * 0.28, prob: pBack, color: '#B8FF01' },
+      { side: 'LAY_FADE', y: height * 0.52, prob: pLay, color: '#FB7185' },
+      { side: 'ABSTAIN', y: height * 0.76, prob: pAbstain, color: '#FFB800' },
     ];
 
     hiddenNodes.forEach((hn) => {
@@ -206,20 +206,20 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
         ctx.stroke();
       });
 
-      ctx.fillStyle = '#0E1014';
+      ctx.fillStyle = '#0E131F';
       ctx.fillRect(col2X - 14, hn.y - 12, 28, 24);
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 1;
       ctx.strokeRect(col2X - 14, hn.y - 12, 28, 24);
-      ctx.fillStyle = '#F3F4F6';
+      ctx.fillStyle = '#F4F6FA';
       ctx.fillText(hn.label.slice(0, 5), col2X - 11, hn.y + 3);
     });
 
     actionNodes.forEach((an) => {
       const isSelected = activeSide === an.side;
-      ctx.fillStyle = isSelected ? an.color : '#4B5563';
+      ctx.fillStyle = isSelected ? an.color : '#52525B';
       ctx.fillRect(col3X - 5, an.y - 5, 10, 10);
-      ctx.fillStyle = isSelected ? '#F3F4F6' : '#9CA3AF';
+      ctx.fillStyle = isSelected ? '#FFFFFF' : '#A1A1AA';
       const tierStr = isSelected && latestAudit ? ` · ${latestAudit.agentAction.stakeTier}x` : '';
       ctx.fillText(`${an.side} ${(an.prob * 100).toFixed(0)}%${tierStr}`, col3X + 12, an.y + 3);
     });
@@ -228,28 +228,28 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
   if (!agent) return null;
 
   return (
-    <section className="bg-[#0E1014] border border-white/[0.08] rounded-md p-4">
+    <section className="bg-[#0E131F] border border-white/[0.08] rounded-2xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
         <div>
-          <h2 className="text-xs font-mono uppercase tracking-wider text-[#F3F4F6]">
+          <h2 className="text-[11px] font-mono uppercase tracking-wider text-white font-semibold">
             {isGbdt ? 'XGB-DISTILL Boosted Horizon & F-Score Attribution' : `${agent.agentId} Actor-Critic Policy Graph`}
           </h2>
-          <p className="text-[11px] font-mono text-[#9CA3AF] mt-0.5 tabular-nums">
+          <p className="text-[11px] font-mono text-zinc-400 mt-0.5 tabular-nums">
             {isGbdt
               ? `Early-stopped round ${agent.earlyStoppedRound ?? 0} · Val LogLoss ${(agent.validationLogLoss ?? 0).toFixed(4)} · Top-20% Filtered`
               : `Last TD error δ_t = ${(agent.lastTdError ?? 0).toFixed(4)} · Class-1 BACK F1 = ${agent.confusion.class1Back.f1.toFixed(3)}`}
           </p>
         </div>
 
-        <div className="flex items-center gap-4 text-[11px] font-mono text-[#9CA3AF] tabular-nums">
+        <div className="flex items-center gap-4 text-[11px] font-mono text-zinc-400 tabular-nums">
           <span>
-            BACK <strong className="text-[#10B981]">{agent.backCount}</strong>
+            BACK <strong className="text-emerald-400">{agent.backCount}</strong>
           </span>
           <span>
-            LAY <strong className="text-[#EF4444]">{agent.layFadeCount}</strong>
+            LAY <strong className="text-rose-400">{agent.layFadeCount}</strong>
           </span>
           <span>
-            ABSTAIN <strong className="text-[#F59E0B]">{agent.abstainCount}</strong>
+            ABSTAIN <strong className="text-[#FFB800]">{agent.abstainCount}</strong>
           </span>
         </div>
       </div>
@@ -257,7 +257,7 @@ export function RlExecutionCanvas({ agent, latestAudit }: RlExecutionCanvasProps
       <div className="mt-3">
         <canvas
           ref={canvasRef}
-          className="w-full h-[220px] block rounded border border-white/[0.06]"
+          className="w-full h-[220px] block rounded-xl border border-white/[0.08]"
         />
       </div>
     </section>

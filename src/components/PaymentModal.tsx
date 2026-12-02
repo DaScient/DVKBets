@@ -335,12 +335,12 @@ export function PaymentModal({
 
         {/* Plan / 1-Pack -> 3-Pack Upsell Bar */}
         {!completionInfo && (
-          <div className="px-5 py-3 border-b border-white/[0.08] bg-[#090D16] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="px-5 py-3 border-b border-white/[0.08] bg-[#06080D] flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setActivePlan('clubhouse_weekly')}
-                className={`min-h-[30px] px-2.5 py-1 rounded-lg font-mono text-[11px] border transition-colors ${
+                className={`min-h-[36px] px-2.5 py-1 rounded-lg font-mono text-[11px] border whitespace-nowrap transition-colors ${
                   activePlan === 'clubhouse_weekly'
                     ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200 font-semibold'
                     : 'border-white/10 text-zinc-400 hover:text-white'
@@ -351,7 +351,7 @@ export function PaymentModal({
               <button
                 type="button"
                 onClick={() => setActivePlan(isSharpPlan ? activePlan : 'sharp_3')}
-                className={`min-h-[30px] px-2.5 py-1 rounded-lg font-mono text-[11px] border transition-colors ${
+                className={`min-h-[36px] px-2.5 py-1 rounded-lg font-mono text-[11px] border whitespace-nowrap transition-colors ${
                   isSharpPlan
                     ? 'border-[#B8FF01] bg-[#B8FF01]/15 text-[#B8FF01] font-semibold'
                     : 'border-white/10 text-zinc-400 hover:text-white'
@@ -362,7 +362,7 @@ export function PaymentModal({
               <button
                 type="button"
                 onClick={() => setActivePlan(isApexPlan ? activePlan : 'apex_3')}
-                className={`min-h-[30px] px-2.5 py-1 rounded-lg font-mono text-[11px] border transition-colors ${
+                className={`min-h-[36px] px-2.5 py-1 rounded-lg font-mono text-[11px] border whitespace-nowrap transition-colors ${
                   isApexPlan
                     ? 'border-[#FFB800] bg-[#FFB800]/15 text-[#FFB800] font-semibold'
                     : 'border-white/10 text-zinc-400 hover:text-white'
@@ -373,11 +373,11 @@ export function PaymentModal({
             </div>
 
             {isSharpPlan && (
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-[#06080D] border border-white/10 font-mono text-[11px]">
+              <div className="inline-flex items-center p-1 rounded-xl bg-[#0E131F] border border-white/[0.08] font-mono text-[11px]">
                 <button
                   type="button"
                   onClick={() => setActivePlan('sharp_1')}
-                  className={`px-2.5 py-1 rounded-md transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors ${
                     activePlan === 'sharp_1'
                       ? 'bg-[#B8FF01] text-[#06080D] font-bold'
                       : 'text-zinc-400 hover:text-white'
@@ -388,7 +388,7 @@ export function PaymentModal({
                 <button
                   type="button"
                   onClick={() => setActivePlan('sharp_3')}
-                  className={`px-2.5 py-1 rounded-md transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors ${
                     activePlan === 'sharp_3'
                       ? 'bg-[#B8FF01] text-[#06080D] font-bold'
                       : 'text-zinc-400 hover:text-white'
@@ -400,11 +400,11 @@ export function PaymentModal({
             )}
 
             {isApexPlan && (
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-[#06080D] border border-white/10 font-mono text-[11px]">
+              <div className="inline-flex items-center p-1 rounded-xl bg-[#0E131F] border border-white/[0.08] font-mono text-[11px]">
                 <button
                   type="button"
                   onClick={() => setActivePlan('apex_1')}
-                  className={`px-2.5 py-1 rounded-md transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors ${
                     activePlan === 'apex_1'
                       ? 'bg-[#FFB800] text-[#06080D] font-bold'
                       : 'text-zinc-400 hover:text-white'
@@ -415,7 +415,7 @@ export function PaymentModal({
                 <button
                   type="button"
                   onClick={() => setActivePlan('apex_3')}
-                  className={`px-2.5 py-1 rounded-md transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors ${
                     activePlan === 'apex_3'
                       ? 'bg-[#FFB800] text-[#06080D] font-bold'
                       : 'text-zinc-400 hover:text-white'
@@ -491,7 +491,7 @@ export function PaymentModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full min-h-[42px] rounded-xl bg-white text-[#06080D] text-xs font-bold hover:bg-zinc-200 transition-colors"
+                className="w-full min-h-[44px] rounded-xl bg-white text-[#06080D] text-xs font-bold hover:bg-zinc-200 transition-colors whitespace-nowrap"
               >
                 Return to DVKbets Desk
               </button>
@@ -513,12 +513,12 @@ export function PaymentModal({
                       : 'Create your DVKbets account'}
                   </h3>
                 </div>
-                <div className="inline-flex rounded-lg bg-[#06080D] border border-white/10 p-0.5 font-mono text-[11px]">
+                <div className="inline-flex rounded-xl bg-[#06080D] border border-white/[0.08] p-1 font-mono text-[11px]">
                   <button
                     type="button"
                     onClick={() => setAuthMode('signin')}
-                    className={`px-2.5 py-1 rounded-md ${
-                      authMode === 'signin' ? 'bg-white text-[#06080D] font-bold' : 'text-zinc-400'
+                    className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors ${
+                      authMode === 'signin' ? 'bg-white text-[#06080D] font-bold' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     Sign In
@@ -526,8 +526,8 @@ export function PaymentModal({
                   <button
                     type="button"
                     onClick={() => setAuthMode('signup')}
-                    className={`px-2.5 py-1 rounded-md ${
-                      authMode === 'signup' ? 'bg-white text-[#06080D] font-bold' : 'text-zinc-400'
+                    className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors ${
+                      authMode === 'signup' ? 'bg-white text-[#06080D] font-bold' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     Create Account
@@ -593,7 +593,7 @@ export function PaymentModal({
               <button
                 type="submit"
                 disabled={authBusy || !supabaseConfigured}
-                className="w-full min-h-[42px] rounded-xl bg-[#B8FF01] hover:bg-[#c8ff33] disabled:opacity-50 text-[#06080D] text-xs font-bold transition-colors"
+                className="w-full min-h-[44px] rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] disabled:opacity-50 text-[#06080D] text-xs font-bold transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
               >
                 {authBusy
                   ? 'Authenticating…'

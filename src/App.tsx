@@ -1144,15 +1144,15 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-stone-50 dark:bg-[#06080D] text-stone-900 dark:text-[#F4F6FA]">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 h-[52px] sm:h-14 bg-stone-50/95 dark:bg-[#06080D]/95 backdrop-blur-md border-b border-stone-200 dark:border-white/[0.08]">
+      <header className="sticky top-0 z-30 h-14 bg-stone-50/95 dark:bg-[#06080D]/90 backdrop-blur-md border-b border-stone-200 dark:border-white/[0.08]">
         <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('chat')}
-            className="font-display text-lg font-bold tracking-tight text-stone-950 dark:text-zinc-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded"
+            className="font-display text-lg font-bold tracking-tight text-stone-950 dark:text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8FF01] rounded"
           >
-            Don&apos;s Vegas Killer
+            Don&apos;s Vegas Killer<sup className="text-[10px] text-emerald-700 dark:text-[#B8FF01] ml-0.5 font-mono">™</sup>
           </button>
 
           {/* Zone 2: 4 clean single-line text nav links */}
@@ -1170,10 +1170,10 @@ export default function App() {
                     setActiveTab(tab.key);
                     registerMeaningfulAction();
                   }}
-                  className={`py-1 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded ${
+                  className={`py-1 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8FF01] rounded ${
                     active
-                      ? 'text-stone-950 dark:text-zinc-50 underline underline-offset-8 decoration-2 decoration-emerald-600 dark:decoration-emerald-400'
-                      : 'text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
+                      ? 'text-stone-950 dark:text-white underline underline-offset-8 decoration-2 decoration-emerald-600 dark:decoration-[#B8FF01]'
+                      : 'text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -1185,7 +1185,7 @@ export default function App() {
           {/* Zone 3: Primary actions & live wallet */}
           <div className="flex items-center gap-2 shrink-0">
             {wallet?.operatorBypass ? (
-              <span className="hidden lg:inline-flex items-center px-2 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] font-semibold text-emerald-400 whitespace-nowrap">
+              <span className="hidden lg:inline-flex items-center px-2 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 font-mono text-[11px] font-semibold text-emerald-300 whitespace-nowrap tabular-nums">
                 OPERATOR BYPASS
               </span>
             ) : wallet?.authenticated && wallet?.user ? (
@@ -1202,7 +1202,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => openPaymentModal('sharp_3', null)}
-              className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[#B8FF01]/50 bg-[#B8FF01]/10 hover:bg-[#B8FF01]/20 text-[#B8FF01] text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#B8FF01]/50 bg-[#B8FF01]/10 hover:bg-[#B8FF01]/20 text-[#06080D] dark:text-[#B8FF01] text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
               <span>+ Top Up</span>
             </button>
@@ -1210,7 +1210,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleSwitchSurface('splash')}
-              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 px-2.5 py-2 rounded-lg border border-stone-300 dark:border-white/15 text-stone-700 dark:text-zinc-200 text-xs font-mono hover:bg-stone-100 dark:hover:bg-[#0E131F] transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-white/15 bg-white dark:bg-[#0E131F] text-stone-700 dark:text-zinc-200 text-xs font-mono hover:bg-stone-100 dark:hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
             >
               <CreditCard className="w-3 h-3" />
               <span>Plans</span>
@@ -1220,7 +1220,7 @@ export default function App() {
               type="button"
               onClick={openMembersPortal}
               title="Members-Only RL & GBDT Command Center"
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 text-stone-700 dark:text-zinc-200 text-xs font-mono hover:bg-stone-100 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-white/15 bg-white dark:bg-[#0E131F] text-stone-700 dark:text-zinc-200 text-xs font-mono hover:bg-stone-100 dark:hover:border-white/30 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8FF01]"
             >
               <Lock className="w-3 h-3" />
               <span>RL Lab</span>
@@ -1228,7 +1228,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleNewConversation}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-[#06080D] text-xs font-semibold hover:bg-stone-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8FF01]"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>New Chat</span>
@@ -1290,13 +1290,13 @@ export default function App() {
         )}
 
         {activeTab === 'feed' && (
-          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
+          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5">
             <div className="lg:grid lg:grid-cols-12 lg:gap-8">
-              <div className="lg:col-span-8 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden">
-                <div className="px-4 sm:px-5 py-4 border-b border-stone-200 dark:border-zinc-800 space-y-3">
+              <div className="lg:col-span-8 rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-hidden">
+                <div className="px-4 sm:px-5 py-4 border-b border-stone-200 dark:border-white/[0.08] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h1 className="font-display text-xl font-bold tracking-tight text-stone-950 dark:text-zinc-50">
+                      <h1 className="font-display text-xl font-bold tracking-tight text-stone-950 dark:text-white">
                         Live Signal Feed
                       </h1>
                       <p className="text-xs text-stone-500 dark:text-zinc-400 mt-0.5 font-mono tabular-nums">
@@ -1309,15 +1309,15 @@ export default function App() {
                         href={getRssFeedUrl(feedFilters.domain)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-xs font-mono text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors whitespace-nowrap"
                       >
-                        <Rss className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        <Rss className="w-3.5 h-3.5 text-amber-600 dark:text-[#FFB800]" />
                         <span>RSS</span>
                       </a>
                       <button
                         type="button"
                         onClick={predictions.refresh}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900"
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-xs font-mono text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors whitespace-nowrap"
                       >
                         Refresh feed
                       </button>
@@ -1326,7 +1326,7 @@ export default function App() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative flex-1 min-w-[180px]">
-                      <Search className="w-3.5 h-3.5 text-stone-400 dark:text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-3.5 h-3.5 text-stone-400 dark:text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
                         value={feedFilters.q}
@@ -1335,7 +1335,7 @@ export default function App() {
                         }
                         placeholder="Filter teams, leagues, markets…"
                         aria-label="Filter predictions"
-                        className="w-full min-h-[34px] pl-8 pr-3 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/70 text-xs text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
+                        className="w-full min-h-[36px] pl-8 pr-3 py-1 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/70 dark:bg-[#06080D] text-xs text-stone-900 dark:text-[#F4F6FA] placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#B8FF01]/40 focus:border-[#B8FF01]/60"
                       />
                     </div>
                     <select
@@ -1347,7 +1347,7 @@ export default function App() {
                           verdict: e.target.value as VerdictFilter,
                         }))
                       }
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/70 text-xs font-medium text-stone-700 dark:text-zinc-300 focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-stone-50/70 dark:bg-[#06080D] text-xs font-mono text-stone-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-[#B8FF01]/40"
                     >
                       <option value="">All verdicts</option>
                       <option value="bet">Bet</option>
@@ -1366,10 +1366,10 @@ export default function App() {
                           onClick={() =>
                             setFeedFilters((prev) => ({ ...prev, domain: d.key }))
                           }
-                          className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          className={`min-h-[36px] px-3 py-1 rounded-lg font-mono text-xs whitespace-nowrap shrink-0 transition-colors ${
                             active
-                              ? 'bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                              : 'bg-stone-100 dark:bg-zinc-900 text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
+                              ? 'bg-stone-900 dark:bg-[#B8FF01] text-white dark:text-[#06080D] font-bold'
+                              : 'bg-stone-100 dark:bg-[#06080D] border border-transparent dark:border-white/[0.08] text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
                           }`}
                         >
                           {d.shortLabel}
@@ -1380,7 +1380,7 @@ export default function App() {
                 </div>
 
                 {predictions.error && (
-                  <div className="px-5 py-3 bg-rose-50/80 dark:bg-rose-950/30 border-b border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300">
+                  <div className="px-5 py-3 bg-rose-50/80 dark:bg-rose-500/10 border-b border-rose-200 dark:border-rose-500/35 text-xs text-rose-700 dark:text-rose-300">
                     {predictions.error}
                   </div>
                 )}
@@ -1443,10 +1443,10 @@ export default function App() {
 
         {/* Quiet Editorial Platform Footer on Scrollable Tabs */}
         {activeTab !== 'chat' && (
-          <footer className="mt-auto border-t border-stone-200/80 dark:border-zinc-800/80 bg-stone-50/60 dark:bg-zinc-950">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[11px] text-stone-500 dark:text-zinc-500">
+          <footer className="mt-auto border-t border-stone-200/80 dark:border-white/[0.08] bg-stone-50/60 dark:bg-[#06080D]">
+            <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[11px] text-stone-500 dark:text-zinc-400">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="font-medium text-stone-700 dark:text-zinc-300">DVKbets™</span>
+                <span className="font-semibold text-stone-700 dark:text-white">DVKbets<sup className="text-[9px] text-emerald-700 dark:text-[#B8FF01] ml-0.5 font-mono">™</sup></span>
                 <span aria-hidden="true">·</span>
                 <span>Informational &amp; statistical analytics only. Not a sportsbook.</span>
                 <span aria-hidden="true">·</span>
@@ -1522,7 +1522,7 @@ export default function App() {
       {/* Mobile Compact Bottom Tab Bar (under 15% mobile sticky cap) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-stone-50/95 dark:bg-zinc-950/95 backdrop-blur-md border-t border-stone-200 dark:border-zinc-800 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-stone-50/95 dark:bg-[#06080D]/90 backdrop-blur-md border-t border-stone-200 dark:border-white/[0.08] pb-safe"
       >
         <div className="grid grid-cols-4 h-14">
           {[
@@ -1544,7 +1544,7 @@ export default function App() {
                 aria-current={active ? 'page' : undefined}
                 className={`flex flex-col items-center justify-center min-h-[44px] transition-colors ${
                   active
-                    ? 'text-emerald-700 dark:text-emerald-400'
+                    ? 'text-emerald-700 dark:text-[#B8FF01]'
                     : 'text-stone-500 dark:text-zinc-400'
                 }`}
               >

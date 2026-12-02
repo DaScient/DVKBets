@@ -168,9 +168,9 @@ export function SpecHealthView({
   return (
     <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-8">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-white/[0.08]">
         <div>
-          <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-stone-950 dark:text-white">
             Protocol Spec &amp; System Health
           </h1>
           <p className="text-sm text-stone-600 dark:text-zinc-400 mt-1">
@@ -187,7 +187,7 @@ export function SpecHealthView({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-800 transition-colors"
+            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors whitespace-nowrap"
           >
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
@@ -196,7 +196,7 @@ export function SpecHealthView({
             type="button"
             onClick={onRefreshHealth}
             disabled={loadingHealth}
-            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors"
+            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-[#06080D] text-xs font-semibold hover:bg-stone-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingHealth ? 'animate-spin' : ''}`} />
             <span>Check health</span>
@@ -210,7 +210,7 @@ export function SpecHealthView({
           Agent &amp; Worker Runtime Configuration
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-2">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-sm text-stone-900 dark:text-zinc-100">
                 Quant Engine Core
@@ -226,7 +226,7 @@ export function SpecHealthView({
               Kalshi cross-venue matching, live sportsbook props, and{' '}
               <span className="font-mono">/api/replay</span>.
             </p>
-            <div className="space-y-1 pt-1 border-t border-stone-200/80 dark:border-zinc-800/80 text-[11px] font-mono tabular-nums text-stone-500 dark:text-zinc-400">
+            <div className="space-y-1 pt-1 border-t border-stone-200/80 dark:border-white/[0.08] text-[11px] font-mono tabular-nums text-stone-500 dark:text-zinc-400">
               {health?.warmCacheKeys != null && (
                 <div>Warm cache keys: {health.warmCacheKeys}</div>
               )}
@@ -249,7 +249,7 @@ export function SpecHealthView({
             </div>
           </div>
 
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-2">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-sm text-stone-900 dark:text-zinc-100">
                 Gemini Grounding Agent
@@ -274,7 +274,7 @@ export function SpecHealthView({
             </p>
           </div>
 
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-2">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-sm text-stone-900 dark:text-zinc-100">
                 DeepSeek Quantitative Strategist
@@ -304,19 +304,19 @@ export function SpecHealthView({
         </div>
 
         {engines?.dataTiers && (
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
-            <div className="px-4 py-2.5 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-xs font-semibold text-stone-900 dark:text-zinc-100">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
+            <div className="px-4 py-2.5 border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-xs font-semibold text-stone-900 dark:text-zinc-100">
               Multi-Tier Sportsbook, Prop &amp; Telemetry Data Feeds
             </div>
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-zinc-800 text-stone-500 dark:text-zinc-400">
+                <tr className="border-b border-stone-200 dark:border-white/[0.08] text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                   <th className="py-2 px-4 font-medium">Provider</th>
                   <th className="py-2 px-3 font-medium">Capabilities</th>
                   <th className="py-2 px-4 font-medium text-right">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                 {[
                   engines.dataTiers.propLine,
                   engines.dataTiers.oddsApi,
@@ -363,7 +363,7 @@ export function SpecHealthView({
         {health?.contextCircuitOpen && (
           <div
             role="alert"
-            className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+            className="rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/80 dark:bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
           >
             <span className="font-semibold">Context Feed Circuit Open: </span>
             {health.contextCircuitWarning ||
@@ -371,10 +371,10 @@ export function SpecHealthView({
           </div>
         )}
 
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                 <th className="py-2.5 px-4 font-medium">Source</th>
                 <th className="py-2.5 px-3 font-medium">Role</th>
                 <th className="py-2.5 px-3 font-medium">State</th>
@@ -382,7 +382,7 @@ export function SpecHealthView({
                 <th className="py-2.5 px-4 font-medium text-right">Last Latency</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {health && health.sources.length > 0 ? (
                 health.sources.map((src) => {
                   const stLower = src.state.toLowerCase();
@@ -421,8 +421,8 @@ export function SpecHealthView({
         </div>
 
         {health?.fallbacks && Object.keys(health.fallbacks).length > 0 && (
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-2">
+            <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
               Active Fallback Chains
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -458,7 +458,7 @@ export function SpecHealthView({
               type="button"
               disabled={replayLoading}
               onClick={() => void runReplay(false)}
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white disabled:opacity-50 transition-colors"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 dark:bg-[#B8FF01] text-white dark:text-[#06080D] text-xs font-bold hover:bg-stone-800 dark:hover:bg-[#C8FF33] disabled:opacity-50 transition-colors whitespace-nowrap"
             >
               <Play className="w-3.5 h-3.5" />
               <span>{replayLoading ? 'Running…' : 'Run Offline Replay'}</span>
@@ -467,14 +467,14 @@ export function SpecHealthView({
               type="button"
               disabled={replayLoading}
               onClick={() => void runReplay(true)}
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-800 disabled:opacity-50 transition-colors"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
               <span>Run + Live ESPN Grade</span>
             </button>
           </div>
         </div>
 
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 p-4 text-xs text-stone-700 dark:text-zinc-300 space-y-1.5">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#0E131F] p-4 text-xs text-stone-700 dark:text-zinc-300 space-y-1.5">
           <div className="font-semibold text-stone-900 dark:text-zinc-100">
             Base Model Calibration Audit — Margin Compression Toward Zero Fix
           </div>
@@ -498,7 +498,7 @@ export function SpecHealthView({
         )}
 
         {replayData?.ok && replayData.metrics && (
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden space-y-3 p-4">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-hidden space-y-3 p-4">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
               <div>
                 <div className="text-stone-500 dark:text-zinc-400">Events / Graded</div>
@@ -541,10 +541,10 @@ export function SpecHealthView({
             </div>
 
             {replayData.rows && replayData.rows.length > 0 && (
-              <div className="overflow-x-auto border-t border-stone-200 dark:border-zinc-800 pt-2">
+              <div className="overflow-x-auto border-t border-stone-200 dark:border-white/[0.08] pt-2">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-stone-200 dark:border-zinc-800 text-stone-500 dark:text-zinc-400">
+                    <tr className="border-b border-stone-200 dark:border-white/[0.08] text-stone-500 dark:text-zinc-400">
                       <th className="py-1.5 pr-3 font-medium">Event</th>
                       <th className="py-1.5 px-2 font-medium">Pick</th>
                       <th className="py-1.5 px-2 font-medium text-right">Prob</th>
@@ -553,7 +553,7 @@ export function SpecHealthView({
                       <th className="py-1.5 pl-2 font-medium text-right">Result</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                  <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                     {replayData.rows.map((r, idx) => (
                       <tr key={idx}>
                         <td className="py-1.5 pr-3 text-stone-900 dark:text-zinc-100 font-medium">
@@ -599,7 +599,7 @@ export function SpecHealthView({
         <h2 className="font-display text-lg font-bold text-stone-950 dark:text-zinc-50">
           Embedded Worker Endpoints &amp; Feeds
         </h2>
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08]">
           {WORKER_ENDPOINTS.map((ep) => {
             const fullUrl = getAbsoluteWorkerUrl(ep.path);
             const copied = copiedPath === ep.path;
@@ -623,7 +623,7 @@ export function SpecHealthView({
                   <button
                     type="button"
                     onClick={() => handleCopy(ep.path)}
-                    className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors"
+                    className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:border-white/30 transition-colors"
                   >
                     {copied ? (
                       <>
@@ -642,7 +642,7 @@ export function SpecHealthView({
                       href={fullUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors"
+                      className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:border-white/30 transition-colors"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Open</span>
@@ -665,7 +665,7 @@ export function SpecHealthView({
             type="button"
             onClick={() => void runSpec(true)}
             disabled={specLoading}
-            className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors disabled:opacity-50"
+            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:border-white/30 transition-colors disabled:opacity-50"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{specLoading ? 'Running…' : spec ? 'Re-run' : 'Run conformance'}</span>
@@ -679,7 +679,7 @@ export function SpecHealthView({
         {specError && <p className="text-xs text-red-600 dark:text-red-400">{specError}</p>}
 
         {spec && (
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono tabular-nums">
               <span
                 className={`font-semibold uppercase ${
@@ -747,7 +747,7 @@ export function SpecHealthView({
             Tools marked <span className="font-semibold text-amber-700 dark:text-amber-400">spends</span> bill a metered source and
             refuse until the quoting estimate is confirmed.
           </p>
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08]">
             {tools.map((tool) => (
               <div key={tool.name} className="p-3 flex flex-wrap items-start gap-2">
                 <code className="font-mono text-xs text-stone-900 dark:text-zinc-100">{tool.name}</code>
@@ -765,12 +765,12 @@ export function SpecHealthView({
               </div>
             ))}
           </div>
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3 space-y-2">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-2.5">
             <div className="flex flex-wrap gap-2">
               <select
                 value={activeTool}
                 onChange={(event) => setActiveTool(event.target.value)}
-                className="text-xs px-2 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 font-mono"
+                className="text-xs px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#06080D] font-mono text-stone-900 dark:text-zinc-100"
               >
                 {tools.map((tool) => (
                   <option key={tool.name} value={tool.name}>
@@ -782,7 +782,7 @@ export function SpecHealthView({
                 type="button"
                 onClick={() => void runTool()}
                 disabled={toolBusy}
-                className="min-h-[30px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs hover:bg-stone-50 dark:hover:bg-zinc-900 disabled:opacity-50"
+                className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 disabled:opacity-50 transition-colors"
               >
                 <Play className="w-3 h-3" />
                 {toolBusy ? 'Calling…' : 'Call'}
@@ -796,10 +796,10 @@ export function SpecHealthView({
               onChange={(event) => setToolArgs(event.target.value)}
               spellCheck={false}
               rows={4}
-              className="w-full font-mono text-xs p-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/60 dark:bg-zinc-900/60"
+              className="w-full font-mono text-xs p-2.5 rounded-xl border border-stone-200 dark:border-white/[0.12] bg-stone-50/60 dark:bg-[#06080D] text-stone-900 dark:text-[#F4F6FA]"
             />
             {toolResult && (
-              <pre className="text-xs font-mono whitespace-pre-wrap break-words rounded-lg bg-stone-50 dark:bg-zinc-900 p-2 max-h-64 overflow-auto">
+              <pre className="text-xs font-mono whitespace-pre-wrap break-words rounded-xl border border-stone-200/80 dark:border-white/[0.08] bg-stone-50 dark:bg-[#06080D] p-3 max-h-64 overflow-auto">
                 {toolResult}
               </pre>
             )}
@@ -812,16 +812,16 @@ export function SpecHealthView({
         <h2 className="font-display text-lg font-bold text-stone-950 dark:text-zinc-50">
           Active Calibration &amp; Refusal Parameters (predictions_spec.txt)
         </h2>
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                 <th className="py-2.5 px-4 font-medium whitespace-nowrap">Section</th>
                 <th className="py-2.5 px-3 font-medium whitespace-nowrap">Parameter</th>
                 <th className="py-2.5 px-4 font-medium">Enforced Rule</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {SPEC_RULES.map((row) => (
                 <tr key={row.section}>
                   <td className="py-2.5 px-4 font-mono text-stone-800 dark:text-zinc-200 whitespace-nowrap">

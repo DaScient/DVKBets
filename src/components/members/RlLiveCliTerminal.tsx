@@ -26,14 +26,14 @@ function stageColor(stage: TelemetryLogStage): string {
   switch (stage) {
     case 'DECISION':
     case 'STAT-GATE':
-      return 'text-[#10B981]';
+      return 'text-emerald-400';
     case 'GUARDRAIL':
-      return 'text-[#EF4444]';
+      return 'text-rose-400';
     case 'LEARN':
     case 'REASON':
-      return 'text-[#F59E0B]';
+      return 'text-[#FFB800]';
     default:
-      return 'text-[#9CA3AF]';
+      return 'text-zinc-400';
   }
 }
 
@@ -79,21 +79,21 @@ export function RlLiveCliTerminal({
   };
 
   return (
-    <section className="bg-[#0E1014] border border-white/[0.08] rounded-md p-4 flex flex-col">
+    <section className="bg-[#0E131F] border border-white/[0.08] rounded-2xl p-5 flex flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
         <div className="flex items-center gap-2.5">
-          <Terminal className="w-3.5 h-3.5 text-[#10B981]" />
-          <h2 className="text-xs font-mono uppercase tracking-wider text-[#F3F4F6]">
+          <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+          <h2 className="text-[11px] font-mono uppercase tracking-wider text-white font-semibold">
             Live Engine SSE Reasoning CLI
           </h2>
           <span
             className={`inline-flex items-center gap-1.5 text-[11px] font-mono ${
-              streamStatus === 'connected' ? 'text-[#10B981]' : 'text-[#F59E0B]'
+              streamStatus === 'connected' ? 'text-emerald-400' : 'text-[#FFB800]'
             }`}
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                streamStatus === 'connected' ? 'bg-[#10B981]' : 'bg-[#F59E0B]'
+              className={`w-2 h-2 rounded-full ${
+                streamStatus === 'connected' ? 'bg-emerald-400 animate-pulse' : 'bg-[#FFB800]'
               }`}
             />
             {streamStatus.toUpperCase()}
@@ -105,10 +105,10 @@ export function RlLiveCliTerminal({
             <button
               type="button"
               onClick={() => setSportScope((s) => (s === 'ALL' ? 'ACTIVE' : 'ALL'))}
-              className={`h-7 px-2 border rounded text-[11px] font-mono whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] px-2.5 border rounded-xl text-[11px] font-mono whitespace-nowrap shrink-0 transition-colors ${
                 sportScope === 'ACTIVE'
-                  ? 'border-[#10B981]/50 bg-[#10B981]/10 text-[#10B981]'
-                  : 'border-white/[0.08] bg-[#090A0C] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                  ? 'border-[#B8FF01]/50 bg-[#B8FF01]/10 text-[#B8FF01] font-semibold'
+                  : 'border-white/15 bg-[#06080D] text-zinc-400 hover:text-white hover:border-white/30'
               }`}
             >
               {sportScope === 'ACTIVE' ? activeSport : 'ALL SPORTS'}
@@ -118,10 +118,10 @@ export function RlLiveCliTerminal({
             <button
               type="button"
               onClick={() => setAgentScope((a) => (a === 'ALL' ? 'ACTIVE' : 'ALL'))}
-              className={`h-7 px-2 border rounded text-[11px] font-mono whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] px-2.5 border rounded-xl text-[11px] font-mono whitespace-nowrap shrink-0 transition-colors ${
                 agentScope === 'ACTIVE'
-                  ? 'border-[#10B981]/50 bg-[#10B981]/10 text-[#10B981]'
-                  : 'border-white/[0.08] bg-[#090A0C] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                  ? 'border-[#B8FF01]/50 bg-[#B8FF01]/10 text-[#B8FF01] font-semibold'
+                  : 'border-white/15 bg-[#06080D] text-zinc-400 hover:text-white hover:border-white/30'
               }`}
             >
               {agentScope === 'ACTIVE' ? activeAgentId : 'ALL AGENTS'}
@@ -131,7 +131,7 @@ export function RlLiveCliTerminal({
             aria-label="Filter CLI stage"
             value={stageFilter}
             onChange={(e) => setStageFilter(e.target.value as 'ALL' | TelemetryLogStage)}
-            className="h-7 px-2 bg-[#090A0C] border border-white/[0.08] rounded text-[11px] font-mono text-[#F3F4F6] focus:outline-none"
+            className="min-h-[36px] px-2.5 bg-[#06080D] border border-white/15 rounded-xl text-[11px] font-mono text-[#F4F6FA] focus:outline-none focus:border-[#B8FF01]"
           >
             {STAGES.map((s) => (
               <option key={s} value={s}>
@@ -144,16 +144,16 @@ export function RlLiveCliTerminal({
             type="button"
             disabled={evaluatingLive}
             onClick={onEvaluateLive}
-            className="h-7 px-2.5 inline-flex items-center gap-1.5 bg-[#090A0C] border border-white/[0.08] hover:border-[#10B981] text-[#F3F4F6] disabled:opacity-40 rounded text-[11px] font-mono whitespace-nowrap shrink-0"
+            className="min-h-[36px] px-3 inline-flex items-center gap-1.5 bg-[#06080D] border border-[#B8FF01]/40 hover:border-[#B8FF01] text-[#F4F6FA] disabled:opacity-40 rounded-xl text-[11px] font-mono whitespace-nowrap shrink-0 transition-colors"
           >
-            <Radio className="w-3 h-3 text-[#10B981]" />
+            <Radio className="w-3 h-3 text-[#B8FF01]" />
             <span>{evaluatingLive ? 'Polling Slate…' : 'Evaluate Live Slate'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            className="h-7 px-2.5 inline-flex items-center gap-1 bg-[#090A0C] border border-white/[0.08] text-[#9CA3AF] hover:text-[#F3F4F6] rounded text-[11px] font-mono whitespace-nowrap shrink-0"
+            className="min-h-[36px] px-2.5 inline-flex items-center gap-1 bg-[#06080D] border border-white/15 hover:border-white/30 text-zinc-400 hover:text-white rounded-xl text-[11px] font-mono whitespace-nowrap shrink-0 transition-colors"
           >
             {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
             <span>{paused ? 'Resume' : 'Lock'}</span>
@@ -162,7 +162,7 @@ export function RlLiveCliTerminal({
           <button
             type="button"
             onClick={handleCopy}
-            className="h-7 px-2.5 inline-flex items-center gap-1 bg-[#090A0C] border border-white/[0.08] text-[#9CA3AF] hover:text-[#F3F4F6] rounded text-[11px] font-mono whitespace-nowrap shrink-0"
+            className="min-h-[36px] px-2.5 inline-flex items-center gap-1 bg-[#06080D] border border-white/15 hover:border-white/30 text-zinc-400 hover:text-white rounded-xl text-[11px] font-mono whitespace-nowrap shrink-0 transition-colors"
           >
             <Copy className="w-3 h-3" />
             <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -172,23 +172,23 @@ export function RlLiveCliTerminal({
 
       <div
         ref={scrollRef}
-        className="mt-3 h-[260px] overflow-y-auto bg-[#090A0C] border border-white/[0.06] rounded p-3 font-mono text-[11px] leading-relaxed tabular-nums space-y-1.5"
+        className="mt-3 h-[260px] overflow-y-auto bg-[#06080D] border border-white/[0.08] rounded-xl p-3 font-mono text-[11px] leading-relaxed tabular-nums space-y-1.5"
       >
         {visibleLogs.length === 0 ? (
-          <div className="text-[#4B5563]">
+          <div className="text-zinc-500">
             Awaiting real execution telemetry frames (trigger Walk-Forward or Evaluate Live Slate)…
           </div>
         ) : (
           visibleLogs.map((frame) => (
             <div key={frame.id} className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-[#4B5563] shrink-0">{frame.iso.slice(11, 23)}</span>
+              <span className="text-zinc-500 shrink-0">{frame.iso.slice(11, 23)}</span>
               <span className={`font-semibold shrink-0 ${stageColor(frame.stage)}`}>
                 [{frame.stage}]
               </span>
-              <span className="text-[#9CA3AF] shrink-0">
+              <span className="text-zinc-400 shrink-0">
                 {frame.isolationKey} · {frame.agentId}
               </span>
-              <span className="text-[#F3F4F6]">{frame.message}</span>
+              <span className="text-[#F4F6FA]">{frame.message}</span>
             </div>
           ))
         )}

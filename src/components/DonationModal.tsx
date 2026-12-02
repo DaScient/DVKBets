@@ -83,7 +83,7 @@ export function DonationModal({
             <button
               type="button"
               onClick={onDonateClick}
-              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-xs font-bold transition-colors whitespace-nowrap"
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-xs font-bold transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
             >
               <Zap className="w-3.5 h-3.5" />
               <span>Join Clubhouse ($5/wk)</span>

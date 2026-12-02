@@ -39,7 +39,7 @@ export function TeamAvatar({ name, logo, abbr, size = 'sm' }: TeamAvatarProps) {
   return (
     <span
       aria-hidden="true"
-      className={`${dim} inline-flex items-center justify-center rounded-md bg-stone-200/80 dark:bg-zinc-800 text-stone-700 dark:text-zinc-300 font-mono font-medium shrink-0 select-none`}
+      className={`${dim} inline-flex items-center justify-center rounded-md bg-stone-200/80 dark:bg-[#0E131F] dark:border dark:border-white/[0.1] text-stone-700 dark:text-zinc-200 font-mono font-medium shrink-0 select-none`}
     >
       {initialsOf(name, abbr)}
     </span>

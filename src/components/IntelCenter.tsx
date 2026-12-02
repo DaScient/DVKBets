@@ -140,9 +140,9 @@ export function IntelCenter({
   return (
     <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-zinc-800">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-stone-200 dark:border-white/[0.08]">
         <div>
-          <h1 className="font-display text-2xl font-bold text-stone-950 dark:text-zinc-50">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-stone-950 dark:text-white">
             Intel Center, Telemetry &amp; State Compliance
           </h1>
           <p className="text-sm text-stone-600 dark:text-zinc-400 mt-1">
@@ -156,7 +156,7 @@ export function IntelCenter({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
           >
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
@@ -165,7 +165,7 @@ export function IntelCenter({
             type="button"
             onClick={handleRefreshAll}
             disabled={loadingReport || loadingHealth}
-            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-[#06080D] text-xs font-semibold hover:bg-stone-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${loadingReport || loadingHealth ? 'animate-spin' : ''}`}
@@ -181,7 +181,7 @@ export function IntelCenter({
         Boolean(health?.marketCircuitWarning)) && (
         <div
           role="alert"
-          className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
+          className="rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/80 dark:bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
         >
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -205,7 +205,7 @@ export function IntelCenter({
       )}
 
       {/* Sub-navigation tabs */}
-      <div className="flex items-center gap-6 border-b border-stone-200 dark:border-zinc-800 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-6 border-b border-stone-200 dark:border-white/[0.08] overflow-x-auto no-scrollbar">
         {(
           [
             { key: 'telemetry', label: 'Stream Telemetry' },
@@ -223,7 +223,7 @@ export function IntelCenter({
               onClick={() => setSubTab(t.key)}
               className={`pb-3 text-sm font-medium whitespace-nowrap shrink-0 transition-colors border-b-2 ${
                 active
-                  ? 'border-emerald-600 dark:border-emerald-400 text-stone-950 dark:text-zinc-50'
+                  ? 'border-emerald-600 dark:border-[#B8FF01] text-stone-950 dark:text-white'
                   : 'border-transparent text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
               }`}
             >
@@ -234,7 +234,7 @@ export function IntelCenter({
       </div>
 
       {reportError && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-3.5 text-xs text-rose-800 dark:text-rose-200">
+        <div className="rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-500/10 p-3.5 text-xs text-rose-800 dark:text-rose-200">
           {reportError}
         </div>
       )}
@@ -260,7 +260,7 @@ export function IntelCenter({
             return (
               <div
                 role="alert"
-                className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
+                className="rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/80 dark:bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
               >
                 <div className="font-semibold">
                   Context Feed Circuit Alert ({feedNames})
@@ -275,42 +275,42 @@ export function IntelCenter({
 
           {/* Unboxed metric summary strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
-              <div className="text-xs text-stone-500 dark:text-zinc-400">Configured Streams</div>
-              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-stone-950 dark:text-zinc-50">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">Configured Streams</div>
+              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-stone-950 dark:text-white">
                 {configuredCount} / {report?.telemetry.length ?? 0}
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
-              <div className="text-xs text-stone-500 dark:text-zinc-400">Healthy Feeds</div>
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">Healthy Feeds</div>
               <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                 {healthyCount}
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
-              <div className="text-xs text-stone-500 dark:text-zinc-400">Tripped Circuits</div>
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">Tripped Circuits</div>
               <div
                 className={`mt-1 font-mono text-2xl font-bold tabular-nums ${
                   openCount > 0
                     ? 'text-rose-700 dark:text-rose-400'
-                    : 'text-stone-900 dark:text-zinc-100'
+                    : 'text-stone-900 dark:text-white'
                 }`}
               >
                 {openCount}
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
-              <div className="text-xs text-stone-500 dark:text-zinc-400">Active Jurisdiction</div>
-              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-stone-950 dark:text-zinc-50">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">Active Jurisdiction</div>
+              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-stone-950 dark:text-white">
                 {report?.compliance.stateCode || userState}
               </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                   <th className="py-2.5 px-4 font-medium">Feed Source</th>
                   <th className="py-2.5 px-3 font-medium">Tier</th>
                   <th className="py-2.5 px-3 font-medium">Status</th>
@@ -319,7 +319,7 @@ export function IntelCenter({
                   <th className="py-2.5 px-4 font-medium">Telemetry Note</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                 {report && report.telemetry.length > 0 ? (
                   report.telemetry.map((row, idx) => (
                     <tr key={row.key || `${row.source}-${idx}`}>
@@ -381,7 +381,7 @@ export function IntelCenter({
                 aria-label="Filter catalysts by sport"
                 value={newsDomain}
                 onChange={(e) => setNewsDomain(e.target.value)}
-                className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200"
+                className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200"
               >
                 <option value="all">All sports</option>
                 <option value="nfl">NFL</option>
@@ -395,13 +395,13 @@ export function IntelCenter({
                 value={newsQuery}
                 onChange={(e) => setNewsQuery(e.target.value)}
                 placeholder="Filter team, player, or injury…"
-                className="min-h-[36px] px-3 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-stone-900 dark:text-zinc-100 placeholder:text-stone-400"
+                className="min-h-[36px] px-3 rounded-lg border border-stone-200 dark:border-white/[0.12] bg-white dark:bg-[#0E131F] text-xs text-stone-900 dark:text-zinc-100 placeholder:text-stone-400"
               />
               <button
                 type="button"
                 onClick={() => void loadNews()}
                 disabled={loadingNews}
-                className="min-h-[36px] px-3 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800"
+                className="min-h-[36px] px-3 rounded-lg border border-stone-200 dark:border-white/15 bg-stone-50 dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-100 dark:hover:border-white/30 transition-colors"
               >
                 {loadingNews ? 'Updating…' : 'Apply'}
               </button>
@@ -414,13 +414,13 @@ export function IntelCenter({
                   newsDomain
                 )
               }
-              className="min-h-[36px] px-3 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 whitespace-nowrap shrink-0"
+              className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 dark:bg-[#B8FF01] text-white dark:text-[#06080D] text-xs font-bold hover:bg-emerald-800 dark:hover:bg-[#C8FF33] dark:shadow-[0_0_24px_rgba(184,255,1,0.22)] transition-colors whitespace-nowrap shrink-0"
             >
               Ask Desk to Attribute
             </button>
           </div>
 
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08]">
             {newsList.length > 0 ? (
               newsList.map((item) => (
                 <div key={item.id} className="p-4 space-y-1.5 text-xs">
@@ -495,13 +495,13 @@ export function IntelCenter({
       {subTab === 'compliance' && (
         <div className="space-y-5">
           {report?.compliance && (
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-2">
+            <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs text-stone-500 dark:text-zinc-400">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                     Active Desk Jurisdiction
                   </div>
-                  <h2 className="font-display text-lg font-bold text-stone-950 dark:text-zinc-50">
+                  <h2 className="font-display text-lg font-bold text-stone-950 dark:text-white">
                     {report.compliance.stateName} ({report.compliance.stateCode})
                   </h2>
                 </div>
@@ -523,10 +523,10 @@ export function IntelCenter({
             </div>
           )}
 
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-x-auto">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-900/60 text-stone-500 dark:text-zinc-400">
+                <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50/80 dark:bg-[#06080D]/80 text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                   <th className="py-2.5 px-4 font-medium">State</th>
                   <th className="py-2.5 px-3 font-medium">Online Sportsbooks</th>
                   <th className="py-2.5 px-3 font-medium">College Player Props</th>
@@ -535,13 +535,13 @@ export function IntelCenter({
                   <th className="py-2.5 px-4 font-medium text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+              <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                 {(report?.allStates ?? []).map((st) => {
                   const selected = st.stateCode === userState;
                   return (
                     <tr
                       key={st.stateCode}
-                      className={selected ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : undefined}
+                      className={selected ? 'bg-emerald-50/40 dark:bg-[#B8FF01]/[0.06]' : undefined}
                     >
                       <td className="py-2.5 px-4 font-medium text-stone-900 dark:text-zinc-100 whitespace-nowrap">
                         <span className="font-mono font-semibold">{st.stateCode}</span> ·{' '}
@@ -577,8 +577,8 @@ export function IntelCenter({
                           onClick={() => onUserStateChange(st.stateCode)}
                           className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                             selected
-                              ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
-                              : 'border-stone-200 dark:border-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:bg-zinc-900'
+                              ? 'border-emerald-600 text-emerald-700 bg-emerald-50 dark:border-[#B8FF01]/50 dark:text-[#B8FF01] dark:bg-[#B8FF01]/10'
+                              : 'border-stone-200 dark:border-white/15 bg-white dark:bg-[#0E131F] text-stone-700 dark:text-zinc-300 hover:bg-stone-50 dark:hover:border-white/30'
                           }`}
                         >
                           {selected ? 'Active' : 'Set active'}
@@ -592,7 +592,7 @@ export function IntelCenter({
           </div>
 
           {/* Subtle Platform Legal Policies & Company Directory */}
-          <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 sm:p-5 space-y-4 text-xs">
+          <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-white dark:bg-[#0E131F] p-4 sm:p-5 space-y-4 text-xs">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <h3 className="font-display text-sm font-semibold text-stone-950 dark:text-zinc-50">
@@ -608,7 +608,7 @@ export function IntelCenter({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-stone-200/80 dark:border-zinc-800/80">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-stone-200/80 dark:border-white/[0.08]">
               <div className="space-y-1.5">
                 <div className="font-medium text-stone-800 dark:text-zinc-200">
                   Compliance Documents

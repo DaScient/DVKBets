@@ -51,7 +51,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
       nodes.push(
         <code
           key={key}
-          className="font-mono text-[13px] px-1.5 py-0.5 rounded bg-stone-100 dark:bg-zinc-900 border border-stone-200/60 dark:border-zinc-800 text-stone-900 dark:text-zinc-100 tabular-nums"
+          className="font-mono text-[13px] px-1.5 py-0.5 rounded bg-stone-100 dark:bg-[#06080D] border border-stone-200/60 dark:border-white/[0.1] text-stone-900 dark:text-zinc-100 tabular-nums"
         >
           {token.slice(1, -1)}
         </code>
@@ -67,7 +67,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-emerald-700 dark:text-emerald-400 underline underline-offset-2 hover:text-emerald-800 dark:hover:text-emerald-300"
+              className="text-emerald-700 dark:text-[#B8FF01] underline underline-offset-2 hover:text-emerald-800 dark:hover:text-[#C8FF33]"
             >
               {linkMatch[1]}
             </a>
@@ -163,7 +163,7 @@ export function MarkdownProse({ content }: { content: string }) {
       blocks.push(
         <pre
           key={`code-${startIdx}`}
-          className="my-3 p-3.5 rounded-lg bg-stone-100 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs font-mono leading-relaxed text-stone-800 dark:text-zinc-200 overflow-x-auto"
+          className="my-3 p-3.5 rounded-xl bg-stone-100 dark:bg-[#06080D] border border-stone-200 dark:border-white/[0.08] text-xs font-mono leading-relaxed text-stone-800 dark:text-zinc-200 overflow-x-auto"
         >
           <code>{codeLines.join('\n')}</code>
         </pre>
@@ -174,7 +174,7 @@ export function MarkdownProse({ content }: { content: string }) {
     // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       blocks.push(
-        <hr key={`hr-${i}`} className="my-4 border-stone-200 dark:border-zinc-800" />
+        <hr key={`hr-${i}`} className="my-4 border-stone-200 dark:border-white/[0.08]" />
       );
       i++;
       continue;
@@ -253,11 +253,11 @@ export function MarkdownProse({ content }: { content: string }) {
       blocks.push(
         <div
           key={`tbl-${tableStart}`}
-          className="my-3.5 overflow-x-auto rounded-lg border border-stone-200 dark:border-zinc-800"
+          className="my-3.5 overflow-x-auto rounded-xl border border-stone-200 dark:border-white/[0.08]"
         >
           <table className="w-full text-left border-collapse text-xs sm:text-[13px]">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-900/70">
+              <tr className="border-b border-stone-200 dark:border-white/[0.08] bg-stone-50 dark:bg-[#06080D]/80">
                 {headers.map((h, hIdx) => (
                   <th
                     key={hIdx}
@@ -270,9 +270,9 @@ export function MarkdownProse({ content }: { content: string }) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
               {rows.map((r, rIdx) => (
-                <tr key={rIdx} className="hover:bg-stone-50/70 dark:hover:bg-zinc-900/40">
+                <tr key={rIdx} className="hover:bg-stone-50/70 dark:hover:bg-white/[0.02]">
                   {headers.map((_, cIdx) => (
                     <td
                       key={cIdx}

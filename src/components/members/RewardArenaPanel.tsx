@@ -85,14 +85,14 @@ export function RewardArenaPanel({
   const activeObj = REWARD_OBJECTIVES.find((r) => r.id === rewardObjective) ?? REWARD_OBJECTIVES[0];
 
   return (
-    <section className="bg-[#0E1014] border border-white/[0.08] rounded-md p-4 space-y-4">
+    <section className="bg-[#0E131F] border border-white/[0.08] rounded-2xl p-5 space-y-4">
       {/* Arena Controls Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
         <div>
-          <h2 className="text-xs font-mono uppercase tracking-wider text-[#F3F4F6]">
+          <h2 className="text-[11px] font-mono uppercase tracking-wider text-white font-semibold">
             Walk-Forward Simulation Arena &amp; Statistical Gate
           </h2>
-          <p className="text-[11px] font-mono text-[#9CA3AF] mt-0.5 tabular-nums">
+          <p className="text-[11px] font-mono text-zinc-400 mt-0.5 tabular-nums">
             {activeObj.formulaSummary}
           </p>
         </div>
@@ -102,7 +102,7 @@ export function RewardArenaPanel({
             aria-label="Reward objective"
             value={rewardObjective}
             onChange={(e) => onRewardChange(e.target.value as RewardObjectiveId)}
-            className="h-8 px-2.5 bg-[#090A0C] border border-white/[0.08] rounded text-xs font-mono text-[#F3F4F6] focus:outline-none focus:border-[#10B981]"
+            className="min-h-[36px] px-3 bg-[#06080D] border border-white/[0.12] rounded-xl text-xs font-mono text-[#F4F6FA] focus:outline-none focus:border-[#B8FF01] transition-colors"
           >
             {REWARD_OBJECTIVES.map((obj) => (
               <option key={obj.id} value={obj.id}>
@@ -115,7 +115,7 @@ export function RewardArenaPanel({
             aria-label="Market ecology scenario"
             value={scenario}
             onChange={(e) => onScenarioChange(e.target.value as ScenarioRegime)}
-            className="h-8 px-2.5 bg-[#090A0C] border border-white/[0.08] rounded text-xs font-mono text-[#F3F4F6] focus:outline-none focus:border-[#10B981]"
+            className="min-h-[36px] px-3 bg-[#06080D] border border-white/[0.12] rounded-xl text-xs font-mono text-[#F4F6FA] focus:outline-none focus:border-[#B8FF01] transition-colors"
           >
             <option value="BALANCED_ECOLOGY">Scenario 1 · Balanced Ecology</option>
             <option value="ADVERSARIAL_STEAM_BIAS">Scenario 2 · Adversarial Steam/Bias</option>
@@ -125,7 +125,7 @@ export function RewardArenaPanel({
             type="button"
             disabled={simulating}
             onClick={onSimulate}
-            className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#F3F4F6] text-[#090A0C] hover:bg-white disabled:opacity-40 rounded text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[36px] px-3.5 inline-flex items-center gap-1.5 bg-white text-[#06080D] hover:bg-zinc-200 disabled:opacity-40 rounded-xl text-xs font-mono font-bold whitespace-nowrap shrink-0 transition-colors"
           >
             <Play className="w-3 h-3" />
             <span>{simulating ? 'Replaying…' : 'Walk-Forward'}</span>
@@ -135,7 +135,7 @@ export function RewardArenaPanel({
             type="button"
             disabled={tuning}
             onClick={onTune}
-            className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#090A0C] border border-white/[0.08] hover:border-white/25 text-[#F3F4F6] disabled:opacity-40 rounded text-xs font-mono whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[36px] px-3.5 inline-flex items-center gap-1.5 bg-[#06080D] border border-white/15 hover:border-white/30 text-[#F4F6FA] disabled:opacity-40 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 transition-colors"
           >
             <SlidersHorizontal className="w-3 h-3" />
             <span>{tuning ? 'Sweeping…' : 'Grid Tune'}</span>
@@ -145,13 +145,13 @@ export function RewardArenaPanel({
 
       {/* Comparative Equity Curve Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 bg-[#090A0C] border border-white/[0.06] rounded p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] font-mono text-[#9CA3AF]">
+        <div className="lg:col-span-8 bg-[#06080D] border border-white/[0.08] rounded-xl p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] font-mono text-zinc-400">
             <span>OUT-OF-SAMPLE EQUITY CURVES ({summary.claimCount} SETTLED TRANSITIONS)</span>
             <div className="flex items-center gap-3 tabular-nums">
-              <span className="text-[#10B981]">● {selectedAgent?.agentId ?? 'SELECTED'}</span>
-              <span className="text-[#9CA3AF]">● OTHER RL/GBDT</span>
-              <span className="text-[#4B5563]">--- BBE BASELINES</span>
+              <span className="text-[#B8FF01]">● {selectedAgent?.agentId ?? 'SELECTED'}</span>
+              <span className="text-zinc-400">● OTHER RL/GBDT</span>
+              <span className="text-zinc-500">--- BBE BASELINES</span>
             </div>
           </div>
 
@@ -170,7 +170,7 @@ export function RewardArenaPanel({
               <polyline
                 key={agent.agentId}
                 fill="none"
-                stroke="#4B5563"
+                stroke="#52525B"
                 strokeWidth="1.1"
                 strokeDasharray="4 3"
                 points={buildSvgPolyline(agent.equityCurve, 600, 170, minEq, maxEq)}
@@ -182,8 +182,8 @@ export function RewardArenaPanel({
                 <polyline
                   key={agent.agentId}
                   fill="none"
-                  stroke="#9CA3AF"
-                  strokeOpacity="0.45"
+                  stroke="#A1A1AA"
+                  strokeOpacity="0.4"
                   strokeWidth="1.2"
                   points={buildSvgPolyline(agent.equityCurve, 600, 170, minEq, maxEq)}
                 />
@@ -191,7 +191,7 @@ export function RewardArenaPanel({
             {selectedAgent && (
               <polyline
                 fill="none"
-                stroke={selectedAgent.netProfitPct >= 0 ? '#10B981' : '#EF4444'}
+                stroke={selectedAgent.netProfitPct >= 0 ? '#B8FF01' : '#FB7185'}
                 strokeWidth="2.2"
                 points={buildSvgPolyline(selectedAgent.equityCurve, 600, 170, minEq, maxEq)}
               />
@@ -202,10 +202,10 @@ export function RewardArenaPanel({
         {/* Selected Agent Non-Parametric KDE + Confusion Matrix */}
         {selectedAgent && (
           <div className="lg:col-span-4 space-y-3">
-            <div className="bg-[#090A0C] border border-white/[0.06] rounded p-3">
-              <div className="flex items-center justify-between text-[11px] font-mono text-[#9CA3AF]">
+            <div className="bg-[#06080D] border border-white/[0.08] rounded-xl p-3.5">
+              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
                 <span>PNL KDE &amp; NORMALITY TEST</span>
-                <span className={selectedAgent.kde.isNonNormal ? 'text-[#F59E0B]' : 'text-[#9CA3AF]'}>
+                <span className={selectedAgent.kde.isNonNormal ? 'text-[#FFB800]' : 'text-zinc-400'}>
                   {selectedAgent.kde.isNonNormal ? 'NON-NORMAL (JB p<0.05)' : 'NEAR-GAUSSIAN'}
                 </span>
               </div>
@@ -213,49 +213,49 @@ export function RewardArenaPanel({
                 <path
                   d={buildKdePath(selectedAgent.kde.points, 240, 62)}
                   fill="none"
-                  stroke="#10B981"
+                  stroke="#B8FF01"
                   strokeWidth="1.6"
                 />
               </svg>
-              <div className="mt-1.5 grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums text-[#9CA3AF]">
+              <div className="mt-1.5 grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums text-zinc-400">
                 <div>
-                  SKEW <span className="text-[#F3F4F6]">{selectedAgent.kde.skewness.toFixed(2)}</span>
+                  SKEW <span className="text-white">{selectedAgent.kde.skewness.toFixed(2)}</span>
                 </div>
                 <div>
-                  KURT <span className="text-[#F3F4F6]">{selectedAgent.kde.excessKurtosis.toFixed(2)}</span>
+                  KURT <span className="text-white">{selectedAgent.kde.excessKurtosis.toFixed(2)}</span>
                 </div>
                 <div>
-                  JB <span className="text-[#F3F4F6]">{selectedAgent.kde.jarqueBeraStat.toFixed(1)}</span>
+                  JB <span className="text-white">{selectedAgent.kde.jarqueBeraStat.toFixed(1)}</span>
                 </div>
               </div>
             </div>
 
-            <div className="bg-[#090A0C] border border-white/[0.06] rounded p-3">
-              <div className="flex items-center justify-between text-[11px] font-mono text-[#9CA3AF] mb-2">
+            <div className="bg-[#06080D] border border-white/[0.08] rounded-xl p-3.5">
+              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 mb-2">
                 <span>CLASS-1 / CLASS-0 CONFUSION</span>
-                <span className="tabular-nums text-[#F3F4F6]">
+                <span className="tabular-nums text-white">
                   ACC {(selectedAgent.confusion.accuracy * 100).toFixed(1)}%
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
-                <div className="p-2 bg-[#0E1014] border border-white/[0.06] rounded">
-                  <div className="text-[#10B981]">CLASS-1 (BACK)</div>
-                  <div className="mt-1 text-[#9CA3AF]">
+                <div className="p-2.5 bg-[#0E131F] border border-white/[0.08] rounded-xl">
+                  <div className="text-emerald-400 font-semibold">CLASS-1 (BACK)</div>
+                  <div className="mt-1 text-zinc-400">
                     P {(selectedAgent.confusion.class1Back.precision * 100).toFixed(1)}% · R{' '}
                     {(selectedAgent.confusion.class1Back.recall * 100).toFixed(1)}%
                   </div>
-                  <div className="text-[#F3F4F6]">
+                  <div className="text-[#F4F6FA]">
                     F1 {selectedAgent.confusion.class1Back.f1.toFixed(3)} · TP {selectedAgent.confusion.tp} / FP{' '}
                     {selectedAgent.confusion.fp}
                   </div>
                 </div>
-                <div className="p-2 bg-[#0E1014] border border-white/[0.06] rounded">
-                  <div className="text-[#F59E0B]">CLASS-0 (LAY/HOLD)</div>
-                  <div className="mt-1 text-[#9CA3AF]">
+                <div className="p-2.5 bg-[#0E131F] border border-white/[0.08] rounded-xl">
+                  <div className="text-[#FFB800] font-semibold">CLASS-0 (LAY/HOLD)</div>
+                  <div className="mt-1 text-zinc-400">
                     P {(selectedAgent.confusion.class0LayNoBet.precision * 100).toFixed(1)}% · R{' '}
                     {(selectedAgent.confusion.class0LayNoBet.recall * 100).toFixed(1)}%
                   </div>
-                  <div className="text-[#F3F4F6]">
+                  <div className="text-[#F4F6FA]">
                     F1 {selectedAgent.confusion.class0LayNoBet.f1.toFixed(3)} · TN {selectedAgent.confusion.tn} / FN{' '}
                     {selectedAgent.confusion.fn}
                   </div>
@@ -267,20 +267,20 @@ export function RewardArenaPanel({
       </div>
 
       {/* Head-to-Head Leaderboard & Wilcoxon U-Test Gate */}
-      <div className="overflow-x-auto border border-white/[0.06] rounded bg-[#090A0C]">
+      <div className="overflow-x-auto border border-white/[0.08] rounded-xl bg-[#06080D]">
         <table className="w-full text-left border-collapse text-xs font-mono tabular-nums">
           <thead>
-            <tr className="border-b border-white/[0.08] text-[11px] text-[#9CA3AF]">
-              <th className="py-2 px-3">AGENT</th>
-              <th className="py-2 px-3">TRADES</th>
-              <th className="py-2 px-3">NET %</th>
-              <th className="py-2 px-3">SHARPE</th>
-              <th className="py-2 px-3">MAX DD</th>
-              <th className="py-2 px-3">MEAN CLV</th>
-              <th className="py-2 px-3">ECE</th>
-              <th className="py-2 px-3">C1-F1</th>
-              <th className="py-2 px-3">WILCOXON WORST p</th>
-              <th className="py-2 px-3">GATE</th>
+            <tr className="border-b border-white/[0.08] text-[11px] text-zinc-400 bg-[#0E131F]/60">
+              <th className="py-2.5 px-3">AGENT</th>
+              <th className="py-2.5 px-3">TRADES</th>
+              <th className="py-2.5 px-3">NET %</th>
+              <th className="py-2.5 px-3">SHARPE</th>
+              <th className="py-2.5 px-3">MAX DD</th>
+              <th className="py-2.5 px-3">MEAN CLV</th>
+              <th className="py-2.5 px-3">ECE</th>
+              <th className="py-2.5 px-3">C1-F1</th>
+              <th className="py-2.5 px-3">WILCOXON WORST p</th>
+              <th className="py-2.5 px-3">GATE</th>
             </tr>
           </thead>
           <tbody>
@@ -289,49 +289,49 @@ export function RewardArenaPanel({
               return (
                 <tr
                   key={agent.agentId}
-                  className={`border-b border-white/[0.05] last:border-0 ${
-                    isSelected ? 'bg-white/[0.04]' : ''
+                  className={`border-b border-white/[0.06] last:border-0 ${
+                    isSelected ? 'bg-[#B8FF01]/[0.06]' : ''
                   }`}
                 >
-                  <td className="py-2 px-3 text-[#F3F4F6] whitespace-nowrap">
+                  <td className="py-2 px-3 text-white whitespace-nowrap">
                     {agent.agentId}
                     {agent.isBaseline && (
-                      <span className="ml-2 text-[10px] text-[#4B5563]">BBE</span>
+                      <span className="ml-2 text-[10px] text-zinc-500">BBE</span>
                     )}
                   </td>
-                  <td className="py-2 px-3 text-[#9CA3AF]">{agent.totalTrades}</td>
+                  <td className="py-2 px-3 text-zinc-400">{agent.totalTrades}</td>
                   <td
                     className={`py-2 px-3 font-semibold ${
-                      agent.netProfitPct >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                      agent.netProfitPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
                     {agent.netProfitPct >= 0 ? '+' : ''}
                     {agent.netProfitPct.toFixed(2)}%
                   </td>
-                  <td className="py-2 px-3 text-[#F3F4F6]">{agent.sharpeRatio.toFixed(2)}</td>
-                  <td className="py-2 px-3 text-[#9CA3AF]">{agent.maxDrawdownPct.toFixed(2)}%</td>
+                  <td className="py-2 px-3 text-[#F4F6FA]">{agent.sharpeRatio.toFixed(2)}</td>
+                  <td className="py-2 px-3 text-zinc-400">{agent.maxDrawdownPct.toFixed(2)}%</td>
                   <td
                     className={`py-2 px-3 ${
-                      agent.meanClvPct >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                      agent.meanClvPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
                     {agent.meanClvPct >= 0 ? '+' : ''}
                     {agent.meanClvPct.toFixed(2)}%
                   </td>
-                  <td className="py-2 px-3 text-[#9CA3AF]">{agent.ece.toFixed(4)}</td>
-                  <td className="py-2 px-3 text-[#F3F4F6]">{agent.confusion.class1Back.f1.toFixed(3)}</td>
-                  <td className="py-2 px-3 text-[#9CA3AF]">
+                  <td className="py-2 px-3 text-zinc-400">{agent.ece.toFixed(4)}</td>
+                  <td className="py-2 px-3 text-[#F4F6FA]">{agent.confusion.class1Back.f1.toFixed(3)}</td>
+                  <td className="py-2 px-3 text-zinc-400">
                     {agent.isBaseline ? '—' : agent.worstBaselinePValue.toFixed(4)}
                   </td>
                   <td className="py-2 px-3 whitespace-nowrap">
                     {agent.isBaseline ? (
-                      <span className="text-[#4B5563]">BASELINE</span>
+                      <span className="text-zinc-500">BASELINE</span>
                     ) : agent.passesStatGate ? (
-                      <span className="inline-flex items-center gap-1 text-[#10B981]">
+                      <span className="inline-flex items-center gap-1 text-emerald-400">
                         <CheckCircle2 className="w-3 h-3" /> PASS
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[#F59E0B]">
+                      <span className="inline-flex items-center gap-1 text-[#FFB800]">
                         <XCircle className="w-3 h-3" /> HOLD
                       </span>
                     )}
@@ -345,14 +345,14 @@ export function RewardArenaPanel({
 
       {/* Hyperparameter Sweep Results (shown when populated) */}
       {summary.sweepResults.length > 0 && (
-        <div className="border border-white/[0.06] rounded bg-[#090A0C] p-3">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-[#9CA3AF] mb-2">
+        <div className="border border-white/[0.08] rounded-xl bg-[#06080D] p-3.5">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 mb-2">
             XGB-DISTILL Temporal Grid Sweep ({summary.sweepResults.length} Trials)
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[11px] font-mono tabular-nums">
               <thead>
-                <tr className="border-b border-white/[0.08] text-[#4B5563]">
+                <tr className="border-b border-white/[0.08] text-zinc-500">
                   <th className="py-1.5 px-2">TRIAL</th>
                   <th className="py-1.5 px-2">ETA</th>
                   <th className="py-1.5 px-2">DEPTH</th>
@@ -366,15 +366,15 @@ export function RewardArenaPanel({
               </thead>
               <tbody>
                 {summary.sweepResults.map((row) => (
-                  <tr key={row.trialId} className="border-b border-white/[0.04] last:border-0 text-[#9CA3AF]">
-                    <td className="py-1.5 px-2 text-[#F3F4F6]">#{row.trialId}</td>
+                  <tr key={row.trialId} className="border-b border-white/[0.05] last:border-0 text-zinc-400">
+                    <td className="py-1.5 px-2 text-white">#{row.trialId}</td>
                     <td className="py-1.5 px-2">{row.eta}</td>
                     <td className="py-1.5 px-2">{row.maxDepth}</td>
                     <td className="py-1.5 px-2">{row.colsampleBytree}</td>
                     <td className="py-1.5 px-2">{row.gamma}</td>
                     <td className="py-1.5 px-2">R{row.earlyStoppedRound}</td>
-                    <td className="py-1.5 px-2 text-[#10B981]">{row.cvLogLoss.toFixed(4)}</td>
-                    <td className="py-1.5 px-2 text-[#F3F4F6]">{row.oosNetProfitPct.toFixed(2)}%</td>
+                    <td className="py-1.5 px-2 text-emerald-400">{row.cvLogLoss.toFixed(4)}</td>
+                    <td className="py-1.5 px-2 text-[#F4F6FA]">{row.oosNetProfitPct.toFixed(2)}%</td>
                     <td className="py-1.5 px-2">{row.class1F1.toFixed(3)}</td>
                   </tr>
                 ))}
@@ -386,18 +386,18 @@ export function RewardArenaPanel({
 
       {/* Policy Deployment Footer Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.08]">
-        <div className="text-[11px] font-mono text-[#9CA3AF] tabular-nums">
+        <div className="text-[11px] font-mono text-zinc-400 tabular-nums">
           {summary.deployedPolicy ? (
             <span>
               ACTIVE {summary.deployedPolicy.sport} POLICY:{' '}
-              <strong className="text-[#10B981]">{summary.deployedPolicy.agentId}</strong> · SHA256{' '}
-              <span className="text-[#F3F4F6]">{summary.deployedPolicy.provenanceHash.slice(0, 16)}…</span> · p=
+              <strong className="text-emerald-400">{summary.deployedPolicy.agentId}</strong> · SHA256{' '}
+              <span className="text-[#F4F6FA]">{summary.deployedPolicy.provenanceHash.slice(0, 16)}…</span> · p=
               {summary.deployedPolicy.wilcoxonPValue.toFixed(4)}
             </span>
           ) : (
             <span>NO LIVE POLICY PROMOTED FOR {summary.sport} YET</span>
           )}
-          {deployError && <div className="text-[#EF4444] mt-1">{deployError}</div>}
+          {deployError && <div className="text-amber-300 mt-1">{deployError}</div>}
         </div>
 
         {selectedAgent && !selectedAgent.isBaseline && (
@@ -405,7 +405,7 @@ export function RewardArenaPanel({
             type="button"
             disabled={deploying}
             onClick={() => onDeploy(selectedAgent.agentId as AdaptiveAgentId)}
-            className="h-9 px-3.5 inline-flex items-center gap-2 bg-[#10B981] text-[#090A0C] hover:bg-[#34D399] disabled:opacity-40 rounded text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[38px] px-4 inline-flex items-center gap-2 bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] disabled:opacity-40 rounded-xl text-xs font-mono font-bold shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap shrink-0 transition-colors"
           >
             <Rocket className="w-3.5 h-3.5" />
             <span>

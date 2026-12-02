@@ -76,7 +76,7 @@ export function LegalComplianceModal({
       onClick={onClose}
     >
       <div
-        className="w-full lg:max-w-2xl bg-white dark:bg-zinc-950 rounded-t-3xl lg:rounded-none lg:border-l border-t lg:border-t-0 border-stone-200 dark:border-zinc-800 max-h-[92vh] lg:max-h-full lg:h-full flex flex-col overflow-hidden"
+        className="w-full lg:max-w-2xl bg-white dark:bg-[#06080D] rounded-t-3xl lg:rounded-none lg:border-l border-t lg:border-t-0 border-stone-200 dark:border-white/[0.08] max-h-[92vh] lg:max-h-full lg:h-full flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile grab handle */}
@@ -85,12 +85,12 @@ export function LegalComplianceModal({
         </div>
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-3 pb-3 border-b border-stone-200 dark:border-zinc-800 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-3 pb-3 border-b border-stone-200 dark:border-white/[0.08] shrink-0">
           <div className="min-w-0">
-            <p className="text-xs text-stone-500 dark:text-zinc-400">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-zinc-400">
               DVKbets™ · Legal &amp; Compliance
             </p>
-            <h2 className="font-display text-lg font-bold text-stone-950 dark:text-zinc-50 truncate">
+            <h2 className="font-display text-lg font-bold text-stone-950 dark:text-white truncate">
               {SECTION_TABS.find((t) => t.key === activeSection)?.label}
             </h2>
           </div>
@@ -98,7 +98,7 @@ export function LegalComplianceModal({
             type="button"
             onClick={onClose}
             aria-label="Close legal and compliance viewer"
-            className="min-h-[40px] min-w-[40px] -mr-1.5 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            className="min-h-[40px] min-w-[40px] -mr-1.5 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-[#B8FF01]"
           >
             <X className="w-5 h-5" />
           </button>
@@ -108,7 +108,7 @@ export function LegalComplianceModal({
         <div
           role="tablist"
           aria-label="Compliance documents"
-          className="flex items-center gap-5 px-5 sm:px-6 border-b border-stone-200 dark:border-zinc-800 overflow-x-auto no-scrollbar shrink-0 bg-stone-50/70 dark:bg-zinc-950"
+          className="flex items-center gap-5 px-5 sm:px-6 border-b border-stone-200 dark:border-white/[0.08] overflow-x-auto no-scrollbar shrink-0 bg-stone-50/70 dark:bg-[#0E131F]"
         >
           {SECTION_TABS.map((tab) => {
             const active = activeSection === tab.key;
@@ -119,9 +119,9 @@ export function LegalComplianceModal({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onSelectSection(tab.key)}
-                className={`py-3 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                className={`py-3 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-[#B8FF01] ${
                   active
-                    ? 'border-emerald-600 dark:border-emerald-400 text-stone-950 dark:text-zinc-50'
+                    ? 'border-emerald-600 dark:border-[#B8FF01] text-stone-950 dark:text-white'
                     : 'border-transparent text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
                 }`}
               >
@@ -135,7 +135,7 @@ export function LegalComplianceModal({
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-6 space-y-6 pb-safe text-sm leading-relaxed text-stone-700 dark:text-zinc-300">
           {activeSection === 'terms' && (
             <article className="space-y-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-zinc-800/80">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-white/[0.08]">
                 <h3 className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50">
                   Terms of Service
                 </h3>
@@ -291,7 +291,7 @@ export function LegalComplianceModal({
 
           {activeSection === 'privacy' && (
             <article className="space-y-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-zinc-800/80">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-white/[0.08]">
                 <h3 className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50">
                   Privacy Policy
                 </h3>
@@ -434,7 +434,7 @@ export function LegalComplianceModal({
 
           {activeSection === 'responsible' && (
             <article className="space-y-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-zinc-800/80">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-white/[0.08]">
                 <h3 className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50">
                   Responsible Gaming &amp; Disclaimer Policy
                 </h3>
@@ -498,7 +498,7 @@ export function LegalComplianceModal({
                   If you or someone you know is struggling with problem gambling, confidential, free
                   help is available 24/7:
                 </p>
-                <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 divide-y divide-stone-200/80 dark:divide-zinc-800/80 text-xs">
+                <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#0E131F] divide-y divide-stone-200/80 dark:divide-white/[0.08] text-xs">
                   <div className="p-3.5 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="font-semibold text-stone-900 dark:text-zinc-100">
@@ -585,8 +585,8 @@ export function LegalComplianceModal({
 
           {activeSection === 'contact' && (
             <article className="space-y-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-zinc-800/80">
-                <h3 className="font-display text-xl font-bold text-stone-950 dark:text-zinc-50">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-white/[0.08]">
+                <h3 className="font-display text-xl font-bold text-stone-950 dark:text-white">
                   Contact &amp; Business Partners
                 </h3>
                 <span className="text-xs font-mono text-stone-500 dark:text-zinc-400">
@@ -599,7 +599,7 @@ export function LegalComplianceModal({
                 for support, legal compliance, or affiliate and partnership inquiries.
               </p>
 
-              <div className="rounded-xl border border-stone-200 dark:border-zinc-800 divide-y divide-stone-200/80 dark:divide-zinc-800/80 bg-stone-50/40 dark:bg-zinc-900/30">
+              <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] divide-y divide-stone-200/80 dark:divide-white/[0.08] bg-stone-50/40 dark:bg-[#0E131F]">
                 {COMPANY_EMAILS.map((entry) => {
                   const isCopied = copiedEmail === entry.address;
                   return (
@@ -622,7 +622,7 @@ export function LegalComplianceModal({
                           <button
                             type="button"
                             onClick={() => void handleCopyEmail(entry.address)}
-                            className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                            className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:border-white/30 transition-colors whitespace-nowrap"
                           >
                             {isCopied ? (
                               <>
@@ -638,7 +638,7 @@ export function LegalComplianceModal({
                           </button>
                           <a
                             href={`mailto:${entry.address}`}
-                            className="min-h-[34px] inline-flex items-center px-2.5 py-1 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white transition-colors whitespace-nowrap"
+                            className="min-h-[36px] inline-flex items-center px-3 py-1 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-[#06080D] text-xs font-semibold hover:bg-stone-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap"
                           >
                             Email
                           </a>
@@ -663,7 +663,7 @@ export function LegalComplianceModal({
           )}
 
           {/* Quiet Editorial Footer Note inside Viewer */}
-          <div className="pt-4 border-t border-stone-200/80 dark:border-zinc-800/80 text-[11px] leading-relaxed text-stone-500 dark:text-zinc-500 space-y-1">
+          <div className="pt-4 border-t border-stone-200/80 dark:border-white/[0.08] text-[11px] leading-relaxed text-stone-500 dark:text-zinc-500 space-y-1">
             <p>
               © 2026 DVKbets™ · Informational purposes only · Not a sportsbook · 18+ (21+ where
               required).

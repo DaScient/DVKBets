@@ -409,7 +409,7 @@ export function ArticleReader({
       onClick={onClose}
     >
       <div
-        className="w-full lg:max-w-2xl bg-white dark:bg-zinc-950 rounded-t-3xl lg:rounded-none lg:border-l border-t lg:border-t-0 border-stone-200 dark:border-zinc-800 max-h-[92vh] lg:max-h-full lg:h-full flex flex-col overflow-hidden"
+        className="w-full lg:max-w-2xl bg-white dark:bg-[#06080D] rounded-t-3xl lg:rounded-none lg:border-l border-t lg:border-t-0 border-stone-200 dark:border-white/[0.08] max-h-[92vh] lg:max-h-full lg:h-full flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile grab handle */}
@@ -418,7 +418,7 @@ export function ArticleReader({
         </div>
 
         {/* Sticky reader top bar */}
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-stone-200 dark:border-zinc-800 shrink-0">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-stone-200 dark:border-white/[0.08] shrink-0">
           <div className="min-w-0 text-xs text-stone-500 dark:text-zinc-400 truncate">
             {item ? (
               <>
@@ -451,7 +451,7 @@ export function ArticleReader({
                   onClick={() => onToggleRead(item.id)}
                   aria-label={isRead ? 'Mark as unread' : 'Mark as read'}
                   title={isRead ? 'Mark as unread' : 'Mark as read'}
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-white/[0.06] transition-colors"
                 >
                   <MailOpen className="w-4 h-4" />
                 </button>
@@ -460,10 +460,10 @@ export function ArticleReader({
                   onClick={() => onToggleSave(item)}
                   aria-label={isSaved ? 'Remove from saved' : 'Save item'}
                   aria-pressed={isSaved}
-                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors hover:bg-stone-100 dark:hover:bg-zinc-800 ${
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors hover:bg-stone-100 dark:hover:bg-white/[0.06] ${
                     isSaved
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                      ? 'text-emerald-700 dark:text-[#B8FF01]'
+                      : 'text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white'
                   }`}
                 >
                   <Bookmark className="w-4 h-4" fill={isSaved ? 'currentColor' : 'none'} />
@@ -474,7 +474,7 @@ export function ArticleReader({
               type="button"
               onClick={onClose}
               aria-label="Close reader"
-              className="min-h-[44px] min-w-[44px] -mr-1.5 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors"
+              className="min-h-[44px] min-w-[44px] -mr-1.5 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-white/[0.06] transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -485,15 +485,15 @@ export function ArticleReader({
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6 pb-safe">
           {loadingItem || !item || !p ? (
             <div className="space-y-4 py-6">
-              <div className="h-7 w-3/4 rounded bg-stone-200 dark:bg-zinc-800 animate-pulse" />
-              <div className="h-24 rounded-xl bg-stone-100 dark:bg-zinc-900 animate-pulse" />
-              <div className="h-40 rounded-xl bg-stone-100 dark:bg-zinc-900 animate-pulse" />
+              <div className="h-7 w-3/4 rounded bg-stone-200 dark:bg-[#0E131F] animate-pulse" />
+              <div className="h-24 rounded-2xl bg-stone-100 dark:bg-[#0E131F] animate-pulse" />
+              <div className="h-40 rounded-2xl bg-stone-100 dark:bg-[#0E131F] animate-pulse" />
             </div>
           ) : (
             <>
               {/* Headline & Timing */}
               <div>
-                <h2 className="font-display text-2xl sm:text-[26px] font-bold leading-tight text-stone-950 dark:text-zinc-50">
+                <h2 className="font-display text-2xl sm:text-[26px] font-bold leading-tight text-stone-950 dark:text-white">
                   {formatHeadline(item)}
                 </h2>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-xs text-stone-500 dark:text-zinc-400">
@@ -515,7 +515,7 @@ export function ArticleReader({
 
                 {/* Matchup teams row */}
                 {matchup && (
-                  <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-stone-200 dark:border-zinc-800">
+                  <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-stone-200 dark:border-white/[0.08]">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <TeamAvatar
                         name={item.away.name}
@@ -569,7 +569,7 @@ export function ArticleReader({
                   return (
                     <section
                       aria-label="Paywall protected intelligence report"
-                      className="p-4 sm:p-5 rounded-xl bg-stone-950 text-zinc-100 border border-white/10 space-y-3.5"
+                      className="p-4 sm:p-5 rounded-2xl bg-[#0E131F] text-[#F4F6FA] border border-white/[0.08] space-y-3.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[#B8FF01]">
@@ -577,12 +577,12 @@ export function ArticleReader({
                           <span>Paywall Protected Intelligence Report</span>
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold uppercase ${
+                          className={`px-2 py-0.5 rounded-md border font-mono text-[11px] font-semibold uppercase ${
                             derivedTier === 'apex'
-                              ? 'border-[#FFB800]/50 bg-[#FFB800]/15 text-[#FFB800]'
+                              ? 'border-[#FFB800]/50 bg-[#FFB800]/10 text-[#FFB800]'
                               : derivedTier === 'sharp'
-                                ? 'border-[#B8FF01]/50 bg-[#B8FF01]/15 text-[#B8FF01]'
-                                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                ? 'border-[#B8FF01]/50 bg-[#B8FF01]/10 text-[#B8FF01]'
+                                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
                           }`}
                         >
                           Conviction {convictionVal} · {derivedTier}
@@ -599,7 +599,7 @@ export function ArticleReader({
                           {item.sourceCatalystTags.map((tag) => (
                             <span
                               key={tag}
-                              className="px-2 py-0.5 rounded border border-white/10 bg-[#0E131F] font-mono text-[11px] text-zinc-300"
+                              className="px-2 py-0.5 rounded-md border border-white/[0.08] bg-[#06080D] font-mono text-[11px] text-zinc-300"
                             >
                               {tag}
                             </span>
@@ -614,7 +614,7 @@ export function ArticleReader({
                             onClick={() =>
                               onUnlockRelease(item.id, convictionVal, formatHeadline(item))
                             }
-                            className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-xs font-bold transition-colors"
+                            className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] shadow-[0_0_24px_rgba(184,255,1,0.22)] text-xs font-bold transition-colors whitespace-nowrap"
                           >
                             <Lock className="w-3.5 h-3.5" />
                             <span>Unlock &ldquo;The Why&rdquo; Intelligence Report</span>
@@ -632,14 +632,14 @@ export function ArticleReader({
                   <section
                     aria-label="Forecast summary"
                     data-market-type={cardMarketType}
-                    className="p-4 sm:p-5 rounded-xl bg-stone-100/80 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 space-y-4"
+                    className="p-4 sm:p-5 rounded-2xl bg-stone-100/80 dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.08] space-y-4"
                   >
                 {/* Market-scoped selector (defaults strictly to selected_pick.market_type, never mixes markets) */}
                 {availableMarketTypes.length > 1 && (
                   <div
                     role="tablist"
                     aria-label="Isolated market views"
-                    className="flex flex-wrap items-center gap-1.5 pb-3 border-b border-stone-200 dark:border-zinc-800"
+                    className="flex flex-wrap items-center gap-1.5 pb-3 border-b border-stone-200 dark:border-white/[0.08]"
                   >
                     {availableMarketTypes.map((mType) => {
                       const isActive = mType === activeMarketType;
@@ -651,10 +651,10 @@ export function ArticleReader({
                           role="tab"
                           aria-selected={isActive}
                           onClick={() => switchMarketTab(mType)}
-                          className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
+                          className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium capitalize transition-colors whitespace-nowrap ${
                             isActive
-                              ? 'bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                              : 'bg-white/80 dark:bg-zinc-950/60 text-stone-600 dark:text-zinc-400 border border-stone-200 dark:border-zinc-800 hover:text-stone-900 dark:hover:text-zinc-100'
+                              ? 'bg-stone-900 dark:bg-[#B8FF01] text-white dark:text-[#06080D] dark:font-semibold'
+                              : 'bg-white/80 dark:bg-[#06080D] text-stone-600 dark:text-zinc-400 border border-stone-200 dark:border-white/[0.08] hover:text-stone-900 dark:hover:text-zinc-100'
                           }`}
                         >
                           {mType}
@@ -666,7 +666,7 @@ export function ArticleReader({
                 )}
 
                 {!activeMarket ? (
-                  <div className="rounded-lg border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                  <div className="rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/80 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
                       <p className="font-semibold">Flagged for review — missing {activeMarketType} market payload</p>
@@ -731,7 +731,7 @@ export function ArticleReader({
                     {(isFlaggedForReview || isExpiredOrLive || isSignMismatch || (item.audit && item.audit.refusalGates.length > 0)) && (
                       <div
                         role="alert"
-                        className="rounded-lg border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1"
+                        className="rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/80 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1"
                       >
                         <div className="flex items-center gap-1.5 font-semibold">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -768,12 +768,12 @@ export function ArticleReader({
                             : 'Model-only estimate'}
                         </span>
                       </div>
-                      <div className="relative h-2 rounded-full bg-stone-200 dark:bg-zinc-800 overflow-hidden">
+                      <div className="relative h-2 rounded-full bg-stone-200 dark:bg-[#06080D] overflow-hidden">
                         <div
                           className={`h-full rounded-full ${
                             isFlaggedForReview
                               ? 'bg-amber-600 dark:bg-amber-400'
-                              : 'bg-emerald-600 dark:bg-emerald-400'
+                              : 'bg-emerald-600 dark:bg-[#B8FF01]'
                           }`}
                           style={{
                             width: `${Math.round(Math.min(100, Math.max(2, activeMarket.model_prob * 100)))}%`,
@@ -790,7 +790,7 @@ export function ArticleReader({
                     </div>
 
                     {/* Key quantitative stats — conditional units (pts for spread/total, % for prob/EV) */}
-                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-stone-200 dark:border-zinc-800">
+                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-stone-200 dark:border-white/[0.08]">
                       <div>
                         <dt className="text-xs text-stone-500 dark:text-zinc-400">
                           {isLineDifferentialMarket(activeMarket.market_type) ? 'Line edge' : 'Prob edge'}
@@ -848,7 +848,7 @@ export function ArticleReader({
               {!item.locked && item.whyReport && (
                 <section
                   aria-label="The Why Intelligence Report"
-                  className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] dark:bg-emerald-950/25 p-4 space-y-2.5 text-xs"
+                  className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] dark:bg-emerald-500/10 p-4 space-y-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
@@ -902,7 +902,7 @@ export function ArticleReader({
                     type="button"
                     onClick={() => void requestIntelligence()}
                     disabled={insightLoading}
-                    className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-stone-900 dark:bg-[#B8FF01] text-white dark:text-[#06080D] text-xs font-bold hover:bg-stone-800 dark:hover:bg-[#C8FF33] dark:shadow-[0_0_24px_rgba(184,255,1,0.22)] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${insightLoading ? 'animate-spin' : ''}`} />
                     <span>
@@ -919,7 +919,7 @@ export function ArticleReader({
                 <div
                   role="radiogroup"
                   aria-label="Event analysis engine"
-                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-zinc-900"
+                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#0E131F] dark:border dark:border-white/[0.08]"
                 >
                   {(
                     [
@@ -936,10 +936,10 @@ export function ArticleReader({
                         role="radio"
                         aria-checked={active}
                         onClick={() => setEngineMode(opt.key)}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                           active
-                            ? 'bg-white dark:bg-zinc-800 text-stone-950 dark:text-zinc-50 shadow-xs'
-                            : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
+                            ? 'bg-white dark:bg-[#B8FF01] text-stone-950 dark:text-[#06080D] dark:font-semibold shadow-xs'
+                            : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
                         }`}
                       >
                         {opt.label}
@@ -949,10 +949,10 @@ export function ArticleReader({
                 </div>
 
                 {insightLoading && (
-                  <div className="p-4 rounded-xl bg-stone-50 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 space-y-2.5 animate-pulse">
-                    <div className="h-3 w-2/3 rounded bg-stone-200 dark:bg-zinc-800" />
-                    <div className="h-4 w-full rounded bg-stone-200 dark:bg-zinc-800" />
-                    <div className="h-14 w-full rounded bg-stone-200/70 dark:bg-zinc-800/70" />
+                  <div className="p-4 rounded-2xl bg-stone-50 dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.08] space-y-2.5 animate-pulse">
+                    <div className="h-3 w-2/3 rounded bg-stone-200 dark:bg-white/10" />
+                    <div className="h-4 w-full rounded bg-stone-200 dark:bg-white/10" />
+                    <div className="h-14 w-full rounded bg-stone-200/70 dark:bg-white/[0.06]" />
                   </div>
                 )}
 
@@ -963,7 +963,7 @@ export function ArticleReader({
                 )}
 
                 {insight && !insightLoading && insight.locked && (
-                  <div className="p-4 rounded-xl bg-stone-950 text-zinc-100 border border-white/10 space-y-2.5 text-xs">
+                  <div className="p-4 rounded-2xl bg-[#0E131F] text-[#F4F6FA] border border-white/[0.08] space-y-2.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#B8FF01]">
                         <Lock className="w-3.5 h-3.5" />
@@ -988,7 +988,7 @@ export function ArticleReader({
                             formatHeadline(item),
                           )
                         }
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] font-bold transition-colors"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] font-bold transition-colors whitespace-nowrap"
                       >
                         <Lock className="w-3.5 h-3.5" />
                         <span>Unlock &ldquo;The Why&rdquo;</span>
@@ -998,10 +998,10 @@ export function ArticleReader({
                 )}
 
                 {insight && !insightLoading && !insight.locked && (
-                  <div className="p-4 rounded-xl bg-stone-50 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 space-y-4">
+                  <div className="p-4 rounded-2xl bg-stone-50 dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.08] space-y-4">
                     {/* Partial provider notes if one provider had an error */}
                     {(insight.providers.gemini.error || insight.providers.deepseek.error) && (
-                      <div className="text-xs text-amber-800 dark:text-amber-300 space-y-0.5 pb-2 border-b border-stone-200 dark:border-zinc-800">
+                      <div className="text-xs text-amber-800 dark:text-amber-300 space-y-0.5 pb-2 border-b border-stone-200 dark:border-white/[0.08]">
                         {insight.providers.gemini.error && (
                           <p>Gemini note: {insight.providers.gemini.error}</p>
                         )}
@@ -1034,7 +1034,7 @@ export function ArticleReader({
                     </div>
 
                     {/* Calibrated Action Parameters */}
-                    <dl className="grid grid-cols-3 gap-3 py-3 border-y border-stone-200 dark:border-zinc-800 text-xs">
+                    <dl className="grid grid-cols-3 gap-3 py-3 border-y border-stone-200 dark:border-white/[0.08] text-xs">
                       <div>
                         <dt className="text-stone-500 dark:text-zinc-400">Calibrated prob</dt>
                         <dd className="font-mono tabular-nums font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
@@ -1093,7 +1093,7 @@ export function ArticleReader({
 
                     {/* DeepSeek Quantitative Edge Audit & Risk Matrix */}
                     {(insight.edgeAudit || insight.bullCase || insight.bearCase) && (
-                      <div className="space-y-2.5 pt-3 border-t border-stone-200 dark:border-zinc-800">
+                      <div className="space-y-2.5 pt-3 border-t border-stone-200 dark:border-white/[0.08]">
                         <p className="text-xs font-semibold text-stone-800 dark:text-zinc-200">
                           Quantitative Audit &amp; Stress Test (DeepSeek)
                         </p>
@@ -1135,7 +1135,7 @@ export function ArticleReader({
 
                     {/* Optional DeepSeek Chain-of-Thought Disclosure */}
                     {insight.deepseekReasoning && (
-                      <div className="pt-2 border-t border-stone-200 dark:border-zinc-800">
+                      <div className="pt-2 border-t border-stone-200 dark:border-white/[0.08]">
                         <button
                           type="button"
                           onClick={() => setShowReasoning((v) => !v)}
@@ -1151,7 +1151,7 @@ export function ArticleReader({
                           </span>
                         </button>
                         {showReasoning && (
-                          <pre className="mt-2 p-3 rounded-lg bg-white dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 text-xs font-mono leading-relaxed text-stone-600 dark:text-zinc-300 whitespace-pre-wrap max-h-60 overflow-y-auto">
+                          <pre className="mt-2 p-3 rounded-xl bg-white dark:bg-[#06080D] border border-stone-200 dark:border-white/[0.08] text-xs font-mono leading-relaxed text-stone-600 dark:text-zinc-300 whitespace-pre-wrap max-h-60 overflow-y-auto">
                             {insight.deepseekReasoning}
                           </pre>
                         )}
@@ -1160,7 +1160,7 @@ export function ArticleReader({
 
                     {/* Verified Web Sources from Gemini Search */}
                     {insight.groundingSources.length > 0 && (
-                      <div className="pt-2 border-t border-stone-200 dark:border-zinc-800 space-y-1">
+                      <div className="pt-2 border-t border-stone-200 dark:border-white/[0.08] space-y-1">
                         <p className="text-[11px] font-medium text-stone-500 dark:text-zinc-400">
                           Grounded web sources
                         </p>
@@ -1173,7 +1173,7 @@ export function ArticleReader({
                                 href={src.uri}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 underline decoration-stone-300 dark:decoration-zinc-700 underline-offset-2 hover:text-emerald-700 dark:hover:text-emerald-400"
+                                className="inline-flex items-center gap-1 underline decoration-stone-300 dark:decoration-zinc-700 underline-offset-2 hover:text-emerald-700 dark:hover:text-[#B8FF01]"
                               >
                                 <span className="truncate max-w-[210px]">{src.title}</span>
                                 <ExternalLink className="w-3 h-3 shrink-0" />
@@ -1194,12 +1194,12 @@ export function ArticleReader({
                     maxLength={500}
                     placeholder="Ask a follow-up on this event (e.g., break-even odds or injury impact)…"
                     aria-label="Ask a follow-up question about this event"
-                    className="flex-1 min-w-0 min-h-[42px] px-3 rounded-lg bg-stone-100 dark:bg-zinc-900 border border-transparent focus:border-stone-300 dark:focus:border-zinc-700 text-xs text-stone-900 dark:text-zinc-100 placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                    className="flex-1 min-w-0 min-h-[42px] px-3 rounded-xl bg-stone-100 dark:bg-[#0E131F] border border-transparent dark:border-white/[0.1] focus:border-stone-300 dark:focus:border-[#B8FF01]/50 text-xs text-stone-900 dark:text-[#F4F6FA] placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={followUpLoading || !followUp.trim()}
-                    className="min-h-[42px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-100 dark:hover:border-white/30 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>{followUpLoading ? 'Asking…' : 'Ask'}</span>
@@ -1211,10 +1211,10 @@ export function ArticleReader({
                 )}
 
                 {followUpAnswer && (
-                  <div className="p-3.5 rounded-xl bg-stone-50 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs leading-relaxed text-stone-800 dark:text-zinc-200 space-y-2">
+                  <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-[#0E131F] border border-stone-200 dark:border-white/[0.08] text-xs leading-relaxed text-stone-800 dark:text-zinc-200 space-y-2">
                     <div className="whitespace-pre-wrap">{followUpAnswer.answer}</div>
                     {followUpAnswer.keyTakeaways.length > 0 && (
-                      <ul className="space-y-1 pt-2 border-t border-stone-200 dark:border-zinc-800 text-stone-600 dark:text-zinc-400">
+                      <ul className="space-y-1 pt-2 border-t border-stone-200 dark:border-white/[0.08] text-stone-600 dark:text-zinc-400">
                         {followUpAnswer.keyTakeaways.map((t, i) => (
                           <li key={i}>· {t}</li>
                         ))}
@@ -1270,16 +1270,16 @@ export function ArticleReader({
                       {activeMarket.market_type} features
                     </span>
                   </div>
-                  <div className="overflow-x-auto border-t border-stone-200 dark:border-zinc-800">
+                  <div className="overflow-x-auto border-t border-stone-200 dark:border-white/[0.08]">
                     <table className="w-full text-left border-collapse text-sm">
                       <thead>
-                        <tr className="border-b border-stone-200 dark:border-zinc-800 text-xs text-stone-500 dark:text-zinc-400">
+                        <tr className="border-b border-stone-200 dark:border-white/[0.08] text-xs text-stone-500 dark:text-zinc-400">
                           <th className="py-2 pr-3 font-medium">Signal</th>
                           <th className="py-2 px-2 font-medium text-right">Prob</th>
                           <th className="py-2 pl-3 font-medium">Notes</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                      <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                         {activeMarket.signals.map((sig) => (
                           <tr key={sig.key} className="align-top">
                             <td className="py-2.5 pr-3 font-medium text-stone-900 dark:text-zinc-100 whitespace-nowrap">
@@ -1310,7 +1310,7 @@ export function ArticleReader({
                   <h3 className="font-display text-base font-semibold text-stone-900 dark:text-zinc-100">
                     Market Depth
                   </h3>
-                  <dl className="grid grid-cols-3 gap-3 text-xs border-y border-stone-200 dark:border-zinc-800 py-3">
+                  <dl className="grid grid-cols-3 gap-3 text-xs border-y border-stone-200 dark:border-white/[0.08] py-3">
                     <div>
                       <dt className="text-stone-500 dark:text-zinc-400">24h volume</dt>
                       <dd className="font-mono tabular-nums text-sm font-semibold text-stone-900 dark:text-zinc-100 mt-0.5">
@@ -1385,7 +1385,7 @@ export function ArticleReader({
                   <h3 className="font-display text-base font-semibold text-stone-900 dark:text-zinc-100">
                     Cross-Book &amp; Cross-Venue Moneyline Anchor
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-y border-stone-200 dark:border-zinc-800 py-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-y border-stone-200 dark:border-white/[0.08] py-3">
                     {item.odds?.prior && (
                       <div className="space-y-1">
                         <div className="text-stone-500 dark:text-zinc-400">
@@ -1429,7 +1429,7 @@ export function ArticleReader({
                   <h3 className="font-display text-base font-semibold text-stone-900 dark:text-zinc-100">
                     Data &amp; Settlement Disputes
                   </h3>
-                  <div className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/20 p-3.5 space-y-2 text-xs">
+                  <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 p-3.5 space-y-2 text-xs">
                     {item.context.disputes.map((d, idx) => (
                       <div
                         key={idx}
@@ -1474,10 +1474,10 @@ export function ArticleReader({
                     </span>
                   </div>
 
-                  <div className="overflow-x-auto border-t border-stone-200 dark:border-zinc-800">
+                  <div className="overflow-x-auto border-t border-stone-200 dark:border-white/[0.08]">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-stone-200 dark:border-zinc-800 text-stone-500 dark:text-zinc-400">
+                        <tr className="border-b border-stone-200 dark:border-white/[0.08] text-stone-500 dark:text-zinc-400">
                           <th className="py-2 pr-2 font-medium">SGP</th>
                           <th className="py-2 pr-3 font-medium">Market</th>
                           <th className="py-2 pr-3 font-medium">Player</th>
@@ -1486,7 +1486,7 @@ export function ArticleReader({
                           <th className="py-2 pl-2 font-medium text-right">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-stone-200/80 dark:divide-zinc-800/80">
+                      <tbody className="divide-y divide-stone-200/80 dark:divide-white/[0.08]">
                         {flattenedWorkerProps.slice(0, 18).map(({ bucketLabel, spec, row }) => {
                           const checked = selectedSgpLegs.includes(spec);
                           return (
@@ -1553,7 +1553,7 @@ export function ArticleReader({
                       type="button"
                       disabled={selectedSgpLegs.length < 2 || sgpLoading}
                       onClick={() => void priceWorkerSgp()}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-white disabled:opacity-40 transition-colors"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-[#06080D] text-xs font-semibold hover:bg-stone-800 dark:hover:bg-zinc-200 disabled:opacity-40 transition-colors whitespace-nowrap"
                     >
                       {sgpLoading ? 'Pricing SGP…' : 'Price SGP'}
                     </button>
@@ -1564,7 +1564,7 @@ export function ArticleReader({
                   )}
 
                   {sgpResult && (
-                    <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50 dark:bg-zinc-900 p-3.5 text-xs space-y-2">
+                    <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-stone-50 dark:bg-[#0E131F] p-3.5 text-xs space-y-2">
                       {sgpResult.ok && sgpResult.independent && sgpResult.correlated ? (
                         <>
                           <div className="grid grid-cols-3 gap-3">
@@ -1593,7 +1593,7 @@ export function ArticleReader({
                             </div>
                           </div>
                           {sgpResult.notes && sgpResult.notes.length > 0 && (
-                            <ul className="space-y-0.5 text-stone-600 dark:text-zinc-400 pt-1.5 border-t border-stone-200 dark:border-zinc-800">
+                            <ul className="space-y-0.5 text-stone-600 dark:text-zinc-400 pt-1.5 border-t border-stone-200 dark:border-white/[0.08]">
                               {sgpResult.notes.map((note, idx) => (
                                 <li key={idx}>· {note}</li>
                               ))}
@@ -1624,7 +1624,7 @@ export function ArticleReader({
                   <h3 className="font-display text-base font-semibold text-stone-900 dark:text-zinc-100">
                     Corroborating Headlines
                   </h3>
-                  <ul className="divide-y divide-stone-200 dark:divide-zinc-800 border-t border-stone-200 dark:border-zinc-800">
+                  <ul className="divide-y divide-stone-200 dark:divide-white/[0.08] border-t border-stone-200 dark:border-white/[0.08]">
                     {item.context.news.slice(0, 5).map((n, idx) => (
                       <li key={idx} className="py-2.5">
                         {n.url ? (
@@ -1632,7 +1632,7 @@ export function ArticleReader({
                             href={n.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-sm font-medium text-stone-900 dark:text-zinc-100 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors"
+                            className="text-sm font-medium text-stone-900 dark:text-zinc-100 hover:text-emerald-700 dark:hover:text-[#B8FF01] transition-colors"
                           >
                             {n.headline}
                           </a>
@@ -1655,7 +1655,7 @@ export function ArticleReader({
               )}
 
               {/* Sources & Provenance */}
-              <section aria-label="Sources and actions" className="space-y-3 pt-2 border-t border-stone-200 dark:border-zinc-800">
+              <section aria-label="Sources and actions" className="space-y-3 pt-2 border-t border-stone-200 dark:border-white/[0.08]">
                 <h3 className="font-display text-base font-semibold text-stone-900 dark:text-zinc-100">
                   Provenance
                 </h3>
@@ -1686,7 +1686,7 @@ export function ArticleReader({
                   <button
                     type="button"
                     onClick={() => void copyJsonLink()}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-[#0E131F] text-xs font-medium text-stone-800 dark:text-zinc-200 hover:bg-stone-100 dark:hover:border-white/30 transition-colors whitespace-nowrap"
                   >
                     {copiedLink ? (
                       <>
@@ -1704,7 +1704,7 @@ export function ArticleReader({
                     href={`/api/event/${encodeURIComponent(item.id)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors"
                   >
                     Raw JSON
                     <ExternalLink className="w-3.5 h-3.5" />

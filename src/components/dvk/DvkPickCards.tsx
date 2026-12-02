@@ -59,14 +59,14 @@ function RlProvenanceStrip({ signal }: RlProvenanceStripProps) {
   const isAbstain = signal.deskAgreement === 'RL_ABSTAIN_FILTER';
 
   const toneClasses = isVeto
-    ? 'border-rose-500/25 bg-rose-50/70 dark:bg-rose-950/20 text-rose-800 dark:text-rose-300'
+    ? 'border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 text-rose-800 dark:text-rose-300'
     : isShadow
-      ? 'border-amber-500/25 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300'
+      ? 'border-amber-500/35 bg-amber-50/70 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200'
       : isFade
-        ? 'border-rose-500/25 bg-rose-50/70 dark:bg-rose-950/20 text-rose-800 dark:text-rose-300'
+        ? 'border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 text-rose-800 dark:text-rose-300'
         : isAbstain
-          ? 'border-amber-500/25 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300'
-          : 'border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-300';
+          ? 'border-amber-500/35 bg-amber-50/70 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200'
+          : 'border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300';
 
   const shortHash = signal.provenanceHash ? `#${signal.provenanceHash.slice(0, 8)}` : null;
 
@@ -153,8 +153,8 @@ export function DvkPickCards({
     <div className="mt-4 space-y-3">
       {/* Parlay Summary Sheet */}
       {parlay && (
-        <div className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-900/50 p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200 dark:border-zinc-800">
+        <div className="rounded-2xl border border-stone-200 dark:border-white/[0.08] bg-stone-50/70 dark:bg-[#0E131F] p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-stone-200 dark:border-white/[0.08]">
             <div>
               <p className="text-xs text-stone-500 dark:text-zinc-400">
                 {parlay.legCount}-Leg Parlay Audit
@@ -217,7 +217,7 @@ export function DvkPickCards({
           </div>
 
           {(parlay.jointProbNote || parlay.disclosure) && (
-            <div className="pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1 text-xs text-stone-600 dark:text-zinc-400">
+            <div className="pt-2.5 border-t border-stone-200/80 dark:border-white/[0.08] space-y-1 text-xs text-stone-600 dark:text-zinc-400">
               {parlay.jointProbNote && <p>{parlay.jointProbNote}</p>}
               {parlay.disclosure && <p className="text-stone-700 dark:text-zinc-300">{parlay.disclosure}</p>}
             </div>
@@ -252,14 +252,20 @@ export function DvkPickCards({
           card.requiredTier ??
           (convictionVal >= 90 ? 'apex' : convictionVal >= 80 ? 'sharp' : 'clubhouse');
         const isLocked = card.locked === true;
+        const cardBorderGlow =
+          derivedTier === 'apex'
+            ? 'border-stone-200 dark:border-[#FFB800]/45 dark:shadow-[0_0_32px_rgba(255,184,0,0.08)]'
+            : derivedTier === 'sharp'
+              ? 'border-stone-200 dark:border-[#B8FF01]/45 dark:shadow-[0_0_32px_rgba(184,255,1,0.08)]'
+              : 'border-stone-200 dark:border-white/[0.08]';
         return (
           <div
             key={`${card.eventId || card.eventName}-${idx}`}
             data-market-type={card.market}
-            className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4"
+            className={`rounded-2xl border bg-white dark:bg-[#0E131F] p-5 ${cardBorderGlow}`}
           >
             {/* Header row: quiet metadata + primary pick + inspect action */}
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-stone-200/80 dark:border-zinc-800/80">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-stone-200/80 dark:border-white/[0.08]">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-zinc-400">
                   <span>{card.league}</span>
@@ -268,12 +274,12 @@ export function DvkPickCards({
                   <span aria-hidden="true">·</span>
                   <span className={st.className}>{st.label}</span>
                   <span
-                    className={`inline-flex items-center px-1.5 py-0.5 rounded border font-mono text-[10px] tabular-nums font-semibold uppercase ${tierBadgeClass(derivedTier)}`}
+                    className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono text-[11px] tabular-nums font-semibold uppercase ${tierBadgeClass(derivedTier)}`}
                   >
                     DVK Conviction {convictionVal} · {derivedTier}
                   </span>
                 </div>
-                <h4 className="font-display text-sm sm:text-base font-bold text-stone-950 dark:text-zinc-50 mt-1">
+                <h4 className="font-display text-base sm:text-lg font-bold text-stone-950 dark:text-white mt-1">
                   {isLocked ? 'Paywall Protected Intelligence Report' : card.pick}{' '}
                   {!isLocked && (
                     <span className="font-mono tabular-nums font-semibold text-stone-700 dark:text-zinc-300">
@@ -291,7 +297,11 @@ export function DvkPickCards({
                   <button
                     type="button"
                     onClick={() => onUnlockRelease(card.eventId!, convictionVal, card.eventName)}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff33] text-[#06080D] text-xs font-bold whitespace-nowrap transition-colors"
+                    className={`min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[#06080D] text-xs font-bold whitespace-nowrap transition-colors ${
+                      derivedTier === 'apex'
+                        ? 'bg-[#FFB800] hover:bg-[#FFC633] shadow-[0_0_24px_rgba(255,184,0,0.22)]'
+                        : 'bg-[#B8FF01] hover:bg-[#C8FF33] shadow-[0_0_24px_rgba(184,255,1,0.22)]'
+                    }`}
                   >
                     <Lock className="w-3.5 h-3.5" />
                     <span>Unlock &ldquo;The Why&rdquo;</span>
@@ -301,7 +311,7 @@ export function DvkPickCards({
                   <button
                     type="button"
                     onClick={() => onInspectEvent(card.eventId!)}
-                    className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-800 text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                    className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#06080D] text-xs font-mono text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:border-white/30 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8FF01]"
                   >
                     <span>Inspect Event</span>
                     <ArrowUpRight className="w-3.5 h-3.5" />
@@ -313,7 +323,7 @@ export function DvkPickCards({
             {flagged && consistency.reason && (
               <div
                 role="alert"
-                className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
               >
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>Flagged for review (Sizing halted — 0.00u): {consistency.reason}</span>
@@ -321,7 +331,7 @@ export function DvkPickCards({
             )}
 
             {card.origin === 'agent_side_prop' && (
-              <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
                   Agent-side player prop estimate — not priced by the primary model. Sizing is halted until verified against live bookmaker lines.
@@ -401,7 +411,7 @@ export function DvkPickCards({
 
             {/* Footer details: market-scoped evidence drivers + agreement + risks */}
             {!isLocked && (card.agreementSummary || (card.evidenceDrivers && card.evidenceDrivers.length > 0) || card.risks.length > 0) && (
-              <div className="pt-2.5 border-t border-stone-200/80 dark:border-zinc-800/80 space-y-1.5 text-xs text-stone-600 dark:text-zinc-400">
+              <div className="pt-2.5 border-t border-stone-200/80 dark:border-white/[0.08] space-y-1.5 text-xs text-stone-600 dark:text-zinc-400">
                 {card.evidenceDrivers && card.evidenceDrivers.length > 0 && (
                   <p className="leading-relaxed">
                     <span className="font-medium text-emerald-700 dark:text-emerald-400">Evidence: </span>
