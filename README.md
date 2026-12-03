@@ -66,6 +66,154 @@ DVKbets™ operates on a **zero-fabrication, deterministic-first execution model
                         DvkPickCards provenance strip + hard refusal-gate supremacy)
 ```
 
+### Mermaid Diagram
+```mermaid
+%% DVKbets™ Repository Architecture (Zero-Cycle DAG)
+flowchart TD
+
+subgraph group_interfaces["User and tool interfaces"]
+  node_web["Web app<br/>[App.tsx]"]
+  node_chatui["Desk chatbot UI<br/>[MadMoneyChatbot.tsx]"]
+  node_api["API services<br/>[dvkApi.ts]"]
+  node_membersui["Members portal<br/>[MembersPortal.tsx]"]
+  node_mcpserver["MCP server<br/>[server.ts]"]
+  node_mcp["MCP tools<br/>[tools.ts]"]
+end
+
+subgraph group_desk["Trading desk"]
+  node_engine["DVK engine<br/>[dvkEngine.ts]"]
+  node_chatagent["Chat agent<br/>[chatbotAgent.ts]"]
+  node_domain["Domain packs<br/>[domainPacks.ts]"]
+  node_math["Pricing and audit math<br/>[dvkMath.ts]"]
+  node_isolation["Market isolation<br/>[marketIsolation.ts]"]
+  node_devig["De-vig kernel<br/>[devig.ts]"]
+  node_odds["Odds math<br/>[oddsMath.ts]"]
+  node_sportmodels["Sport models<br/>[sportModels.ts]"]
+  node_contracts["Prediction and DVK types<br/>[prediction.ts]"]
+end
+
+subgraph group_feeds["Feeds and analysis"]
+  node_prediction["Prediction quant<br/>[predictionsQuant.ts]"]
+  node_feedsdata["Multi-tier feeds<br/>[multiTierFeeds.ts]"]
+  node_providers["Provider adapters<br/>[providerAdapters.ts]"]
+  node_workerclient["Worker client<br/>[dvkWorkerClient.ts]"]
+  node_bridge["Bets worker bridge<br/>[betsWorkerBridge.ts]"]
+  node_worker["Embedded bets worker<br/>[bets_worker.js]"]
+  node_sportsworker["Sports worker mirror<br/>[sports_worker.js]"]
+  node_grounding["Grounding circuit<br/>[groundingCircuit.ts]"]
+end
+
+subgraph group_members["Members command center"]
+  node_auth["Members authentication<br/>[membersAuth.ts]"]
+  node_rlslate["Live slate orchestrator<br/>[livePolicySlate.ts]"]
+  node_arena["Walk-forward arena<br/>[arenaEngine.ts]"]
+  node_claims["Claims source<br/>[claimsSource.ts]"]
+  node_replay["Replay buffer<br/>[replayBuffer.ts]"]
+  node_personas["RL personas<br/>[personas.ts]"]
+  node_gbdt["GBDT agents<br/>[gbdt.ts]"]
+  node_gate["Statistical promotion gate<br/>[statsGate.ts]"]
+  node_rldb[("RL persistence<br/>[rlDb.ts]")]
+  node_rlsignals["Live policy signals<br/>[livePolicySignals.ts]"]
+end
+
+node_user(("Desk user"))
+node_provider_services{{"Sports and odds providers"}}
+
+node_user -->|"uses"| node_web
+node_web -->|"renders"| node_chatui
+node_web -->|"renders portal"| node_membersui
+node_chatui -->|"requests analysis"| node_api
+node_api -->|"calls desk API"| node_engine
+node_membersui -.->|"checks access"| node_auth
+
+node_engine -->|"delegates chat"| node_chatagent
+node_chatagent -->|"uses domain packs"| node_domain
+node_engine -->|"audits picks"| node_math
+node_engine -->|"fetches boards"| node_feedsdata
+node_engine -->|"registers slate loader"| node_arena
+node_engine -->|"reads policy signals"| node_rlsignals
+node_engine -->|"scopes market"| node_isolation
+node_engine -->|"checks jurisdiction"| node_prediction
+node_engine -->|"uses desk types"| node_contracts
+
+node_math -->|"de-vigs odds"| node_devig
+node_math -->|"converts prices"| node_odds
+node_math -->|"normalizes markets"| node_isolation
+node_math -->|"uses audit types"| node_contracts
+node_isolation -->|"checks probabilities"| node_devig
+node_isolation -->|"selects scoring units"| node_sportmodels
+
+node_feedsdata -->|"fetches predictions"| node_workerclient
+node_feedsdata -->|"fetches provider data"| node_providers
+node_feedsdata -->|"uses grounding guard"| node_grounding
+node_providers -.->|"queries feeds"| node_provider_services
+node_workerclient -->|"queries worker"| node_bridge
+node_bridge -->|"runs embedded worker"| node_worker
+node_bridge -->|"resolves viewer"| node_auth
+node_worker -.->|"byte-identical mirror"| node_sportsworker
+
+node_arena -->|"loads claims"| node_claims
+node_arena -->|"ingests transitions"| node_replay
+node_arena -->|"creates agents"| node_personas
+node_arena -->|"trains agents"| node_gbdt
+node_arena -->|"saves tuning"| node_rldb
+node_arena -.->|"gates promotion"| node_gate
+
+node_mcpserver -->|"serves tools"| node_mcp
+node_mcp -->|"evaluates live slate"| node_rlslate
+node_mcp -->|"reads registry"| node_rlsignals
+node_mcp -->|"queries worker"| node_workerclient
+node_rlslate -->|"loads audited slate"| node_engine
+node_rlslate -->|"scores fixtures"| node_rlsignals
+
+click node_web "[https://github.com/dascient/dvkbets/blob/main/src/App.tsx](https://github.com/dascient/dvkbets/blob/main/src/App.tsx)"
+click node_chatui "[https://github.com/dascient/dvkbets/blob/main/src/components/MadMoneyChatbot.tsx](https://github.com/dascient/dvkbets/blob/main/src/components/MadMoneyChatbot.tsx)"
+click node_api "[https://github.com/dascient/dvkbets/blob/main/src/services/dvkApi.ts](https://github.com/dascient/dvkbets/blob/main/src/services/dvkApi.ts)"
+click node_engine "[https://github.com/dascient/dvkbets/blob/main/server/dvkEngine.ts](https://github.com/dascient/dvkbets/blob/main/server/dvkEngine.ts)"
+click node_chatagent "[https://github.com/dascient/dvkbets/blob/main/server/chatbotAgent.ts](https://github.com/dascient/dvkbets/blob/main/server/chatbotAgent.ts)"
+click node_domain "[https://github.com/dascient/dvkbets/blob/main/src/lib/desk/domainPacks.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/desk/domainPacks.ts)"
+click node_math "[https://github.com/dascient/dvkbets/blob/main/server/dvkMath.ts](https://github.com/dascient/dvkbets/blob/main/server/dvkMath.ts)"
+click node_isolation "[https://github.com/dascient/dvkbets/blob/main/src/lib/marketIsolation.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/marketIsolation.ts)"
+click node_devig "[https://github.com/dascient/dvkbets/blob/main/src/lib/spec/devig.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/spec/devig.ts)"
+click node_odds "[https://github.com/dascient/dvkbets/blob/main/src/lib/spec/oddsMath.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/spec/oddsMath.ts)"
+click node_sportmodels "[https://github.com/dascient/dvkbets/blob/main/src/lib/spec/sportModels.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/spec/sportModels.ts)"
+click node_prediction "[https://github.com/dascient/dvkbets/blob/main/server/predictionsQuant.ts](https://github.com/dascient/dvkbets/blob/main/server/predictionsQuant.ts)"
+click node_feedsdata "[https://github.com/dascient/dvkbets/blob/main/server/multiTierFeeds.ts](https://github.com/dascient/dvkbets/blob/main/server/multiTierFeeds.ts)"
+click node_providers "[https://github.com/dascient/dvkbets/blob/main/server/providerAdapters.ts](https://github.com/dascient/dvkbets/blob/main/server/providerAdapters.ts)"
+click node_workerclient "[https://github.com/dascient/dvkbets/blob/main/server/dvkWorkerClient.ts](https://github.com/dascient/dvkbets/blob/main/server/dvkWorkerClient.ts)"
+click node_bridge "[https://github.com/dascient/dvkbets/blob/main/server/betsWorkerBridge.ts](https://github.com/dascient/dvkbets/blob/main/server/betsWorkerBridge.ts)"
+click node_worker "[https://github.com/dascient/dvkbets/blob/main/bets_worker.js](https://github.com/dascient/dvkbets/blob/main/bets_worker.js)"
+click node_sportsworker "[https://github.com/dascient/dvkbets/blob/main/sports_worker.js](https://github.com/dascient/dvkbets/blob/main/sports_worker.js)"
+click node_membersui "[https://github.com/dascient/dvkbets/blob/main/src/components/members/MembersPortal.tsx](https://github.com/dascient/dvkbets/blob/main/src/components/members/MembersPortal.tsx)"
+click node_auth "[https://github.com/dascient/dvkbets/blob/main/server/membersAuth.ts](https://github.com/dascient/dvkbets/blob/main/server/membersAuth.ts)"
+click node_rlslate "[https://github.com/dascient/dvkbets/blob/main/server/rl/livePolicySlate.ts](https://github.com/dascient/dvkbets/blob/main/server/rl/livePolicySlate.ts)"
+click node_arena "[https://github.com/dascient/dvkbets/blob/main/server/rl/arenaEngine.ts](https://github.com/dascient/dvkbets/blob/main/server/rl/arenaEngine.ts)"
+click node_claims "[https://github.com/dascient/dvkbets/blob/main/server/rl/claimsSource.ts](https://github.com/dascient/dvkbets/blob/main/server/rl/claimsSource.ts)"
+click node_replay "[https://github.com/dascient/dvkbets/blob/main/src/lib/rl/replayBuffer.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/rl/replayBuffer.ts)"
+click node_personas "[https://github.com/dascient/dvkbets/blob/main/src/lib/rl/personas.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/rl/personas.ts)"
+click node_gbdt "[https://github.com/dascient/dvkbets/blob/main/src/lib/rl/gbdt.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/rl/gbdt.ts)"
+click node_gate "[https://github.com/dascient/dvkbets/blob/main/src/lib/rl/statsGate.ts](https://github.com/dascient/dvkbets/blob/main/src/lib/rl/statsGate.ts)"
+click node_rldb "[https://github.com/dascient/dvkbets/blob/main/server/rl/rlDb.ts](https://github.com/dascient/dvkbets/blob/main/server/rl/rlDb.ts)"
+click node_mcp "[https://github.com/dascient/dvkbets/blob/main/src/mcp/tools.ts](https://github.com/dascient/dvkbets/blob/main/src/mcp/tools.ts)"
+click node_mcpserver "[https://github.com/dascient/dvkbets/blob/main/src/mcp/server.ts](https://github.com/dascient/dvkbets/blob/main/src/mcp/server.ts)"
+click node_rlsignals "[https://github.com/dascient/dvkbets/blob/main/server/rl/livePolicySignals.ts](https://github.com/dascient/dvkbets/blob/main/server/rl/livePolicySignals.ts)"
+click node_contracts "[https://github.com/dascient/dvkbets/blob/main/src/types/prediction.ts](https://github.com/dascient/dvkbets/blob/main/src/types/prediction.ts)"
+click node_grounding "[https://github.com/dascient/dvkbets/blob/main/server/groundingCircuit.ts](https://github.com/dascient/dvkbets/blob/main/server/groundingCircuit.ts)"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+
+class node_user toneNeutral
+class node_web,node_chatui,node_api,node_membersui,node_mcp,node_mcpserver toneRose
+class node_engine,node_chatagent,node_domain,node_math,node_isolation,node_devig,node_odds,node_sportmodels,node_contracts toneAmber
+class node_prediction,node_feedsdata,node_providers,node_workerclient,node_bridge,node_worker,node_sportsworker,node_grounding toneBlue
+class node_auth,node_rlslate,node_arena,node_claims,node_replay,node_personas,node_gbdt,node_gate,node_rldb,node_rlsignals toneMint
+class node_provider_services toneIndigo
+```
 ---
 
 ## 2. Members-Only RL & GBDT Command Center (`/members`)
