@@ -265,7 +265,7 @@ export function evaluateAuditedRowWithRlPolicy(
   const wilcoxonP = deploymentStatus === 'DEPLOYED' && deployed ? deployed.wilcoxonPValue : null;
   const rewardObj = deploymentStatus === 'DEPLOYED' && deployed ? deployed.rewardObjective : 'LOG_WEALTH_KELLY';
 
-  const logDecisionToLedger = (finalAction: string) => {
+  const logDecisionToLedger = (finalAction: string, forcedOverride = false) => {
     if (!resolvedAgentId) return;
     try {
       logDecision({
@@ -274,11 +274,13 @@ export function evaluateAuditedRowWithRlPolicy(
         marketType: row.audit.market || liveClaim.marketType,
         stateVector: Array.from(state.values),
         actionTaken: finalAction,
-        actionProbs: {
-          back: rawAction.backProb,
-          lay: rawAction.layProb ?? 0,
-          abstain: rawAction.abstainProb ?? Number(Math.max(0, 1 - rawAction.backProb - (rawAction.layProb ?? 0)).toFixed(4)),
-        },
+        actionProbs: forcedOverride
+          ? { back: 0, lay: 0, abstain: 1 }
+          : {
+              back: rawAction.backProb,
+              lay: rawAction.layProb ?? 0,
+              abstain: rawAction.abstainProb ?? Number(Math.max(0, 1 - rawAction.backProb - (rawAction.layProb ?? 0)).toFixed(4)),
+            },
         openDecimalOdds: row.audit.decimalOdds || 2.0,
         sharpAnchorProb: row.audit.deviggedImpliedProb || row.audit.calibratedProb || 0.5,
         checkpointSha256: provenHash || 'SHADOW_UNVERIFIED',
@@ -292,7 +294,7 @@ export function evaluateAuditedRowWithRlPolicy(
   const fleetState = getFleetAutopilotState();
   const killSwitchActive = fleetState.killSwitch.active || Boolean(fleetState.sportsKillSwitch?.[sport]?.active);
   if (killSwitchActive) {
-    logDecisionToLedger('ABSTAIN');
+    logDecisionToLedger('ABSTAIN', true);
     return {
       eventId: row.audit.eventId,
       eventName: row.audit.eventName,

@@ -23,3 +23,8 @@ __pycache__/
 dvkbets_audit_out/
 
 audit_dvkbets.py
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3

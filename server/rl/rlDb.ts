@@ -539,6 +539,20 @@ export function saveGovernanceLog(entry: {
     createdAt
   );
 
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    sb.from('rl_governance_ledger')
+      .insert({
+        sport: entry.sport,
+        event_type: entry.eventType,
+        summary: entry.summary,
+        details_json: entry.details,
+        provenance_hash: entry.provenanceHash ?? null,
+        created_at: new Date(createdAt).toISOString(),
+      })
+      .then(() => {}, () => {});
+  }
+
   return {
     id: `gov_${result.lastInsertRowid}`,
     sport: entry.sport,
@@ -639,6 +653,20 @@ export function saveFleetAutopilotState(
   db.prepare(
     'INSERT OR REPLACE INTO rl_fleet_state (key, value_json, updated_at) VALUES (?, ?, ?)'
   ).run('autopilot_state', JSON.stringify(merged), now);
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    sb.from('rl_fleet_state')
+      .upsert(
+        {
+          key: 'autopilot_state',
+          value_json: merged,
+          updated_at: new Date(now).toISOString(),
+        },
+        { onConflict: 'key' }
+      )
+      .then(() => {}, () => {});
+  }
 
   return merged;
 }

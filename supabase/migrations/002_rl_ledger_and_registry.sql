@@ -64,27 +64,64 @@ CREATE TABLE IF NOT EXISTS public.rl_hpo_configs (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 5. Row-Level Security (RLS) Lockdown
+-- 5. Immutable Autonomous Governance & Rollback Audit Ledger
+CREATE TABLE IF NOT EXISTS public.rl_governance_ledger (
+  id bigserial PRIMARY KEY,
+  sport text NOT NULL,
+  event_type text NOT NULL,
+  summary text NOT NULL,
+  details_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  provenance_hash text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rl_governance_ledger_sport_created
+  ON public.rl_governance_ledger (sport, created_at DESC);
+
+-- 6. Fleet Autopilot & Emergency Kill-Switch State
+CREATE TABLE IF NOT EXISTS public.rl_fleet_state (
+  key text PRIMARY KEY,
+  value_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 7. Row-Level Security (RLS) Lockdown
 ALTER TABLE public.rl_policy_registry ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rl_decision_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rl_settled_claims ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rl_hpo_configs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rl_governance_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rl_fleet_state ENABLE ROW LEVEL SECURITY;
 
--- Revoke write privileges from public, anon, and authenticated roles
+-- Revoke write/read privileges from public PostgREST anon & authenticated roles
 REVOKE ALL ON public.rl_policy_registry FROM anon, authenticated;
 REVOKE ALL ON public.rl_decision_ledger FROM anon, authenticated;
 REVOKE ALL ON public.rl_settled_claims FROM anon, authenticated;
 REVOKE ALL ON public.rl_hpo_configs FROM anon, authenticated;
+REVOKE ALL ON public.rl_governance_ledger FROM anon, authenticated;
+REVOKE ALL ON public.rl_fleet_state FROM anon, authenticated;
 
--- Service role (admin) retains full access
+-- Service role (backend admin) retains full access
+DROP POLICY IF EXISTS rl_policy_registry_service_all ON public.rl_policy_registry;
 CREATE POLICY rl_policy_registry_service_all ON public.rl_policy_registry
   FOR ALL TO service_role USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS rl_decision_ledger_service_all ON public.rl_decision_ledger;
 CREATE POLICY rl_decision_ledger_service_all ON public.rl_decision_ledger
   FOR ALL TO service_role USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS rl_settled_claims_service_all ON public.rl_settled_claims;
 CREATE POLICY rl_settled_claims_service_all ON public.rl_settled_claims
   FOR ALL TO service_role USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS rl_hpo_configs_service_all ON public.rl_hpo_configs;
 CREATE POLICY rl_hpo_configs_service_all ON public.rl_hpo_configs
+  FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS rl_governance_ledger_service_all ON public.rl_governance_ledger;
+CREATE POLICY rl_governance_ledger_service_all ON public.rl_governance_ledger
+  FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS rl_fleet_state_service_all ON public.rl_fleet_state;
+CREATE POLICY rl_fleet_state_service_all ON public.rl_fleet_state
   FOR ALL TO service_role USING (true) WITH CHECK (true);

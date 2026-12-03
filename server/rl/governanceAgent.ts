@@ -17,6 +17,7 @@
  */
 
 import { GoogleGenAI } from '@google/genai';
+import { getGroundingCircuitState, isBilling402Error, tripGrounding402Circuit } from '../groundingCircuit.ts';
 import {
   RL_SPORT_KEYS,
   type ActionSide,
@@ -59,7 +60,7 @@ import { evaluateSportDrift, getSportDriftStatus, type SportDriftStatus } from '
 import { rlArenaEngine } from './arenaEngine.ts';
 import { resolveSportClaimsWithProvenance } from './claimsSource.ts';
 
-const GEMINI_MODEL = 'gemini-4-hydrogen';
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
 
 function createGeminiClient(): GoogleGenAI | null {
@@ -104,7 +105,7 @@ export async function planCandidateSearch(options: {
   const ece = drift?.rollingEce ?? 0.05;
 
   const ai = createGeminiClient();
-  if (ai) {
+  if (ai && !getGroundingCircuitState().open) {
     try {
       const prompt = `You are the lead quantitative research planner for DVKBets autonomous RL fleet.
 Analyze the following live market drift telemetry for sport ${sport}:
