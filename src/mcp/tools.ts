@@ -307,7 +307,7 @@ export const TOOLS: ToolDefinition[] = [
         .describe('When true and no policy is promoted, evaluate a read-only SHADOW_UNVERIFIED baseline with provenanceHash=null.'),
     },
     run: async (args) => {
-      const { getLivePolicySlateSignals } = await import('../../server/rl/livePolicySignals.ts');
+      const { getLivePolicySlateSignals } = await import('../../server/rl/livePolicySlate.ts');
       const sport = (args.sport as 'ALL' | 'NBA' | 'NFL' | 'MLB' | 'SOCCER' | 'NHL' | undefined) ?? 'NBA';
       const result = await getLivePolicySlateSignals({
         sport,

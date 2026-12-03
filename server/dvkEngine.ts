@@ -56,6 +56,7 @@ import {
   getReadOnlyPolicyRegistry,
   toCompactRlSignalSummary,
 } from './rl/livePolicySignals.ts';
+import { registerArenaSlateLoader } from './rl/arenaEngine.ts';
 import { mapDomainToRlSport } from '../src/lib/rl/liveClaimAdapter.ts';
 import type { LivePolicySlateSignal, RlSportKey } from '../src/lib/rl/types.ts';
 import {
@@ -2247,3 +2248,5 @@ export async function getAuditedSlate(options: {
     disclaimer: SPEC_CONSTANTS.DISCLAIMER,
   };
 }
+
+registerArenaSlateLoader(getAuditedSlate);

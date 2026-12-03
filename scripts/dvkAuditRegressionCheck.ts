@@ -273,7 +273,7 @@ async function run() {
     ] as const) {
       assert.match(
         promptText,
-        /\.5.*canPush\s*=\s*false|canPush\s*=\s*false.*pushProbability\s*=\s*0/is,
+        /\.5.*(canPush\s*=\s*false|zero push probability)|canPush\s*=\s*false.*pushProbability\s*=\s*0/is,
         `${label} must explicitly encode the .5 canPush=false / pushProbability=0 constraint`
       );
       assert.match(

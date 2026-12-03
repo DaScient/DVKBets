@@ -1,3 +1,4 @@
+import type { AuditedEventRow } from '../../src/types/dvk.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1109,10 +1110,14 @@ export class RlArenaEngine {
     sport: RlSportKey;
     agentId: AdaptiveAgentId;
     rewardObjective: RewardObjectiveId;
+    rows?: AuditedEventRow[];
   }): Promise<{ evaluatedCount: number; frames: TelemetryFrame[] }> {
     const domain = options.sport.toLowerCase();
-    const { getAuditedSlate } = await import('../dvkEngine.ts');
-    const slate = await getAuditedSlate({ domain });
+    const slate = options.rows
+      ? { rows: options.rows }
+      : registeredArenaSlateLoader
+        ? await registeredArenaSlateLoader({ domain })
+        : { rows: [] };
     const emitted: TelemetryFrame[] = [];
 
     const rows = slate.rows.slice(0, 4);
@@ -1225,3 +1230,10 @@ export class RlArenaEngine {
 }
 
 export const rlArenaEngine = new RlArenaEngine();
+
+type ArenaSlateLoader = (options: { domain: string }) => Promise<{ rows: AuditedEventRow[] }>;
+let registeredArenaSlateLoader: ArenaSlateLoader | null = null;
+
+export function registerArenaSlateLoader(loader: ArenaSlateLoader): void {
+  registeredArenaSlateLoader = loader;
+}

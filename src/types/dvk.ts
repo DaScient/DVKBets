@@ -1,3 +1,4 @@
+import type { AgentToolInvocationSummary, ChatResponseMode, DeskStructuredCards } from './deskCards.ts';
 import type { RlPolicySignalSummary } from '../lib/rl/types.ts';
 import type { GroundingSource, InsightEngineMode, ProviderRunStatus } from './insights.ts';
 import type { ConvictionTier, PredictionItem, WhyIntelligenceReport } from './prediction.ts';
@@ -249,14 +250,14 @@ export interface DvkChatMessage {
   retryPrompt?: string | null;
   retryDomain?: string | null;
   mode?: DvkChatMode;
-  responseMode?: import('./chatbot').ChatResponseMode;
+  responseMode?: ChatResponseMode;
   quoteTimestamp?: string | null;
   picks?: DvkPickCard[];
   parlay?: DvkParlaySummary | null;
-  deskCards?: import('./chatbot').DeskStructuredCards | null;
+  deskCards?: DeskStructuredCards | null;
   warnings?: string[];
   protocolSteps?: DvkProtocolStep[];
-  toolCalls?: import('./chatbot').AgentToolInvocationSummary[];
+  toolCalls?: AgentToolInvocationSummary[];
   groundingSources?: GroundingSource[];
   deepseekReasoning?: string | null;
   providers?: {
@@ -293,14 +294,14 @@ export interface DvkChatResponse {
   generatedAt: string;
   quoteTimestamp: string | null;
   mode: DvkChatMode;
-  responseMode?: import('./chatbot').ChatResponseMode;
+  responseMode?: ChatResponseMode;
   reply: string;
   picks: DvkPickCard[];
   parlay: DvkParlaySummary | null;
-  deskCards?: import('./chatbot').DeskStructuredCards | null;
+  deskCards?: DeskStructuredCards | null;
   warnings: string[];
   protocolSteps: DvkProtocolStep[];
-  toolCalls?: import('./chatbot').AgentToolInvocationSummary[];
+  toolCalls?: AgentToolInvocationSummary[];
   groundingSources: GroundingSource[];
   deepseekReasoning: string | null;
   health: WorkerHealthSummary | null;

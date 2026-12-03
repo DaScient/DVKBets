@@ -17,7 +17,8 @@ import {
   assertComplianceStateMatchesSelection,
   evaluatePropsAndSgp,
 } from './predictionsQuant.ts';
-import { getLivePolicySlateSignals, getReadOnlyPolicyRegistry } from './rl/livePolicySignals.ts';
+import { getReadOnlyPolicyRegistry } from './rl/livePolicySignals.ts';
+import { getLivePolicySlateSignals } from './rl/livePolicySlate.ts';
 import { RL_SPORT_KEYS, type RlSportKey } from '../src/lib/rl/types.ts';
 import { formatEventDateInTimeZone, teamsMatchStrict } from './teamMatching.ts';
 

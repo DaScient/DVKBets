@@ -17,9 +17,12 @@
     "check:analytics": "tsx scripts/analyticsCheck.ts",
     "check:isolation": "tsx scripts/marketIsolationCheck.ts",
     "check:rl": "tsx scripts/rlPortalCheck.ts",
+    "check:calibration": "tsx scripts/calibrationAudit.ts",
+    "check:crossbook": "tsx scripts/crossBookCheck.ts",
+    "check:regression": "tsx scripts/dvkAuditRegressionCheck.ts",
     "stripe:provision": "tsx scripts/provisionStripeCatalog.ts",
-    "audit:all": "npm run lint && npx tsx scripts/auditInvariantsCheck.ts && npx tsx scripts/pipelineHardeningCheck.ts && npx tsx scripts/guardrailsCheck.ts && python3 scripts/audit_repo.py",
-    "audit:strict": "npm run lint && npx tsx scripts/auditInvariantsCheck.ts && npx tsx scripts/pipelineHardeningCheck.ts && npx tsx scripts/guardrailsCheck.ts && python3 scripts/audit_repo.py --strict"
+    "audit:all": "npm run lint && npx tsx scripts/auditInvariantsCheck.ts && npx tsx scripts/pipelineHardeningCheck.ts && npx tsx scripts/guardrailsCheck.ts && npx tsx scripts/calibrationAudit.ts && npx tsx scripts/crossBookCheck.ts && npx tsx scripts/dvkAuditRegressionCheck.ts && python3 scripts/audit_repo.py",
+    "audit:strict": "npm run lint && npx tsx scripts/auditInvariantsCheck.ts && npx tsx scripts/pipelineHardeningCheck.ts && npx tsx scripts/guardrailsCheck.ts && npx tsx scripts/calibrationAudit.ts && npx tsx scripts/crossBookCheck.ts && npx tsx scripts/dvkAuditRegressionCheck.ts && python3 scripts/audit_repo.py --strict"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -46,8 +49,6 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
