@@ -71,8 +71,14 @@ import {
 } from './server/entitlements.ts';
 import { rlArenaEngine } from './server/rl/arenaEngine.ts';
 import { refreshLiveSettledClaims } from './server/rl/claimsSource.ts';
-import { loadTunedHpoConfig } from './server/rl/rlDb.ts';
+import { loadTunedHpoConfig, getRecentGovernanceLogs } from './server/rl/rlDb.ts';
 import { startEvaluatorDaemon, getSportDriftStatus } from './server/rl/evaluatorDaemon.ts';
+import {
+  getFleetAutopilotStatus,
+  runGovernanceArbitration,
+  setEmergencyKillSwitch,
+  setFleetAutopilotMode,
+} from './server/rl/governanceAgent.ts';
 import {
   RL_SPORT_KEYS,
   type AdaptiveAgentId,
@@ -1314,11 +1320,86 @@ async function startServer() {
         driftStatus: getSportDriftStatus(sport),
         sportsStatus: rlArenaEngine.getAllSportsStatus(),
         recentLogs: rlArenaEngine.getRecentFrames(80),
+        autopilot: await getFleetAutopilotStatus(),
+        recentAuditLogs: getRecentGovernanceLogs(40, sport),
       });
     } catch (err) {
       res.status(500).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Failed to load RL state.',
+      });
+    }
+  });
+
+  app.get('/api/members/rl/autopilot', requireMembersAuth, async (_req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const status = await getFleetAutopilotStatus();
+      const recentAuditLogs = getRecentGovernanceLogs(50);
+      res.json({ ok: true, status, recentAuditLogs });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to load fleet autopilot state.',
+      });
+    }
+  });
+
+  app.post('/api/members/rl/autopilot/toggle', requireMembersAuth, async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = isRecord(req.body) ? req.body : {};
+      const enabled = Boolean(body.enabled);
+      setFleetAutopilotMode(enabled);
+      const status = await getFleetAutopilotStatus();
+      res.json({ ok: true, status });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update autopilot mode.',
+      });
+    }
+  });
+
+  app.post('/api/members/rl/kill-switch', requireMembersAuth, async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = isRecord(req.body) ? req.body : {};
+      const sportRaw = typeof body.sport === 'string' ? body.sport.trim().toUpperCase() : 'ALL';
+      const sport = sportRaw === 'ALL' ? 'ALL' : parseRlSport(sportRaw);
+      const active = Boolean(body.active);
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : undefined;
+      setEmergencyKillSwitch({ sport, active, reason });
+      const status = await getFleetAutopilotStatus();
+      res.json({ ok: true, status });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update emergency kill-switch.',
+      });
+    }
+  });
+
+  app.post('/api/members/rl/governance/evaluate', requireMembersAuth, async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = isRecord(req.body) ? req.body : {};
+      const sport = parseRlSport(body.sport);
+      const agentId = body.agentId ? parseAdaptiveAgent(body.agentId) : undefined;
+      const rewardObjective = body.rewardObjective ? parseReward(body.rewardObjective) : undefined;
+      const forceOverride = Boolean(body.forceOverride);
+      const result = await runGovernanceArbitration({
+        sport,
+        candidateAgentId: agentId,
+        rewardObjective,
+        forceOverride,
+      });
+      const status = await getFleetAutopilotStatus();
+      res.json({ ok: true, result, status });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Governance arbitration failed.',
       });
     }
   });

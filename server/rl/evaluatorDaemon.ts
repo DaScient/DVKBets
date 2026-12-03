@@ -4,6 +4,7 @@ import {
   getRecentDecisions,
   rollbackPolicy,
   getActivePolicy,
+  saveGovernanceLog,
   type DecisionLogRecord,
 } from './rlDb.ts';
 import { rlArenaEngine } from './arenaEngine.ts';
@@ -119,12 +120,16 @@ export async function evaluateSportDrift(
 
   for (const d of decisions) {
     const settled = settledMap.get(d.eventId);
-    if (settled && settled.winOutcome !== null) {
-      const closingDevig = settled.deviggedProb || 0.5;
+    if (settled && settled.settledOutcome !== null) {
+      const closingDevig = settled.closingDecimalOdds > 1 ? Number((1 / settled.closingDecimalOdds).toFixed(4)) : 0.5;
+      const realizedUnitPnl =
+        settled.settledOutcome === 1
+          ? Number((settled.backDecimalOdds - 1).toFixed(4))
+          : -1;
       matchedPairs.push({
         decision: d,
-        outcome: settled.winOutcome,
-        realizedUnitPnl: settled.realizedUnitPnl,
+        outcome: settled.settledOutcome,
+        realizedUnitPnl,
         closingDevigProb: closingDevig,
       });
     }
@@ -175,6 +180,21 @@ export async function evaluateSportDrift(
   // Auto-Rollback Breaker: Trigger automatic rollback on guardrail breach
   if (circuitBreakerTripped && active) {
     const rollbackRes = rollbackPolicy(sport);
+    saveGovernanceLog({
+      sport,
+      eventType: 'AUTO-ROLLBACK',
+      summary: `[AUTO-ROLLBACK] Tripped circuit breaker for ${sport} (${driftReason}). Reverted active checkpoint from ${active.sha256.slice(0, 10)} to ${rollbackRes.rolledBackTo?.slice(0, 10) ?? 'prior archived'}.`,
+      details: {
+        sport,
+        driftReason,
+        rollingClvPp,
+        rollingEce,
+        cusumScore: cusum.score,
+        revertedFrom: active.sha256,
+        rolledBackTo: rollbackRes.rolledBackTo ?? null,
+      },
+    });
+
     rlArenaEngine.emitFrameRaw({
       id: `rlf_rollback_${nowMs}`,
       ts: nowMs,

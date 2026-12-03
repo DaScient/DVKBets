@@ -2,6 +2,8 @@ import type {
   AdaptiveAgentId,
   ArenaSimulationSummary,
   DataProvenanceSummary,
+  FleetAutopilotStatus,
+  GovernanceAuditLogEntry,
   PolicyDeploymentRecord,
   RewardObjectiveId,
   RlSportKey,
@@ -145,7 +147,76 @@ export interface RlStateResponse {
   provenance: DataProvenanceSummary;
   sportsStatus: Record<RlSportKey, { deployedPolicy: PolicyDeploymentRecord | null }>;
   recentLogs: TelemetryFrame[];
+  autopilot?: FleetAutopilotStatus;
+  recentAuditLogs?: GovernanceAuditLogEntry[];
   error?: string;
+}
+
+export async function fetchFleetAutopilot(): Promise<{
+  ok: boolean;
+  status: FleetAutopilotStatus;
+  recentAuditLogs: GovernanceAuditLogEntry[];
+}> {
+  return fetchMembersJson<{
+    ok: boolean;
+    status: FleetAutopilotStatus;
+    recentAuditLogs: GovernanceAuditLogEntry[];
+  }>('/api/members/rl/autopilot', { method: 'GET' }, 'Failed to fetch fleet autopilot status');
+}
+
+export async function toggleFleetAutopilot(enabled: boolean): Promise<{
+  ok: boolean;
+  status: FleetAutopilotStatus;
+}> {
+  return fetchMembersJson<{ ok: boolean; status: FleetAutopilotStatus }>(
+    '/api/members/rl/autopilot/toggle',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    },
+    'Failed to toggle autopilot mode',
+  );
+}
+
+export async function setFleetEmergencyKillSwitch(
+  sport: RlSportKey | 'ALL',
+  active: boolean,
+  reason?: string,
+): Promise<{
+  ok: boolean;
+  status: FleetAutopilotStatus;
+}> {
+  return fetchMembersJson<{ ok: boolean; status: FleetAutopilotStatus }>(
+    '/api/members/rl/kill-switch',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sport, active, reason }),
+    },
+    'Failed to set emergency kill-switch',
+  );
+}
+
+export async function triggerGovernanceArbitration(params: {
+  sport: RlSportKey;
+  agentId?: AdaptiveAgentId;
+  rewardObjective?: RewardObjectiveId;
+  forceOverride?: boolean;
+}): Promise<{
+  ok: boolean;
+  result: any;
+  status: FleetAutopilotStatus;
+}> {
+  return fetchMembersJson<{ ok: boolean; result: any; status: FleetAutopilotStatus }>(
+    '/api/members/rl/governance/evaluate',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+    'Governance arbitration evaluation failed',
+  );
 }
 
 export async function fetchRlState(params: {

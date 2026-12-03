@@ -12,6 +12,10 @@ import type {
   RewardObjectiveId,
   RlSportKey,
   WilcoxonComparison,
+  HolmBonferroniItem,
+  HolmBonferroniResult,
+  DoublyRobustSample,
+  DoublyRobustUpliftResult,
 } from './types.ts';
 
 /**
@@ -297,6 +301,270 @@ export function wilcoxonMannWhitneyOneSided(
     significantAt05: pValueOneSided < 0.05,
     significantAt01: pValueOneSided < 0.01,
     medianDelta: Number((med1 - med2).toFixed(4)),
+  };
+}
+
+/**
+ * Holm-Bonferroni step-down multiplicity correction across multiple baseline comparisons.
+ * Controls the Family-Wise Error Rate (FWER) <= alpha without assuming test independence.
+ */
+export function computeHolmBonferroniWilcoxon(
+  candidatePnls: readonly number[],
+  baselines: ReadonlyArray<{ baselineId: string; pnls: readonly number[] }>,
+  familyWiseAlpha = 0.05,
+): HolmBonferroniResult {
+  const m = baselines.length;
+  if (m === 0) {
+    return {
+      familyWiseAlpha,
+      comparisonsCount: 0,
+      adjustedComparisons: [],
+      worstRawPValue: 0,
+      worstAdjustedPValue: 0,
+      allSignificant: true,
+      rejectedHypothesesCount: 0,
+    };
+  }
+
+  // 1. Compute raw Wilcoxon U-tests for each baseline
+  const rawResults = baselines.map((b) => {
+    const w = wilcoxonMannWhitneyOneSided(candidatePnls, b.pnls, b.baselineId as any);
+    return {
+      baselineId: b.baselineId,
+      rawPValue: w.pValueOneSided,
+      uStatistic: w.uStatistic,
+      zScore: w.zScore,
+      medianDelta: w.medianDelta,
+    };
+  });
+
+  // 2. Sort by raw p-value ascending: p_(1) <= p_(2) <= ... <= p_(m)
+  const sorted = [...rawResults].sort((a, b) => a.rawPValue - b.rawPValue);
+
+  // 3. Step-down Holm adjustment: p_adj(k) = max_{j <= k} min(1, (m - j + 1) * p_raw(j))
+  let runningMax = 0;
+  let allSig = true;
+  let rejectedCount = 0;
+  let stepDownHalted = false;
+
+  const adjustedItems: HolmBonferroniItem[] = [];
+
+  for (let k = 1; k <= m; k += 1) {
+    const item = sorted[k - 1];
+    const multiplier = m - k + 1;
+    const alphaThreshold = familyWiseAlpha / multiplier;
+    const nominalAdj = Math.min(1, multiplier * item.rawPValue);
+    runningMax = Math.max(runningMax, nominalAdj);
+    const adjustedPValue = Number(runningMax.toFixed(6));
+
+    if (!stepDownHalted && item.rawPValue <= alphaThreshold) {
+      rejectedCount += 1;
+    } else {
+      stepDownHalted = true;
+    }
+
+    const significant = adjustedPValue < familyWiseAlpha;
+    if (!significant) {
+      allSig = false;
+    }
+
+    adjustedItems.push({
+      baselineId: item.baselineId,
+      rawPValue: Number(item.rawPValue.toFixed(6)),
+      adjustedPValue,
+      rank: k,
+      alphaThreshold: Number(alphaThreshold.toFixed(6)),
+      significant,
+      uStatistic: item.uStatistic,
+      zScore: item.zScore,
+      medianDelta: item.medianDelta,
+    });
+  }
+
+  const worstRaw = Math.max(...rawResults.map((r) => r.rawPValue));
+  const worstAdj = Math.max(...adjustedItems.map((a) => a.adjustedPValue));
+
+  return {
+    familyWiseAlpha,
+    comparisonsCount: m,
+    adjustedComparisons: adjustedItems,
+    worstRawPValue: Number(worstRaw.toFixed(6)),
+    worstAdjustedPValue: Number(worstAdj.toFixed(6)),
+    allSignificant: allSig && rejectedCount === m,
+    rejectedHypothesesCount: rejectedCount,
+  };
+}
+
+/**
+ * Off-Policy Evaluation (OPE) via Doubly Robust (DR) Estimator for Champion-vs-Challenger.
+ * Combines Direct Method (reward outcome regression proxy) and Inverse Propensity Scoring (IPS).
+ *
+ * For each transition i:
+ *  v_i(pi) = sum_{a} pi(a|s) Q_hat(s, a) + [ pi(a_i|s) / max(p_0(a_i|s), eps) ] * ( Y_i - Q_hat(s, a_i) )
+ *
+ * Uplift: Delta^{DR} = V^{DR}(pi_challenger) - V^{DR}(pi_champion)
+ * SE(Delta^{DR}) = sqrt( Var(delta_i) / N )
+ */
+export function computeDoublyRobustUplift(
+  samples: readonly DoublyRobustSample[],
+  options: {
+    propensityClipFloor?: number;
+    maxWeightThreshold?: number;
+    alpha?: number;
+  } = {},
+): DoublyRobustUpliftResult {
+  const eps = options.propensityClipFloor ?? 0.04;
+  const maxWeightLimit = options.maxWeightThreshold ?? 25;
+  const n = samples.length;
+
+  if (n < 10) {
+    return {
+      championValue: 0,
+      challengerValue: 0,
+      uplift: 0,
+      upliftPercent: 0,
+      standardError: 0,
+      zScore: 0,
+      pValueOneSided: 1,
+      ciLower95: 0,
+      ciUpper95: 0,
+      significantAt05: false,
+      sampleCount: n,
+      maxPropensityWeight: 0,
+      weightVariance: 0,
+      effectiveSampleSize: 0,
+      eligible: false,
+      reasons: [`Insufficient sample count for doubly robust evaluation (${n} < 10).`],
+    };
+  }
+
+  const champValues: number[] = [];
+  const challValues: number[] = [];
+  const deltas: number[] = [];
+  const weights: number[] = [];
+
+  for (const s of samples) {
+    const oddsBack = Math.max(1.01, s.openDecimalOdds);
+    const oddsLay = Math.max(1.01, s.layDecimalOdds ?? (oddsBack / (oddsBack - 1)));
+    const p = Math.max(0.01, Math.min(0.99, s.modelProb));
+
+    // Direct Method Q_hat model
+    const qBack = p * (oddsBack - 1) - (1 - p) * 1.0;
+    const qLay = (1 - p) * (oddsLay - 1) - p * 1.0;
+    const qAbstain = 0;
+
+    const actionObserved = s.observedAction;
+    const y = s.realizedUnitReturn;
+
+    // Direct Method expectations
+    const dmChamp =
+      s.championProbs.back * qBack +
+      s.championProbs.lay * qLay +
+      s.championProbs.abstain * qAbstain;
+
+    const dmChall =
+      s.challengerProbs.back * qBack +
+      s.challengerProbs.lay * qLay +
+      s.challengerProbs.abstain * qAbstain;
+
+    // Propensity and observed Q
+    let p0 = 0.3333;
+    let qObs = 0;
+    let piChampObs = s.championProbs.abstain;
+    let piChallObs = s.challengerProbs.abstain;
+
+    if (actionObserved === 'BACK') {
+      p0 = s.loggingProbs.back;
+      qObs = qBack;
+      piChampObs = s.championProbs.back;
+      piChallObs = s.challengerProbs.back;
+    } else if (actionObserved === 'LAY_FADE') {
+      p0 = s.loggingProbs.lay;
+      qObs = qLay;
+      piChampObs = s.championProbs.lay;
+      piChallObs = s.challengerProbs.lay;
+    } else {
+      p0 = s.loggingProbs.abstain;
+      qObs = qAbstain;
+    }
+
+    const safeP0 = Math.max(eps, p0);
+    const residual = y - qObs;
+
+    const wChamp = piChampObs / safeP0;
+    const wChall = piChallObs / safeP0;
+
+    const drChamp_i = dmChamp + wChamp * residual;
+    const drChall_i = dmChall + wChall * residual;
+
+    champValues.push(drChamp_i);
+    challValues.push(drChall_i);
+    deltas.push(drChall_i - drChamp_i);
+    weights.push(wChall);
+  }
+
+  const vChamp = champValues.reduce((a, b) => a + b, 0) / n;
+  const vChall = challValues.reduce((a, b) => a + b, 0) / n;
+  const meanUplift = vChall - vChamp;
+
+  // Variance of paired differences
+  let sumSqDiff = 0;
+  for (const d of deltas) {
+    const diff = d - meanUplift;
+    sumSqDiff += diff * diff;
+  }
+  const variance = sumSqDiff / Math.max(1, n - 1);
+  const se = Math.sqrt(Math.max(1e-12, variance / n));
+
+  const zScore = se > 1e-9 ? meanUplift / se : 0;
+  const pValueOneSided = Math.min(1, Math.max(0, 1 - normalCdf(zScore, 0, 1)));
+
+  const ciLower95 = meanUplift - 1.96 * se;
+  const ciUpper95 = meanUplift + 1.96 * se;
+
+  // Kish's Effective Sample Size for importance weights
+  const sumW = weights.reduce((a, b) => a + b, 0);
+  const sumW2 = weights.reduce((a, b) => a + b * b, 0);
+  const ess = sumW2 > 1e-9 ? (sumW * sumW) / sumW2 : 0;
+  const maxW = Math.max(...weights);
+  const meanW = sumW / n;
+  const varW = weights.reduce((a, b) => a + (b - meanW) * (b - meanW), 0) / Math.max(1, n - 1);
+
+  const baselineScale = Math.abs(vChamp) > 1e-4 ? Math.abs(vChamp) : 1;
+  const upliftPct = Number(((meanUplift / baselineScale) * 100).toFixed(2));
+
+  // Eligibility evaluation
+  const reasons: string[] = [];
+  if (meanUplift <= 0) {
+    reasons.push(`Challenger Doubly Robust uplift is negative or zero (${meanUplift.toFixed(4)} <= 0).`);
+  }
+  if (pValueOneSided >= 0.05) {
+    reasons.push(`Doubly Robust uplift p-value (${pValueOneSided.toFixed(4)}) is not significant at 0.05 level.`);
+  }
+  if (maxW > maxWeightLimit) {
+    reasons.push(`Maximum propensity weight (${maxW.toFixed(2)}) exceeds stability threshold (${maxWeightLimit}).`);
+  }
+  if (ess / n < 0.20) {
+    reasons.push(`Effective sample size ratio (${(ess / n).toFixed(2)}) is below 0.20 propensity floor.`);
+  }
+
+  return {
+    championValue: Number(vChamp.toFixed(4)),
+    challengerValue: Number(vChall.toFixed(4)),
+    uplift: Number(meanUplift.toFixed(4)),
+    upliftPercent: upliftPct,
+    standardError: Number(se.toFixed(4)),
+    zScore: Number(zScore.toFixed(4)),
+    pValueOneSided: Number(pValueOneSided.toFixed(6)),
+    ciLower95: Number(ciLower95.toFixed(4)),
+    ciUpper95: Number(ciUpper95.toFixed(4)),
+    significantAt05: pValueOneSided < 0.05 && meanUplift > 0,
+    sampleCount: n,
+    maxPropensityWeight: Number(maxW.toFixed(2)),
+    weightVariance: Number(varW.toFixed(4)),
+    effectiveSampleSize: Number(ess.toFixed(1)),
+    eligible: reasons.length === 0,
+    reasons,
   };
 }
 

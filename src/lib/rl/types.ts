@@ -434,3 +434,119 @@ export interface LivePolicySignalsResponse {
   note: string;
 }
 
+// ---------------------------------------------------------------------------
+// Phase 3 — Governance Arbiter, Doubly Robust & Fleet Autopilot Types
+// ---------------------------------------------------------------------------
+
+export interface HolmBonferroniItem {
+  baselineId: string;
+  rawPValue: number;
+  adjustedPValue: number;
+  rank: number;
+  alphaThreshold: number;
+  significant: boolean;
+  uStatistic: number;
+  zScore: number;
+  medianDelta: number;
+}
+
+export interface HolmBonferroniResult {
+  familyWiseAlpha: number;
+  comparisonsCount: number;
+  adjustedComparisons: HolmBonferroniItem[];
+  worstRawPValue: number;
+  worstAdjustedPValue: number;
+  allSignificant: boolean;
+  rejectedHypothesesCount: number;
+}
+
+export interface DoublyRobustSample {
+  openDecimalOdds: number;
+  layDecimalOdds?: number;
+  modelProb: number;
+  settledOutcome: 0 | 1 | null;
+  realizedUnitReturn: number;
+  observedAction: ActionSide;
+  loggingProbs: { back: number; lay: number; abstain: number };
+  championProbs: { back: number; lay: number; abstain: number };
+  challengerProbs: { back: number; lay: number; abstain: number };
+}
+
+export interface DoublyRobustUpliftResult {
+  championValue: number;
+  challengerValue: number;
+  uplift: number;
+  upliftPercent: number;
+  standardError: number;
+  zScore: number;
+  pValueOneSided: number;
+  ciLower95: number;
+  ciUpper95: number;
+  significantAt05: boolean;
+  sampleCount: number;
+  maxPropensityWeight: number;
+  weightVariance: number;
+  effectiveSampleSize: number;
+  eligible: boolean;
+  reasons: string[];
+}
+
+export type GovernanceEventType =
+  | 'AUTO-PROMOTION'
+  | 'AUTO-ROLLBACK'
+  | 'CANARY_EVAL'
+  | 'GEMINI_SEARCH_PLAN'
+  | 'DEEPSEEK_ANOMALY_AUDIT'
+  | 'KILL_SWITCH';
+
+export interface GovernanceAuditLogEntry {
+  id: string;
+  sport: RlSportKey;
+  eventType: GovernanceEventType;
+  summary: string;
+  details: Record<string, unknown>;
+  createdAt: string;
+  provenanceHash?: string | null;
+}
+
+export interface SportAutopilotTelemetry {
+  sport: RlSportKey;
+  champion: (PolicyDeploymentRecord & { sharpeRatio?: number }) | null;
+  canary: {
+    agentId: AdaptiveAgentId;
+    sha256: string;
+    status: 'CANARY_SHADOW' | 'EVALUATING' | 'READY_FOR_PROMOTION' | 'REJECTED';
+    netProfitPct: number;
+    sharpeRatio: number;
+    meanClvPct: number;
+    ece: number;
+    drUpliftPct: number;
+    drZScore: number;
+    holmPValue: number;
+    passesGates: boolean;
+    evaluatedAt: string;
+  } | null;
+  cusumDrift: {
+    score: number;
+    threshold: number;
+    breached: boolean;
+    rollingClvPp: number;
+    rollingEce: number;
+    circuitBreakerTripped: boolean;
+  };
+  killSwitchActive: boolean;
+}
+
+export interface FleetAutopilotStatus {
+  autopilotArmed: boolean;
+  killSwitch: {
+    active: boolean;
+    activatedAt: string | null;
+    reason: string | null;
+    activatedBy: string | null;
+  };
+  lastGovernanceCycleAt: string | null;
+  sports: Record<RlSportKey, SportAutopilotTelemetry>;
+}
+
+

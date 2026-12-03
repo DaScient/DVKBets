@@ -46,10 +46,18 @@ import {
 import { computePostCloseClvPct } from '../src/lib/rl/rewards.ts';
 import {
   computeConfusionMetrics,
+  computeDoublyRobustUplift,
+  computeHolmBonferroniWilcoxon,
   computePnlKde,
   stampPolicyProvenance,
   wilcoxonMannWhitneyOneSided,
 } from '../src/lib/rl/statsGate.ts';
+import {
+  isEmergencyKillSwitchActive,
+  planCandidateSearch,
+  runAnomalyAudit,
+  setEmergencyKillSwitch,
+} from '../server/rl/governanceAgent.ts';
 
 let failures = 0;
 
@@ -449,6 +457,96 @@ async function runUnitInvariants(tempDataDir: string) {
       `INFO   ${ag.agentId.padEnd(14)} net=${ag.netProfitPct.toFixed(2)}% sharpe=${ag.sharpeRatio.toFixed(2)} ece=${ag.ece.toFixed(4)} worstP=${ag.worstBaselinePValue.toFixed(4)} gate=${ag.passesStatGate}`,
     );
   }
+
+  // 6. Holm-Bonferroni Wilcoxon multiplicity correction (FWER <= 0.05)
+  const candidateSuperior = [1.5, 1.2, 0.9, 1.1, 0.8, 1.4, 1.0, 1.3, 0.7, 1.2, 1.1, 0.9, 1.4, 1.0, 0.8];
+  const baselines = [
+    { baselineId: 'BTF-FAV', pnls: [-0.5, -0.3, -0.2, 0.1, -0.4, -0.2, -0.5, 0.0, -0.1, -0.3, -0.4, -0.2, -0.1, 0.1, -0.3] },
+    { baselineId: 'LINEX-MOMENTUM', pnls: [-0.4, -0.2, -0.1, 0.0, -0.3, -0.1, -0.4, -0.1, 0.0, -0.2, -0.3, -0.1, 0.0, 0.2, -0.2] },
+    { baselineId: 'REP-PUBLIC', pnls: [-0.2, -0.1, 0.0, 0.2, -0.1, 0.0, -0.2, 0.1, 0.0, -0.1, -0.2, 0.0, 0.1, 0.2, -0.1] },
+    { baselineId: 'MC-PRIVILEGED', pnls: [-0.6, -0.4, -0.3, -0.2, -0.5, -0.3, -0.6, -0.2, -0.1, -0.4, -0.5, -0.3, -0.2, 0.0, -0.4] },
+  ];
+  const holm = computeHolmBonferroniWilcoxon(candidateSuperior, baselines, 0.05);
+  check(
+    'Holm-Bonferroni Wilcoxon controls FWER with monotonic adjusted p-values',
+    holm.comparisonsCount === 4 &&
+      holm.allSignificant === true &&
+      holm.rejectedHypothesesCount === 4 &&
+      holm.worstAdjustedPValue < 0.05 &&
+      holm.adjustedComparisons[0].adjustedPValue <= holm.adjustedComparisons[3].adjustedPValue,
+    holm,
+  );
+
+  // 7. Champion-vs-Challenger Doubly Robust (DR) off-policy uplift
+  const drSamples = Array.from({ length: 30 }, (_, i) => {
+    const isWin = i % 3 !== 0;
+    return {
+      openDecimalOdds: 2.0,
+      layDecimalOdds: 2.0,
+      modelProb: 0.62,
+      settledOutcome: (isWin ? 1 : 0) as 0 | 1,
+      realizedUnitReturn: isWin ? 1.0 : -1.0,
+      observedAction: 'BACK' as const,
+      loggingProbs: { back: 0.5, lay: 0.25, abstain: 0.25 },
+      championProbs: { back: 0.45, lay: 0.25, abstain: 0.30 },
+      challengerProbs: { back: 0.70, lay: 0.15, abstain: 0.15 },
+    };
+  });
+  const drUplift = computeDoublyRobustUplift(drSamples);
+  check(
+    'Doubly Robust estimator calculates positive uplift, SE, and bounded propensity weights',
+    drUplift.sampleCount === 30 &&
+      drUplift.uplift > 0 &&
+      drUplift.standardError > 0 &&
+      drUplift.maxPropensityWeight <= 25 &&
+      drUplift.effectiveSampleSize > 0,
+    drUplift,
+  );
+
+  // 8. Gemini Search Planner & DeepSeek Anomaly Auditor
+  const searchPlan = await planCandidateSearch({ sport: 'NBA', driftStatus: null });
+  check(
+    'Gemini search planner generates structured hyperparameter and feature exploration trajectory',
+    searchPlan.targetSport === 'NBA' &&
+      typeof searchPlan.recommendedParams.eta === 'number' &&
+      searchPlan.prioritizedFeatures.length > 0 &&
+      typeof searchPlan.explorationRationale === 'string',
+    searchPlan,
+  );
+
+  const anomalyAudit = await runAnomalyAudit({
+    sport: 'NBA',
+    candidateAgentId: 'XGB-DISTILL',
+    candidateMetrics: {
+      sampleCount: 30,
+      class1BackPrecision: 0.58,
+      class0LayPrecision: 0.62,
+      abstainRate: 0.25,
+      netProfitPct: 134.68,
+      ece: 0.043,
+      sharpeRatio: 2.56,
+    },
+    drUplift,
+    holmWilcoxon: holm,
+  });
+  check(
+    'DeepSeek anomaly auditor validates zero lookahead, class balance, and bounded ECE',
+    anomalyAudit.verdict === 'APPROVED' &&
+      anomalyAudit.riskScore < 20 &&
+      anomalyAudit.checks.every((c) => c.status === 'PASS'),
+    anomalyAudit,
+  );
+
+  // 9. Emergency manual kill-switch state & disarm
+  setEmergencyKillSwitch({ sport: 'NBA', active: true, reason: 'Test safety verification' });
+  const isKilled = isEmergencyKillSwitchActive('NBA');
+  setEmergencyKillSwitch({ sport: 'NBA', active: false });
+  const isRestored = !isEmergencyKillSwitchActive('NBA');
+  check(
+    'Emergency manual kill-switch engages and disarms with durable persistence',
+    isKilled && isRestored,
+    { isKilled, isRestored },
+  );
 }
 
 async function waitForServerReady(child: ReturnType<typeof spawn>, port: number): Promise<boolean> {
@@ -885,6 +983,49 @@ async function testMountedMembersPortal(tempDataDir: string) {
           soccerLiveClaim.elapsedPct > 0.5,
         { soccerLiveClaim, soccerMlAs1x2Claim },
       );
+
+      // 6b. Autopilot and Kill-switch endpoint verification
+      const unauthAutopilot = await fetch(`${base}/api/members/rl/autopilot`);
+      const unauthKill = await fetch(`${base}/api/members/rl/kill-switch`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      check(
+        'unauthenticated requests to /api/members/rl/autopilot and kill-switch return 401',
+        unauthAutopilot.status === 401 && unauthKill.status === 401,
+        { unauthAutopilot: unauthAutopilot.status, unauthKill: unauthKill.status },
+      );
+
+      const authAutopilot = await fetch(`${base}/api/members/rl/autopilot`, { headers: { cookie: cookiePair } });
+      const authAutoJson = (await authAutopilot.json()) as any;
+      check(
+        'authenticated GET /api/members/rl/autopilot returns active champion, canary, and CUSUM drift gauges',
+        authAutopilot.status === 200 &&
+          authAutoJson.ok === true &&
+          authAutoJson.status?.autopilotArmed !== undefined &&
+          authAutoJson.status?.sports?.NBA?.cusumDrift !== undefined,
+        authAutoJson,
+      );
+
+      const engageKill = await fetch(`${base}/api/members/rl/kill-switch`, {
+        method: 'POST',
+        headers: { cookie: cookiePair, 'content-type': 'application/json' },
+        body: JSON.stringify({ sport: 'NBA', active: true, reason: 'Verification run' }),
+      });
+      const engageKillJson = (await engageKill.json()) as any;
+      check(
+        'authenticated POST /api/members/rl/kill-switch engages emergency halt',
+        engageKill.status === 200 && engageKillJson.status?.sports?.NBA?.killSwitchActive === true,
+        engageKillJson,
+      );
+
+      // Disarm kill-switch
+      await fetch(`${base}/api/members/rl/kill-switch`, {
+        method: 'POST',
+        headers: { cookie: cookiePair, 'content-type': 'application/json' },
+        body: JSON.stringify({ sport: 'NBA', active: false }),
+      });
     } else {
       check('at least one adaptive agent passes the Wilcoxon stat gate on NBA BALANCED_ECOLOGY', false, simJson.summary?.agents);
     }
@@ -956,7 +1097,7 @@ async function main() {
   process.env.DVK_RL_DATA_DIR = tempDataDir;
 
   try {
-    runUnitInvariants(tempDataDir);
+    await runUnitInvariants(tempDataDir);
     await testProdFailClosed(tempDataDir);
     await testMountedMembersPortal(tempDataDir);
     if (failures > 0) {

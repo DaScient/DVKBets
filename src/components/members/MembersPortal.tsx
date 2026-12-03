@@ -1,10 +1,12 @@
-import { ArrowLeft, LogOut, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, LayoutDashboard, ListFilter, LogOut, ShieldCheck, Terminal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ADAPTIVE_AGENTS } from '../../lib/rl/personas';
 import {
   RL_SPORT_KEYS,
   type AdaptiveAgentId,
   type ArenaSimulationSummary,
+  type FleetAutopilotStatus,
+  type GovernanceAuditLogEntry,
   type RewardObjectiveId,
   type RlSportKey,
   type ScenarioRegime,
@@ -12,18 +14,18 @@ import {
 } from '../../lib/rl/types';
 import {
   checkMembersSession,
-  deployRlPolicy,
-  evaluateLiveSlateRl,
+  fetchFleetAutopilot,
   fetchRlState,
   isMembersUnauthorizedError,
   logoutMembersSession,
-  runRlHyperparamTune,
-  runRlSimulation,
+  setFleetEmergencyKillSwitch,
   subscribeMembersRlStream,
+  toggleFleetAutopilot,
+  triggerGovernanceArbitration,
 } from '../../services/membersRlApi';
 import { ClaimsAuditInspector } from './ClaimsAuditInspector';
+import { FleetAutopilotView } from './FleetAutopilotView';
 import { MembersAuthGate } from './MembersAuthGate';
-import { RewardArenaPanel } from './RewardArenaPanel';
 import { RlExecutionCanvas } from './RlExecutionCanvas';
 import { RlLiveCliTerminal } from './RlLiveCliTerminal';
 
@@ -37,21 +39,20 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
   const [usingDevFallback, setUsingDevFallback] = useState(false);
 
   const [sport, setSport] = useState<RlSportKey>('NBA');
-  const [scenario, setScenario] = useState<ScenarioRegime>('BALANCED_ECOLOGY');
-  const [rewardObjective, setRewardObjective] = useState<RewardObjectiveId>('LOG_WEALTH_KELLY');
+  const [scenario] = useState<ScenarioRegime>('BALANCED_ECOLOGY');
+  const [rewardObjective] = useState<RewardObjectiveId>('LOG_WEALTH_KELLY');
   const [selectedAgentId, setSelectedAgentId] = useState<AdaptiveAgentId>('XGB-DISTILL');
 
   const [summary, setSummary] = useState<ArenaSimulationSummary | null>(null);
+  const [autopilotStatus, setAutopilotStatus] = useState<FleetAutopilotStatus | null>(null);
+  const [auditLogs, setAuditLogs] = useState<GovernanceAuditLogEntry[]>([]);
   const [logs, setLogs] = useState<TelemetryFrame[]>([]);
   const [streamStatus, setStreamStatus] = useState<'connected' | 'reconnecting' | 'unauthorized'>('reconnecting');
 
   const [loadingState, setLoadingState] = useState(false);
-  const [simulating, setSimulating] = useState(false);
-  const [tuning, setTuning] = useState(false);
-  const [evaluatingLive, setEvaluatingLive] = useState(false);
-  const [deploying, setDeploying] = useState(false);
-  const [deployError, setDeployError] = useState<string | null>(null);
+  const [governanceRunning, setGovernanceRunning] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'AUTOPILOT' | 'INSPECTOR' | 'TERMINAL'>('AUTOPILOT');
 
   useEffect(() => {
     let active = true;
@@ -84,6 +85,12 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
         agent: selectedAgentId,
       });
       setSummary(data.summary);
+      if (data.autopilot) {
+        setAutopilotStatus(data.autopilot);
+      }
+      if (data.recentAuditLogs?.length) {
+        setAuditLogs(data.recentAuditLogs);
+      }
       if (data.recentLogs?.length) {
         setLogs(data.recentLogs);
       }
@@ -99,21 +106,23 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
   }, [authenticated, rewardObjective, scenario, selectedAgentId, sport]);
 
   useEffect(() => {
-    void loadCurrentState();
-  }, [loadCurrentState]);
+    if (authenticated) {
+      void loadCurrentState();
+    }
+  }, [authenticated, loadCurrentState]);
 
   useEffect(() => {
     if (!authenticated) return;
     const unsubscribe = subscribeMembersRlStream({
       onHistory: (frames) => {
-        if (frames.length > 0) setLogs(frames);
+        setLogs(frames.slice(-120));
       },
       onFrame: (frame) => {
-        setLogs((prev) => [...prev.slice(-199), frame]);
+        setLogs((prev) => [...prev.slice(-119), frame]);
       },
-      onStatus: (status) => {
-        setStreamStatus(status);
-        if (status === 'unauthorized') {
+      onStatus: (st) => {
+        setStreamStatus(st);
+        if (st === 'unauthorized') {
           setAuthenticated(false);
         }
       },
@@ -121,98 +130,58 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
     return unsubscribe;
   }, [authenticated]);
 
-  const handleSimulate = async () => {
-    setSimulating(true);
-    setDeployError(null);
+  const handleToggleAutopilot = async (armed: boolean) => {
     try {
-      const data = await runRlSimulation({
-        sport,
-        scenario,
-        rewardObjective,
-        agentId: selectedAgentId,
-      });
-      setSummary(data.summary);
-      setLogs(data.recentLogs);
+      const res = await toggleFleetAutopilot(armed);
+      setAutopilotStatus(res.status);
     } catch (err) {
       if (isMembersUnauthorizedError(err)) {
         setAuthenticated(false);
       } else {
-        setLoadError(err instanceof Error ? err.message : 'Simulation failed.');
+        setLoadError(err instanceof Error ? err.message : 'Failed to toggle autopilot.');
       }
-    } finally {
-      setSimulating(false);
     }
   };
 
-  const handleTune = async () => {
-    setTuning(true);
-    setDeployError(null);
+  const handleToggleKillSwitch = async (targetSport: RlSportKey | 'ALL', active: boolean, reason?: string) => {
     try {
-      const data = await runRlHyperparamTune({
-        sport,
-        scenario,
-        rewardObjective,
-        agentId: selectedAgentId,
-      });
-      setSummary(data.summary);
-      setLogs(data.recentLogs);
+      const res = await setFleetEmergencyKillSwitch(targetSport, active, reason);
+      setAutopilotStatus(res.status);
+      const autoData = await fetchFleetAutopilot().catch(() => null);
+      if (autoData?.recentAuditLogs) {
+        setAuditLogs(autoData.recentAuditLogs);
+      }
     } catch (err) {
       if (isMembersUnauthorizedError(err)) {
         setAuthenticated(false);
       } else {
-        setLoadError(err instanceof Error ? err.message : 'Grid sweep failed.');
+        setLoadError(err instanceof Error ? err.message : 'Failed to set emergency kill-switch.');
       }
-    } finally {
-      setTuning(false);
     }
   };
 
-  const handleEvaluateLive = async () => {
-    setEvaluatingLive(true);
+  const handleRunGovernanceCycle = async (targetSport: RlSportKey) => {
+    setGovernanceRunning(true);
+    setLoadError(null);
     try {
-      const res = await evaluateLiveSlateRl({
-        sport,
+      const res = await triggerGovernanceArbitration({
+        sport: targetSport,
         agentId: selectedAgentId,
         rewardObjective,
       });
-      if (res.recentLogs?.length) {
-        setLogs(res.recentLogs);
+      setAutopilotStatus(res.status);
+      const autoData = await fetchFleetAutopilot().catch(() => null);
+      if (autoData?.recentAuditLogs) {
+        setAuditLogs(autoData.recentAuditLogs);
       }
     } catch (err) {
       if (isMembersUnauthorizedError(err)) {
         setAuthenticated(false);
       } else {
-        setLoadError(err instanceof Error ? err.message : 'Live evaluation failed.');
+        setLoadError(err instanceof Error ? err.message : 'Governance arbiter evaluation failed.');
       }
     } finally {
-      setEvaluatingLive(false);
-    }
-  };
-
-  const handleDeploy = async (agentId: AdaptiveAgentId) => {
-    setDeploying(true);
-    setDeployError(null);
-    try {
-      const res = await deployRlPolicy({
-        sport,
-        scenario,
-        rewardObjective,
-        agentId,
-      });
-      if (res.deployedPolicy && summary) {
-        setSummary({ ...summary, deployedPolicy: res.deployedPolicy });
-      }
-      if (res.recentLogs?.length) {
-        setLogs(res.recentLogs);
-      }
-    } catch (err) {
-      if (isMembersUnauthorizedError(err)) {
-        setAuthenticated(false);
-      } else {
-        setDeployError(err instanceof Error ? err.message : 'Statistical gate rejected deployment.');
-      }
-    } finally {
-      setDeploying(false);
+      setGovernanceRunning(false);
     }
   };
 
@@ -248,7 +217,7 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
 
   return (
     <div className="min-h-screen bg-[#06080D] text-[#F4F6FA] flex flex-col selection:bg-[#B8FF01] selection:text-[#06080D]">
-      {/* Top Telemetry Bar */}
+      {/* Top Telemetry Header Bar */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#06080D]/90 backdrop-blur-md">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
@@ -264,11 +233,11 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
             <div className="flex items-center gap-2.5 truncate">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="font-display text-sm font-bold tracking-tight text-white whitespace-nowrap">
-                DVKbets<sup className="text-[#B8FF01] ml-0.5 text-[10px]">™</sup> RL &amp; GBDT Command Center
+                DVKbets<sup className="text-[#B8FF01] ml-0.5 text-[10px]">™</sup> RL Fleet Autopilot
               </span>
               <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-[11px] font-mono font-semibold whitespace-nowrap shrink-0">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                OPERATOR BYPASS: ALL TIERS UNLOCKED
+                ZERO-TOUCH GOVERNANCE ARBITER
               </span>
               {summary?.provenance && (
                 <span
@@ -282,11 +251,6 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
                   <span>{summary.provenance.sourceBadge}</span>
                   <span className="text-zinc-400">·</span>
                   <span>{summary.provenance.totalClaims} CLAIMS</span>
-                  {(summary.provenance.liveSettledCount > 0 || summary.provenance.workerReplayCount > 0) && (
-                    <span className="text-zinc-400">
-                      ({summary.provenance.liveSettledCount}L/{summary.provenance.workerReplayCount}W)
-                    </span>
-                  )}
                 </span>
               )}
             </div>
@@ -324,9 +288,49 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
         </div>
       </header>
 
-      {/* Sub-ribbon: Model Switcher & Live KPI Telemetry */}
+      {/* Sub-ribbon: View Navigation Tabs & Candidate Architecture */}
       <div className="border-b border-white/[0.08] bg-[#06080D]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('AUTOPILOT')}
+              className={`min-h-[34px] px-3.5 inline-flex items-center gap-1.5 rounded-xl text-xs font-mono transition-colors ${
+                activeTab === 'AUTOPILOT'
+                  ? 'bg-white text-[#06080D] font-bold'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+              }`}
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Fleet Autopilot</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('INSPECTOR')}
+              className={`min-h-[34px] px-3.5 inline-flex items-center gap-1.5 rounded-xl text-xs font-mono transition-colors ${
+                activeTab === 'INSPECTOR'
+                  ? 'bg-white text-[#06080D] font-bold'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+              }`}
+            >
+              <ListFilter className="w-3.5 h-3.5" />
+              <span>Claims Inspector</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('TERMINAL')}
+              className={`min-h-[34px] px-3.5 inline-flex items-center gap-1.5 rounded-xl text-xs font-mono transition-colors ${
+                activeTab === 'TERMINAL'
+                  ? 'bg-white text-[#06080D] font-bold'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+              }`}
+            >
+              <Terminal className="w-3.5 h-3.5" />
+              <span>Live Terminal</span>
+            </button>
+          </div>
+
+          {/* Model Switcher for deep inspection */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {ADAPTIVE_AGENTS.map((ag) => {
               const active = selectedAgentId === ag.id;
@@ -336,7 +340,7 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
                   type="button"
                   onClick={() => setSelectedAgentId(ag.id)}
                   title={ag.architecture}
-                  className={`min-h-[36px] px-3 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 border transition-colors ${
+                  className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-mono whitespace-nowrap shrink-0 border transition-colors ${
                     active
                       ? 'border-[#B8FF01]/50 bg-[#B8FF01]/10 text-[#B8FF01] font-semibold'
                       : 'border-white/[0.08] bg-[#0E131F] text-zinc-400 hover:text-white hover:border-white/20'
@@ -347,42 +351,11 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
               );
             })}
           </div>
-
-          {selectedAgent && (
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tabular-nums text-zinc-400">
-              <span>
-                NET{' '}
-                <strong className={selectedAgent.netProfitPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                  {selectedAgent.netProfitPct >= 0 ? '+' : ''}
-                  {selectedAgent.netProfitPct.toFixed(2)}%
-                </strong>
-              </span>
-              <span>
-                SHARPE <strong className="text-white">{selectedAgent.sharpeRatio.toFixed(2)}</strong>
-              </span>
-              <span>
-                CLV{' '}
-                <strong className={selectedAgent.meanClvPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                  {selectedAgent.meanClvPct >= 0 ? '+' : ''}
-                  {selectedAgent.meanClvPct.toFixed(2)}%
-                </strong>
-              </span>
-              <span>
-                ECE <strong className="text-white">{selectedAgent.ece.toFixed(4)}</strong>
-              </span>
-              <span>
-                WILCOXON p{' '}
-                <strong className={selectedAgent.passesStatGate ? 'text-emerald-400' : 'text-[#FFB800]'}>
-                  {selectedAgent.worstBaselinePValue.toFixed(4)}
-                </strong>
-              </span>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Main Command Center Grid */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+      {/* Main Autonomous Observability Viewport */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         {loadError && (
           <div className="p-3 bg-amber-500/10 border border-amber-500/40 rounded-lg text-xs font-mono text-amber-200">
             {loadError}
@@ -391,51 +364,51 @@ export function MembersPortal({ onExitPortal }: MembersPortalProps) {
 
         {loadingState && !summary ? (
           <div className="p-12 text-center text-xs font-mono text-zinc-400">
-            Running chronological {sport} replay buffer &amp; Top-20% distillation…
+            Initializing autonomous {sport} fleet telemetry &amp; CUSUM drift monitors…
           </div>
-        ) : summary ? (
+        ) : (
           <>
-            <RlExecutionCanvas
-              agent={selectedAgent}
-              latestAudit={summary.auditRows[0] ?? null}
-            />
-
-            <RewardArenaPanel
-              summary={summary}
-              selectedAgent={selectedAgent}
-              scenario={scenario}
-              rewardObjective={rewardObjective}
-              simulating={simulating}
-              tuning={tuning}
-              deploying={deploying}
-              deployError={deployError}
-              onScenarioChange={setScenario}
-              onRewardChange={setRewardObjective}
-              onSimulate={() => void handleSimulate()}
-              onTune={() => void handleTune()}
-              onDeploy={(agentId) => void handleDeploy(agentId)}
-            />
-
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-              <div className="xl:col-span-7">
-                <ClaimsAuditInspector
-                  rows={summary.auditRows}
-                  agentId={selectedAgentId}
-                />
-              </div>
-              <div className="xl:col-span-5">
-                <RlLiveCliTerminal
-                  logs={logs}
-                  streamStatus={streamStatus}
-                  evaluatingLive={evaluatingLive}
+            {activeTab === 'AUTOPILOT' && (
+              <>
+                <FleetAutopilotView
+                  status={autopilotStatus}
                   activeSport={sport}
-                  activeAgentId={selectedAgentId}
-                  onEvaluateLive={() => void handleEvaluateLive()}
+                  auditLogs={auditLogs}
+                  governanceRunning={governanceRunning}
+                  onSelectSport={setSport}
+                  onToggleAutopilot={handleToggleAutopilot}
+                  onToggleKillSwitch={handleToggleKillSwitch}
+                  onRunGovernanceCycle={handleRunGovernanceCycle}
                 />
-              </div>
-            </div>
+
+                {summary && (
+                  <RlExecutionCanvas
+                    agent={selectedAgent}
+                    latestAudit={summary.auditRows[0] ?? null}
+                  />
+                )}
+              </>
+            )}
+
+            {activeTab === 'INSPECTOR' && summary && (
+              <ClaimsAuditInspector
+                rows={summary.auditRows}
+                agentId={selectedAgentId}
+              />
+            )}
+
+            {activeTab === 'TERMINAL' && (
+              <RlLiveCliTerminal
+                logs={logs}
+                streamStatus={streamStatus}
+                evaluatingLive={governanceRunning}
+                activeSport={sport}
+                activeAgentId={selectedAgentId}
+                onEvaluateLive={() => void handleRunGovernanceCycle(sport)}
+              />
+            )}
           </>
-        ) : null}
+        )}
       </main>
     </div>
   );

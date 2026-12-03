@@ -6,6 +6,7 @@ import {
   incrementalGbdtStep,
   predictGbdtProb,
   trainGbdtEnsemble,
+  type GbdtHyperparams,
   type TrainedGbdtEnsemble,
 } from './gbdt.ts';
 import { evaluateReward } from './rewards.ts';

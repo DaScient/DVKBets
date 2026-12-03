@@ -31,7 +31,7 @@ import {
 } from '../../src/lib/rl/types.ts';
 import type { AuditedEventRow } from '../../src/types/dvk.ts';
 import { rlArenaEngine } from './arenaEngine.ts';
-import { logDecision } from './rlDb.ts';
+import { logDecision, getFleetAutopilotState } from './rlDb.ts';
 import { resolveSportClaimsWithProvenance, getSettledClaimsCurrentMtimeMs } from './claimsSource.ts';
 
 const DEFAULT_EVAL_BANKROLL = 10_000;
@@ -288,6 +288,46 @@ export function evaluateAuditedRowWithRlPolicy(
       // Non-blocking fire-and-forget logging
     }
   };
+
+  const fleetState = getFleetAutopilotState();
+  const killSwitchActive = fleetState.killSwitch.active || Boolean(fleetState.sportsKillSwitch?.[sport]?.active);
+  if (killSwitchActive) {
+    logDecisionToLedger('ABSTAIN');
+    return {
+      eventId: row.audit.eventId,
+      eventName: row.audit.eventName,
+      league: row.audit.leagueName,
+      sport,
+      marketType: liveClaim.marketType,
+      isolationKey,
+      pickLabel: row.audit.pickLabel,
+      americanOdds: row.audit.americanOdds,
+      decimalOdds: row.audit.decimalOdds,
+      deskStatus: row.audit.auditedStatus,
+      calibratedProb: row.audit.calibratedProb,
+      deviggedImpliedProb: row.audit.deviggedImpliedProb,
+      deploymentStatus,
+      agentId: resolvedAgentId,
+      rewardObjective: rewardObj,
+      provenanceHash: provenHash,
+      provenanceRuleRefs: ruleRefs,
+      wilcoxonPValue: wilcoxonP,
+      action: 'ABSTAIN',
+      stakeTier: 0,
+      stakeFraction: 0,
+      recommendedUnits: 0,
+      recommendedDollars: options.bankroll && options.bankroll > 0 ? 0 : null,
+      backProb: rawAction.backProb,
+      layProb: rawAction.layProb ?? null,
+      abstainProb: rawAction.abstainProb ?? null,
+      expectedEdge: Number(state.named.devigged_edge.toFixed(4)),
+      deskAgreement: 'GUARDRAIL_VETO',
+      verdictStatus: 'VETOED_BY_GUARDRAIL',
+      guardrailVeto: ['EMERGENCY_KILL_SWITCH_ACTIVE'],
+      stateHighlights,
+      rationale: `Emergency manual kill-switch active for ${sport}: autonomous signal clamped to ABSTAIN (0.00u).`,
+    };
+  }
 
   // Hard safety gates ALWAYS veto every RL action (BACK & LAY_FADE);
   // Directional BACK-only pass gates (BELOW_EDGE_THRESHOLD, NEGATIVE_CALIBRATED_EV) veto BACK but allow LAY_FADE.

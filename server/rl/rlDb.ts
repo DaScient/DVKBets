@@ -2,7 +2,13 @@ import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
 import { getSupabaseAdmin } from '../supabaseAdmin.ts';
-import type { RlSportKey, ClaimRecord, AdaptiveAgentId } from '../../src/lib/rl/types.ts';
+import type {
+  RlSportKey,
+  ClaimRecord,
+  AdaptiveAgentId,
+  GovernanceAuditLogEntry,
+  GovernanceEventType,
+} from '../../src/lib/rl/types.ts';
 import type { AgentPolicyState } from '../../src/lib/rl/personas.ts';
 
 function getDbDir(): string {
@@ -86,6 +92,25 @@ export function getRlDb(): Database.Database {
       CREATE TABLE IF NOT EXISTS rl_hpo_configs (
         sport TEXT PRIMARY KEY,
         config_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS rl_governance_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sport TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        details_json TEXT NOT NULL,
+        provenance_hash TEXT,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_rl_governance_ledger_sport_created
+        ON rl_governance_ledger (sport, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS rl_fleet_state (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       );
     `);
@@ -471,3 +496,150 @@ export function loadTunedHpoConfig(sport: RlSportKey): Record<string, any> | nul
     return null;
   }
 }
+
+/**
+ * Retrieves the currently shadowing canary policy for a sport.
+ */
+export function getCanaryPolicy(sport: RlSportKey): { sha256: string; agentId: string; state: AgentPolicyState } | null {
+  const db = getRlDb();
+  const row = db
+    .prepare(
+      "SELECT sha256, agent_id, state_json FROM rl_policy_registry WHERE sport = ? AND status = 'CANARY_SHADOW' ORDER BY created_at DESC LIMIT 1"
+    )
+    .get(sport) as { sha256: string; agent_id: string; state_json: string } | undefined;
+
+  if (!row) return null;
+  return {
+    sha256: row.sha256,
+    agentId: row.agent_id,
+    state: JSON.parse(row.state_json) as AgentPolicyState,
+  };
+}
+
+/**
+ * Appends a governance event (auto-promotion, rollback, canary eval, kill-switch, anomaly audit) to the ledger.
+ */
+export function saveGovernanceLog(entry: {
+  sport: RlSportKey;
+  eventType: GovernanceEventType;
+  summary: string;
+  details: Record<string, unknown>;
+  provenanceHash?: string | null;
+}): GovernanceAuditLogEntry {
+  const db = getRlDb();
+  const createdAt = Date.now();
+  const result = db.prepare(
+    'INSERT INTO rl_governance_ledger (sport, event_type, summary, details_json, provenance_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(
+    entry.sport,
+    entry.eventType,
+    entry.summary,
+    JSON.stringify(entry.details),
+    entry.provenanceHash ?? null,
+    createdAt
+  );
+
+  return {
+    id: `gov_${result.lastInsertRowid}`,
+    sport: entry.sport,
+    eventType: entry.eventType,
+    summary: entry.summary,
+    details: entry.details,
+    createdAt: new Date(createdAt).toISOString(),
+    provenanceHash: entry.provenanceHash ?? null,
+  };
+}
+
+/**
+ * Retrieves the most recent governance events from the ledger.
+ */
+export function getRecentGovernanceLogs(limit = 50, sport?: RlSportKey): GovernanceAuditLogEntry[] {
+  const db = getRlDb();
+  let query = 'SELECT id, sport, event_type, summary, details_json, provenance_hash, created_at FROM rl_governance_ledger';
+  const params: any[] = [];
+  if (sport) {
+    query += ' WHERE sport = ?';
+    params.push(sport);
+  }
+  query += ' ORDER BY created_at DESC LIMIT ?';
+  params.push(limit);
+
+  const rows = db.prepare(query).all(...params) as any[];
+  return rows.map((r) => ({
+    id: `gov_${r.id}`,
+    sport: r.sport as RlSportKey,
+    eventType: r.event_type as GovernanceEventType,
+    summary: r.summary,
+    details: JSON.parse(r.details_json || '{}') as Record<string, unknown>,
+    createdAt: new Date(r.created_at).toISOString(),
+    provenanceHash: r.provenance_hash ?? null,
+  }));
+}
+
+export interface FleetAutopilotPersistentState {
+  autopilotArmed: boolean;
+  killSwitch: {
+    active: boolean;
+    activatedAt: string | null;
+    reason: string | null;
+    activatedBy: string | null;
+  };
+  sportsKillSwitch: Partial<Record<RlSportKey, {
+    active: boolean;
+    activatedAt: string | null;
+    reason: string | null;
+  }>>;
+  lastGovernanceCycleAt: string | null;
+}
+
+const DEFAULT_FLEET_STATE: FleetAutopilotPersistentState = {
+  autopilotArmed: true,
+  killSwitch: {
+    active: false,
+    activatedAt: null,
+    reason: null,
+    activatedBy: null,
+  },
+  sportsKillSwitch: {},
+  lastGovernanceCycleAt: null,
+};
+
+/**
+ * Retrieves durable fleet autopilot & emergency kill-switch state.
+ */
+export function getFleetAutopilotState(): FleetAutopilotPersistentState {
+  const db = getRlDb();
+  const row = db.prepare("SELECT value_json FROM rl_fleet_state WHERE key = 'autopilot_state'").get() as
+    | { value_json: string }
+    | undefined;
+
+  if (!row) return { ...DEFAULT_FLEET_STATE };
+  try {
+    return { ...DEFAULT_FLEET_STATE, ...JSON.parse(row.value_json) };
+  } catch {
+    return { ...DEFAULT_FLEET_STATE };
+  }
+}
+
+/**
+ * Persists updated fleet autopilot & emergency kill-switch state.
+ */
+export function saveFleetAutopilotState(
+  updates: Partial<FleetAutopilotPersistentState>
+): FleetAutopilotPersistentState {
+  const db = getRlDb();
+  const current = getFleetAutopilotState();
+  const merged: FleetAutopilotPersistentState = {
+    ...current,
+    ...updates,
+    killSwitch: updates.killSwitch ? { ...current.killSwitch, ...updates.killSwitch } : current.killSwitch,
+    sportsKillSwitch: updates.sportsKillSwitch ? { ...current.sportsKillSwitch, ...updates.sportsKillSwitch } : current.sportsKillSwitch,
+  };
+  const now = Date.now();
+  db.prepare(
+    'INSERT OR REPLACE INTO rl_fleet_state (key, value_json, updated_at) VALUES (?, ?, ?)'
+  ).run('autopilot_state', JSON.stringify(merged), now);
+
+  return merged;
+}
+

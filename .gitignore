@@ -19,3 +19,7 @@ supabase/.temp/
 # Python & Cloudflare caches
 __pycache__/
 .wrangler/
+
+dvkbets_audit_out/
+
+audit_dvkbets.py
