@@ -1,6 +1,8 @@
 import {
   Activity,
   ArrowRight,
+  Check,
+  Copy,
   Cpu,
   CreditCard,
   Layers,
@@ -9,6 +11,7 @@ import {
   Radio,
   ShieldCheck,
   Sparkles,
+  Ticket,
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -20,11 +23,15 @@ import {
 } from '../lib/supabaseClient';
 import type { LegalDocSection } from './LegalComplianceModal';
 
+const HOMIESAZ_COUPON = 'HOMIESAZ';
+const HOMIESAZ_EXPIRES_AT_MS = Date.parse('2026-12-31T23:59:59.999-08:00');
+
 interface SplashPricingViewProps {
   wallet: WalletResponse | null;
   onEnterDesk: (tab?: 'chat' | 'slate' | 'feed' | 'spec') => void;
   onSelectPlan: (planKey: PlanKey) => void;
   onOpenAuthModal: () => void;
+  onRedeemCoupon?: (couponCode?: string) => void;
   onWalletRefresh: () => Promise<void> | void;
   onOpenLegal: (section: LegalDocSection) => void;
 }
@@ -34,6 +41,7 @@ export function SplashPricingView({
   onEnterDesk,
   onSelectPlan,
   onOpenAuthModal,
+  onRedeemCoupon,
   onWalletRefresh,
   onOpenLegal,
 }: SplashPricingViewProps) {
@@ -41,10 +49,23 @@ export function SplashPricingView({
   const [apexPack, setApexPack] = useState<'apex_1' | 'apex_3'>('apex_3');
   const [portalBusy, setPortalBusy] = useState(false);
   const [portalError, setPortalError] = useState<string | null>(null);
+  const [copiedCoupon, setCopiedCoupon] = useState(false);
 
   const isAuthenticated = Boolean(wallet?.authenticated && wallet?.user);
   const isOperatorBypass = Boolean(wallet?.operatorBypass);
   const user = wallet?.user ?? null;
+  const hasLifetimeAllAccess = Boolean(user?.lifetimeAllAccess);
+  const isPromoWindowOpen = Date.now() <= HOMIESAZ_EXPIRES_AT_MS;
+
+  const handleCopyCoupon = async () => {
+    try {
+      await navigator.clipboard.writeText(HOMIESAZ_COUPON);
+      setCopiedCoupon(true);
+      window.setTimeout(() => setCopiedCoupon(false), 2000);
+    } catch {
+      setCopiedCoupon(false);
+    }
+  };
 
   const handleOpenPortal = async () => {
     setPortalBusy(true);
@@ -89,36 +110,45 @@ export function SplashPricingView({
                 OPERATOR BYPASS: ALL TIERS
               </div>
             ) : isAuthenticated && user ? (
-              <div className="hidden md:flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
-                <span
-                  className={`px-2 py-1 rounded-md border whitespace-nowrap ${
-                    user.subscriptionStatus === 'active'
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                      : 'border-white/10 bg-[#0E131F] text-zinc-400'
-                  }`}
-                >
-                  CLUBHOUSE: {user.subscriptionStatus === 'active' ? 'ACTIVE' : 'OFF'}
-                </span>
-                <span className="px-2 py-1 rounded-md border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] whitespace-nowrap">
-                  SHARP: {user.sharpCredits}
-                </span>
-                <span className="px-2 py-1 rounded-md border border-[#FFB800]/40 bg-[#FFB800]/10 text-[#FFB800] whitespace-nowrap">
-                  APEX: {user.apexCredits}
-                </span>
-              </div>
+              hasLifetimeAllAccess ? (
+                <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#B8FF01]/45 bg-[#B8FF01]/10 font-mono text-[11px] font-semibold text-[#B8FF01] whitespace-nowrap">
+                  <span>ALL-ACCESS LIFETIME</span>
+                  {user.allAccessCoupon ? <span>· {user.allAccessCoupon}</span> : null}
+                </div>
+              ) : (
+                <div className="hidden md:flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                  <span
+                    className={`px-2 py-1 rounded-md border whitespace-nowrap ${
+                      user.subscriptionStatus === 'active'
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : 'border-white/10 bg-[#0E131F] text-zinc-400'
+                    }`}
+                  >
+                    CLUBHOUSE: {user.subscriptionStatus === 'active' ? 'ACTIVE' : 'OFF'}
+                  </span>
+                  <span className="px-2 py-1 rounded-md border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] whitespace-nowrap">
+                    SHARP: {user.sharpCredits}
+                  </span>
+                  <span className="px-2 py-1 rounded-md border border-[#FFB800]/40 bg-[#FFB800]/10 text-[#FFB800] whitespace-nowrap">
+                    APEX: {user.apexCredits}
+                  </span>
+                </div>
+              )
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => onSelectPlan('sharp_3')}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#B8FF01]/50 bg-[#B8FF01]/10 hover:bg-[#B8FF01]/20 text-[#B8FF01] font-mono text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              <span>+ Top Up</span>
-            </button>
+            {!hasLifetimeAllAccess && (
+              <button
+                type="button"
+                onClick={() => onSelectPlan('sharp_3')}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#B8FF01]/50 bg-[#B8FF01]/10 hover:bg-[#B8FF01]/20 text-[#B8FF01] font-mono text-xs font-semibold whitespace-nowrap transition-colors"
+              >
+                <span>+ Top Up</span>
+              </button>
+            )}
 
             {isAuthenticated && !isOperatorBypass ? (
               <>
-                {user?.subscriptionStatus === 'active' && (
+                {user?.subscriptionStatus === 'active' && !hasLifetimeAllAccess && (
                   <button
                     type="button"
                     disabled={portalBusy}
@@ -196,14 +226,36 @@ export function SplashPricingView({
             </div>
 
             <div className="flex flex-wrap items-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => onSelectPlan('clubhouse_weekly')}
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-sm font-bold tracking-tight transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
-              >
-                <Zap className="w-4 h-4 shrink-0" />
-                <span>Join Clubhouse ($5/wk) &amp; Claim 1 FREE Sharp Release ($50 Value)</span>
-              </button>
+              {hasLifetimeAllAccess ? (
+                <button
+                  type="button"
+                  onClick={() => onEnterDesk('chat')}
+                  className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-sm font-bold tracking-tight transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>Open All-Access Trading Desk</span>
+                </button>
+              ) : isPromoWindowOpen ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRedeemCoupon ? onRedeemCoupon(HOMIESAZ_COUPON) : onSelectPlan('clubhouse_weekly')
+                  }
+                  className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-sm font-bold tracking-tight transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
+                >
+                  <Ticket className="w-4 h-4 shrink-0" />
+                  <span>Claim Free Lifetime All-Access · Code {HOMIESAZ_COUPON}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSelectPlan('clubhouse_weekly')}
+                  className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-sm font-bold tracking-tight transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)] whitespace-nowrap"
+                >
+                  <Zap className="w-4 h-4 shrink-0" />
+                  <span>Join Clubhouse ($5/wk) &amp; Claim 1 FREE Sharp Release ($50 Value)</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -215,10 +267,85 @@ export function SplashPricingView({
               </button>
             </div>
 
+            {hasLifetimeAllAccess ? (
+              <div className="rounded-2xl border border-[#B8FF01]/45 bg-[#0E131F]/90 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-[0_0_32px_rgba(184,255,1,0.1)]">
+                <div className="space-y-1.5">
+                  <div className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[#B8FF01]">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>
+                      Lifetime All-Access Pass Active · Code {user?.allAccessCoupon || HOMIESAZ_COUPON}
+                    </span>
+                  </div>
+                  <p className="text-sm text-zinc-200 leading-relaxed max-w-3xl">
+                    Your founding membership is kept for life: full access to every Trading Desk
+                    tool, all 0–100 DVK Conviction Intelligence Reports (Clubhouse, Sharp &amp; Apex),
+                    and complete quantitative Audits &amp; Analysis at zero credit cost.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onEnterDesk('slate')}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-[#06080D] text-xs font-bold whitespace-nowrap transition-colors shrink-0"
+                >
+                  View Unlocked Slate
+                </button>
+              </div>
+            ) : !isOperatorBypass && isPromoWindowOpen ? (
+              <div className="rounded-2xl border border-[#B8FF01]/45 bg-[#0E131F]/95 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 shadow-[0_0_36px_rgba(184,255,1,0.12)]">
+                <div className="space-y-2 max-w-3xl">
+                  <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px] uppercase tracking-wider">
+                    <span className="px-2 py-0.5 rounded border border-[#B8FF01]/50 bg-[#B8FF01]/15 text-[#B8FF01] font-bold">
+                      First-Time Sign-Up Pass
+                    </span>
+                    <span className="text-amber-300 tabular-nums">
+                      Expires Dec 31, 2026 · 11:59 PM PST
+                    </span>
+                  </div>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                    Free Lifetime All-Access Pass for New Accounts
+                  </h2>
+                  <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    New users who sign up with coupon code{' '}
+                    <span className="font-mono font-bold text-[#B8FF01]">{HOMIESAZ_COUPON}</span>{' '}
+                    before December 31, 2026 at 11:59 PM PST keep their All-Access membership for
+                    life—including all Trading Desk features, every Intelligence Report across 0–100
+                    Conviction (Clubhouse, Sharp &amp; Apex), and full quantitative Audits &amp;
+                    Analysis.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCoupon()}
+                    className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/20 bg-[#06080D] hover:border-[#B8FF01]/60 font-mono text-xs font-bold text-white whitespace-nowrap transition-colors"
+                  >
+                    <span>{HOMIESAZ_COUPON}</span>
+                    {copiedCoupon ? (
+                      <Check className="w-3.5 h-3.5 text-[#B8FF01]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onRedeemCoupon ? onRedeemCoupon(HOMIESAZ_COUPON) : onOpenAuthModal()
+                    }
+                    className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-xs font-bold tracking-wide whitespace-nowrap transition-colors shadow-[0_0_24px_rgba(184,255,1,0.22)]"
+                  >
+                    <span>Sign Up with {HOMIESAZ_COUPON}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <p className="font-mono text-[11px] text-zinc-400">
-              Welcome Sharp Research Credit is issued strictly upon your first paid $5/wk Clubhouse
-              card settlement (card-fingerprint verified) and applies to 80–89 Sharp reports.
-              Informational analytics only (not a sportsbook or financial advice).
+              First-time sign-ups using {HOMIESAZ_COUPON} prior to Dec 31, 2026 11:59 PM PST retain
+              All-Access privileges permanently. Otherwise, Welcome Sharp Research Credit applies on
+              your first paid $5/wk Clubhouse card settlement. Informational analytics only (not a
+              sportsbook or financial advice).
             </p>
           </div>
         </section>

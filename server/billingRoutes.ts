@@ -8,12 +8,17 @@ import {
   findUserIdByStripeCustomerId,
   getUserWallet,
   grantWelcomeSharpCredit,
+  redeemLifetimeCoupon,
   releaseStripeWebhookEvent,
   setProfileStripeCustomerId,
   unlockReleaseAtomic,
   updateClubhouseSubscription,
   type SubscriptionStatus,
 } from './billingStore.ts';
+import {
+  evaluateCouponCatalog,
+  FIRST_TIME_COUPON_EXPIRES_AT_ISO,
+} from './coupons.ts';
 import {
   getRequiredTier,
   resolveServerReleaseConviction,
@@ -285,6 +290,10 @@ const CreateCheckoutSchema = z.object({
 
 const UnlockReleaseSchema = z.object({
   convictionIndex: z.number().int().min(0).max(100).optional(),
+});
+
+const CouponCodeSchema = z.object({
+  code: z.string().trim().min(1).max(64),
 });
 
 function mapStripeSubscriptionStatus(
@@ -869,6 +878,9 @@ export function registerBillingRoutes(app: Express): void {
               sharpCredits: ctx.user.sharpCredits,
               apexCredits: ctx.user.apexCredits,
               hasClaimedWelcomePick: ctx.user.hasClaimedWelcomePick,
+              lifetimeAllAccess: Boolean(ctx.user.lifetimeAllAccess),
+              allAccessCoupon: ctx.user.allAccessCoupon ?? null,
+              allAccessGrantedAt: ctx.user.allAccessGrantedAt ?? null,
               currentPeriodEnd: ctx.user.currentPeriodEnd ?? null,
             }
           : null,
@@ -882,6 +894,121 @@ export function registerBillingRoutes(app: Express): void {
         publicConfig: resolvePublicBillingConfig(),
         user: null,
         error: err instanceof Error ? err.message : 'Failed to load billing wallet.',
+      });
+    }
+  });
+
+  app.post('/api/billing/validate-coupon', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = CouponCodeSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        valid: false,
+        expiresAt: FIRST_TIME_COUPON_EXPIRES_AT_ISO,
+        error: 'Enter a valid coupon code.',
+      });
+      return;
+    }
+
+    const evaluation = evaluateCouponCatalog(parsed.data.code);
+    if (!evaluation.valid) {
+      res.status(400).json({
+        ok: false,
+        valid: false,
+        code: evaluation.code,
+        expired: evaluation.expired,
+        expiresAt: evaluation.expiresAtIso,
+        reason: evaluation.reason,
+        error: evaluation.errorMessage || 'Invalid coupon code.',
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      valid: true,
+      code: evaluation.code,
+      expired: false,
+      expiresAt: evaluation.expiresAtIso,
+      benefit: evaluation.benefitSummary,
+    });
+  });
+
+  app.post('/api/billing/redeem-coupon', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!isSameOriginIfPresent(req)) {
+        res.status(403).json({ ok: false, redeemed: false, error: 'Cross-origin request rejected.' });
+        return;
+      }
+
+      const ctx = await resolveRequestAuthContext(req);
+      if (!ctx.authenticated || !ctx.user || ctx.operatorBypass) {
+        res.status(401).json({
+          ok: false,
+          redeemed: false,
+          error: 'Sign up or sign in with a member account to redeem a coupon.',
+        });
+        return;
+      }
+
+      const parsed = CouponCodeSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          redeemed: false,
+          error: 'Enter a valid coupon code.',
+        });
+        return;
+      }
+
+      const result = await redeemLifetimeCoupon({
+        userId: ctx.user.id,
+        email: ctx.user.email,
+        couponCode: parsed.data.code,
+        userCreatedAt: ctx.user.createdAt ?? null,
+      });
+
+      if (!result.redeemed) {
+        const statusCode = result.reason === 'supabase_unconfigured' ? 503 : 400;
+        res.status(statusCode).json({
+          ok: false,
+          redeemed: false,
+          reason: result.reason,
+          error: result.errorMessage || 'Unable to redeem coupon code.',
+        });
+        return;
+      }
+
+      const refreshed = await resolveRequestAuthContext(req);
+      res.json({
+        ok: true,
+        redeemed: true,
+        alreadyActive: Boolean(result.alreadyActive),
+        lifetimeAllAccess: true,
+        coupon: result.coupon || parsed.data.code.trim().toUpperCase(),
+        grantedAt: result.grantedAt ?? null,
+        user: refreshed.user
+          ? {
+              id: refreshed.user.id,
+              email: refreshed.user.email,
+              subscriptionStatus: refreshed.user.subscriptionStatus,
+              sharpCredits: refreshed.user.sharpCredits,
+              apexCredits: refreshed.user.apexCredits,
+              hasClaimedWelcomePick: refreshed.user.hasClaimedWelcomePick,
+              lifetimeAllAccess: Boolean(refreshed.user.lifetimeAllAccess),
+              allAccessCoupon: refreshed.user.allAccessCoupon ?? null,
+              allAccessGrantedAt: refreshed.user.allAccessGrantedAt ?? null,
+              currentPeriodEnd: refreshed.user.currentPeriodEnd ?? null,
+            }
+          : null,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        redeemed: false,
+        error: err instanceof Error ? err.message : 'Coupon redemption failed.',
       });
     }
   });
@@ -1054,10 +1181,19 @@ export function registerBillingRoutes(app: Express): void {
           ? {
               id: wallet.profile.id,
               email: wallet.profile.email,
-              subscriptionStatus: wallet.profile.subscription_status,
+              subscriptionStatus: wallet.profile.lifetime_all_access
+                ? 'active'
+                : wallet.profile.subscription_status,
               sharpCredits: wallet.profile.sharp_credits,
               apexCredits: wallet.profile.apex_credits,
               hasClaimedWelcomePick: wallet.profile.has_claimed_welcome_pick,
+              lifetimeAllAccess: Boolean(
+                wallet.profile.lifetime_all_access || ctx.user.lifetimeAllAccess,
+              ),
+              allAccessCoupon:
+                wallet.profile.all_access_coupon ?? ctx.user.allAccessCoupon ?? null,
+              allAccessGrantedAt:
+                wallet.profile.all_access_granted_at ?? ctx.user.allAccessGrantedAt ?? null,
               currentPeriodEnd: wallet.profile.current_period_end,
             }
           : ctx.user,
@@ -1176,12 +1312,13 @@ export function registerBillingRoutes(app: Express): void {
       const convictionIndex = resolved.convictionIndex;
       const requiredTier = getRequiredTier(convictionIndex);
 
-      if (ctx.operatorBypass) {
+      if (ctx.operatorBypass || ctx.user.lifetimeAllAccess) {
         res.json({
           ok: true,
           unlocked: true,
           alreadyUnlocked: true,
           tierUsed: requiredTier,
+          lifetimeAllAccess: Boolean(ctx.user.lifetimeAllAccess),
           sharpCredits: ctx.user.sharpCredits,
           apexCredits: ctx.user.apexCredits,
         });

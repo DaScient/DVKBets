@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from '../lib/supabaseClient';
 import type {
   AskInsightResponse,
   EngineStatusResponse,
@@ -27,13 +28,15 @@ export async function fetchSlateInsights(
   },
   signal?: AbortSignal
 ): Promise<SlateInsightsResponse> {
+  const headers = await buildAuthHeaders({
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  });
   const res = await fetch('/api/insights/slate', {
     method: 'POST',
     signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    credentials: 'same-origin',
+    headers,
     body: JSON.stringify(payload),
   });
   const data = (await res.json()) as SlateInsightsResponse;
@@ -52,13 +55,15 @@ export async function fetchEventInsight(
   },
   signal?: AbortSignal
 ): Promise<EventInsightResponse> {
+  const headers = await buildAuthHeaders({
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  });
   const res = await fetch('/api/insights/event', {
     method: 'POST',
     signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    credentials: 'same-origin',
+    headers,
     body: JSON.stringify(payload),
   });
   const data = (await res.json()) as EventInsightResponse;
@@ -80,13 +85,15 @@ export async function askLiveDesk(
   },
   signal?: AbortSignal
 ): Promise<AskInsightResponse> {
+  const headers = await buildAuthHeaders({
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  });
   const res = await fetch('/api/insights/ask', {
     method: 'POST',
     signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    credentials: 'same-origin',
+    headers,
     body: JSON.stringify(payload),
   });
   const data = (await res.json()) as AskInsightResponse;

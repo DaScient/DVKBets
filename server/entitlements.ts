@@ -149,7 +149,8 @@ export function canUserAccessRelease(
   convictionIndex: number,
 ): boolean {
   if (ctx.operatorBypass) return true;
-  
+  if (ctx.user?.lifetimeAllAccess) return true;
+
   const requiredTier = getRequiredTier(convictionIndex);
   
   // 1. Check if the user has an existing unlock that is sufficient for this tier

@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from '../lib/supabaseClient';
 import type { SourceMeta } from '../lib/scouting/registry';
 import type {
   AuditedSlateResponse,
@@ -39,13 +40,15 @@ export async function sendDvkMessage(
   payload: DvkChatRequest,
   signal?: AbortSignal
 ): Promise<DvkChatResponse> {
+  const headers = await buildAuthHeaders({
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  });
   const res = await fetch('/api/dvk/chat', {
     method: 'POST',
     signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    credentials: 'same-origin',
+    headers,
     body: JSON.stringify(payload),
   });
   const data = (await res.json()) as DvkChatResponse;
@@ -61,14 +64,16 @@ export async function createDvkChatJob(
   const bodyStr = JSON.stringify(payload);
   // keepalive allows tiny job creation payloads (<50KB) to finish even if the user switches tabs immediately
   const useKeepalive = bodyStr.length < 50_000;
+  const headers = await buildAuthHeaders({
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  });
   const res = await fetch('/api/dvk/chat/jobs', {
     method: 'POST',
     keepalive: useKeepalive,
     cache: 'no-store',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    credentials: 'same-origin',
+    headers,
     body: bodyStr,
   });
   const data = (await res.json()) as DvkChatJobApiResponse;
@@ -124,10 +129,12 @@ export async function fetchAuditedSlate(
     qs.set('bankroll', String(options.bankroll));
   }
   const query = qs.toString();
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`/api/dvk/audited-slate${query ? `?${query}` : ''}`, {
     signal,
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
   const data = (await res.json()) as AuditedSlateResponse;
   if (!res.ok && !data.error) {
@@ -140,9 +147,11 @@ export async function fetchDvkEventDetail(
   id: string,
   signal?: AbortSignal
 ): Promise<PredictionItem | null> {
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`/api/dvk/event/${encodeURIComponent(id)}`, {
     signal,
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
   if (!res.ok) return null;
   const data = (await res.json()) as { ok: boolean; item?: PredictionItem };
@@ -225,9 +234,11 @@ export async function fetchQuoteLadder(
 ): Promise<QuoteLadderPayload | null> {
   const qs = new URLSearchParams({ side });
   if (book) qs.set('book', book);
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`/api/dvk/quote/${encodeURIComponent(eventId)}?${qs.toString()}`, {
     signal,
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
   if (!res.ok) return null;
   return (await res.json()) as QuoteLadderPayload;

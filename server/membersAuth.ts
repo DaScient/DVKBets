@@ -4,10 +4,12 @@ import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 import {
   getUserWallet,
+  redeemLifetimeCoupon,
   type CreditTransactionRecord,
   type ReleaseTier,
   type SubscriptionStatus,
 } from './billingStore.ts';
+import { FIRST_TIME_COUPON_CODE } from './coupons.ts';
 import { verifySupabaseJwt } from './supabaseAdmin.ts';
 
 const SESSION_COOKIE_NAME = 'dvk_members_session';
@@ -567,6 +569,10 @@ export interface AuthenticatedUserSummary {
   sharpCredits: number;
   apexCredits: number;
   hasClaimedWelcomePick: boolean;
+  lifetimeAllAccess?: boolean;
+  allAccessCoupon?: string | null;
+  allAccessGrantedAt?: string | null;
+  createdAt?: string | null;
   currentPeriodEnd?: string | null;
   stripeCustomerId?: string | null;
 }
@@ -619,7 +625,31 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
   if (supaJwt) {
     const supaUser = await verifySupabaseJwt(supaJwt);
     if (supaUser) {
-      const wallet = await getUserWallet(supaUser.id, supaUser.email);
+      let wallet = await getUserWallet(supaUser.id, supaUser.email);
+      let lifetimeAllAccess = Boolean(
+        wallet?.profile?.lifetime_all_access || supaUser.appMetadataLifetimeAllAccess,
+      );
+      let allAccessCoupon =
+        wallet?.profile?.all_access_coupon ?? supaUser.allAccessCoupon ?? null;
+      let allAccessGrantedAt =
+        wallet?.profile?.all_access_granted_at ?? supaUser.allAccessGrantedAt ?? null;
+
+      // Finalize signup_coupon_code automatically on first verified session (e.g. after email confirmation)
+      if (!lifetimeAllAccess && supaUser.signupCouponCode === FIRST_TIME_COUPON_CODE) {
+        const autoRedeem = await redeemLifetimeCoupon({
+          userId: supaUser.id,
+          email: supaUser.email,
+          couponCode: FIRST_TIME_COUPON_CODE,
+          userCreatedAt: supaUser.createdAt,
+        });
+        if (autoRedeem.redeemed) {
+          lifetimeAllAccess = true;
+          allAccessCoupon = autoRedeem.coupon || FIRST_TIME_COUPON_CODE;
+          allAccessGrantedAt = autoRedeem.grantedAt ?? null;
+          wallet = await getUserWallet(supaUser.id, supaUser.email);
+        }
+      }
+
       if (wallet) {
         const outTiers = new Map<string, ReleaseTier>();
         for (const [rid, tier] of Object.entries(wallet.unlockedReleaseTiers || {})) {
@@ -631,10 +661,16 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
           user: {
             id: wallet.profile.id,
             email: wallet.profile.email,
-            subscriptionStatus: wallet.profile.subscription_status,
+            subscriptionStatus: lifetimeAllAccess
+              ? 'active'
+              : wallet.profile.subscription_status,
             sharpCredits: wallet.profile.sharp_credits,
             apexCredits: wallet.profile.apex_credits,
             hasClaimedWelcomePick: wallet.profile.has_claimed_welcome_pick,
+            lifetimeAllAccess,
+            allAccessCoupon,
+            allAccessGrantedAt,
+            createdAt: supaUser.createdAt ?? wallet.profile.created_at,
             currentPeriodEnd: wallet.profile.current_period_end,
             stripeCustomerId: wallet.profile.stripe_customer_id,
           },
@@ -649,10 +685,14 @@ export async function resolveRequestAuthContext(req: Request): Promise<RequestAu
         user: {
           id: supaUser.id,
           email: supaUser.email,
-          subscriptionStatus: 'none',
+          subscriptionStatus: lifetimeAllAccess ? 'active' : 'none',
           sharpCredits: 0,
           apexCredits: 0,
           hasClaimedWelcomePick: false,
+          lifetimeAllAccess,
+          allAccessCoupon,
+          allAccessGrantedAt,
+          createdAt: supaUser.createdAt ?? null,
         },
         unlockedReleaseIds: new Set<string>(),
         unlockedReleaseTiers: new Map<string, ReleaseTier>(),
@@ -712,6 +752,9 @@ export async function handleMembersSession(req: Request, res: Response): Promise
           sharpCredits: ctx.user.sharpCredits,
           apexCredits: ctx.user.apexCredits,
           hasClaimedWelcomePick: ctx.user.hasClaimedWelcomePick,
+          lifetimeAllAccess: Boolean(ctx.user.lifetimeAllAccess),
+          allAccessCoupon: ctx.user.allAccessCoupon ?? null,
+          allAccessGrantedAt: ctx.user.allAccessGrantedAt ?? null,
         },
       });
       return;

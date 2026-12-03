@@ -157,6 +157,27 @@ async function mounted(): Promise<void> {
   const unlock = await post('/api/releases/test_evt/unlock', { convictionIndex: 85 });
   check('POST /api/releases/:id/unlock requires auth (401)', unlock.status === 401, unlock.status);
 
+  const validCoupon = await post('/api/billing/validate-coupon', { code: 'homiesaz' });
+  check(
+    'POST /api/billing/validate-coupon accepts HOMIESAZ before Dec 31 2026',
+    validCoupon.status === 200 && validCoupon.body.valid === true && validCoupon.body.code === 'HOMIESAZ',
+    validCoupon.body,
+  );
+
+  const invalidCoupon = await post('/api/billing/validate-coupon', { code: 'INVALID99' });
+  check(
+    'POST /api/billing/validate-coupon rejects invalid code (400)',
+    invalidCoupon.status === 400 && invalidCoupon.body.valid === false,
+    invalidCoupon.body,
+  );
+
+  const redeemUnauth = await post('/api/billing/redeem-coupon', { code: 'HOMIESAZ' });
+  check(
+    'POST /api/billing/redeem-coupon requires auth (401)',
+    redeemUnauth.status === 401,
+    redeemUnauth.status,
+  );
+
   const webhook = await fetch(`http://localhost:${port}/api/billing/webhook`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

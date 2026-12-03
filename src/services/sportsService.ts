@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from '../lib/supabaseClient';
 import type { DeskChatRequest, DeskChatResponse } from '../types/chatbot';
 import type {
   ArbBoardResponse,
@@ -67,10 +68,12 @@ export async function fetchValueBets(
   signal?: AbortSignal
 ): Promise<ValueBetsResponse> {
   const qs = domain && domain !== 'all' ? `?domain=${encodeURIComponent(domain)}` : '';
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`/api/value-bets${qs}`, {
     signal,
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
   const data = (await res.json()) as ValueBetsResponse & { error?: string };
   if (!res.ok) {

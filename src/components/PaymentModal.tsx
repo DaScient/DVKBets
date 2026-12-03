@@ -1,6 +1,15 @@
 import { EmbeddedCheckout, EmbeddedCheckoutProvider } from '@stripe/react-stripe-js';
 import { loadStripe } from '@stripe/stripe-js';
-import { AlertTriangle, CheckCircle2, Lock, Mail, ShieldCheck, Sparkles, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+  Ticket,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   createEmbeddedCheckoutSession,
@@ -9,9 +18,11 @@ import {
   getStripeConfigDiagnostics,
   isSupabaseBrowserConfigured,
   isValidStripePublishableKey,
+  redeemLifetimeCoupon,
   signInWithEmailPassword,
   signUpWithEmailPassword,
   unlockReleaseReport,
+  validateCouponCode,
   type PlanKey,
   type StripePublishableKeyStatus,
   type StripeSecretKeyStatus,
@@ -27,6 +38,8 @@ export interface TargetReleaseUnlockContext {
 interface PaymentModalProps {
   open: boolean;
   initialPlan: PlanKey;
+  initialCoupon?: string;
+  initialAuthMode?: 'signin' | 'signup';
   targetRelease?: TargetReleaseUnlockContext | null;
   wallet: WalletResponse | null;
   onClose: () => void;
@@ -75,9 +88,14 @@ const PLAN_LABELS: Record<
   },
 };
 
+const HOMIESAZ_CODE = 'HOMIESAZ';
+const HOMIESAZ_EXPIRES_AT_MS = Date.parse('2026-12-31T23:59:59.999-08:00');
+
 export function PaymentModal({
   open,
   initialPlan,
+  initialCoupon,
+  initialAuthMode,
   targetRelease = null,
   wallet,
   onClose,
@@ -91,6 +109,21 @@ export function PaymentModal({
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const [couponCode, setCouponCode] = useState('');
+  const [couponValidation, setCouponValidation] = useState<{
+    checking: boolean;
+    valid: boolean;
+    code?: string;
+    benefit?: string;
+    error?: string;
+  } | null>(null);
+  const [couponRedeemBusy, setCouponRedeemBusy] = useState(false);
+  const [couponRedeemError, setCouponRedeemError] = useState<string | null>(null);
+  const [couponActivationInfo, setCouponActivationInfo] = useState<{
+    coupon: string;
+    unlockedTarget: boolean;
+  } | null>(null);
 
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -128,16 +161,72 @@ export function PaymentModal({
   const isSupabaseUserReady = Boolean(
     wallet?.authenticated && wallet?.user && !wallet?.operatorBypass,
   );
+  const hasLifetimeAllAccess = Boolean(wallet?.user?.lifetimeAllAccess);
+  const isPromoWindowOpen = Date.now() <= HOMIESAZ_EXPIRES_AT_MS;
+
+  const runCouponValidation = useCallback(async (rawCode: string): Promise<boolean> => {
+    const normalized = rawCode.trim().toUpperCase();
+    if (!normalized) {
+      setCouponValidation(null);
+      return false;
+    }
+    setCouponValidation({ checking: true, valid: false, code: normalized });
+    const res = await validateCouponCode(normalized);
+    if (res.valid) {
+      setCouponValidation({
+        checking: false,
+        valid: true,
+        code: res.code || normalized,
+        benefit: res.benefit,
+      });
+      return true;
+    }
+    setCouponValidation({
+      checking: false,
+      valid: false,
+      code: res.code || normalized,
+      error: res.error || 'Invalid or expired coupon code.',
+    });
+    return false;
+  }, []);
+
+  const unlockTargetAfterCoupon = useCallback(async (): Promise<boolean> => {
+    if (!targetRelease) return false;
+    const postUnlockRes = await unlockReleaseReport(
+      targetRelease.releaseId,
+      targetRelease.convictionIndex,
+    );
+    if (postUnlockRes.unlocked) {
+      await onWalletRefresh();
+      onReleaseUnlocked?.(targetRelease.releaseId);
+      return true;
+    }
+    return false;
+  }, [onReleaseUnlocked, onWalletRefresh, targetRelease]);
 
   useEffect(() => {
     if (open) {
+      const normalizedInitCoupon = initialCoupon ? initialCoupon.trim().toUpperCase() : '';
       setActivePlan(initialPlan);
-      // Default to signup if a plan/release was explicitly clicked vs generic login
-      setAuthMode(targetRelease || initialPlan !== 'clubhouse_weekly' ? 'signup' : 'signin');
+      setAuthMode(
+        initialAuthMode ||
+          (normalizedInitCoupon
+            ? 'signup'
+            : targetRelease || initialPlan !== 'clubhouse_weekly'
+              ? 'signup'
+              : 'signin'),
+      );
       setCompletionInfo(null);
+      setCouponActivationInfo(null);
+      setCouponRedeemError(null);
       setCheckoutError(null);
       setAuthError(null);
       setAuthNotice(null);
+      setCouponCode(normalizedInitCoupon);
+      setCouponValidation(null);
+      if (normalizedInitCoupon) {
+        void runCouponValidation(normalizedInitCoupon);
+      }
       setSupabaseConfigured(isSupabaseBrowserConfigured());
       setStripeDiag(getStripeConfigDiagnostics());
       void ensurePublicConfigLoaded().then(() => {
@@ -145,7 +234,7 @@ export function PaymentModal({
         setSupabaseConfigured(isSupabaseBrowserConfigured());
       });
     }
-  }, [open, initialPlan, targetRelease]);
+  }, [open, initialPlan, initialCoupon, initialAuthMode, targetRelease, runCouponValidation]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -160,6 +249,8 @@ export function PaymentModal({
     if (
       !open ||
       !isSupabaseUserReady ||
+      hasLifetimeAllAccess ||
+      couponActivationInfo ||
       !stripePromise ||
       !stripeDiag.serverConfigured ||
       completionInfo
@@ -201,6 +292,8 @@ export function PaymentModal({
   }, [
     open,
     isSupabaseUserReady,
+    hasLifetimeAllAccess,
+    couponActivationInfo,
     stripePromise,
     stripeDiag.serverConfigured,
     activePlan,
@@ -230,8 +323,16 @@ export function PaymentModal({
         planKey: statusRes.planKey ?? activePlan,
         welcomeBonusGranted: Boolean(statusRes.welcomeBonusGranted),
         unlockedTarget,
-        sharpCredits: postUnlockRes?.sharpCredits ?? statusRes.wallet?.sharpCredits ?? wallet?.user?.sharpCredits ?? 0,
-        apexCredits: postUnlockRes?.apexCredits ?? statusRes.wallet?.apexCredits ?? wallet?.user?.apexCredits ?? 0,
+        sharpCredits:
+          postUnlockRes?.sharpCredits ??
+          statusRes.wallet?.sharpCredits ??
+          wallet?.user?.sharpCredits ??
+          0,
+        apexCredits:
+          postUnlockRes?.apexCredits ??
+          statusRes.wallet?.apexCredits ??
+          wallet?.user?.apexCredits ??
+          0,
       });
     } catch (err) {
       setCheckoutError(
@@ -250,6 +351,35 @@ export function PaymentModal({
     wallet?.user?.sharpCredits,
   ]);
 
+  const handleRedeemCouponNow = async (rawCode?: string) => {
+    const code = (rawCode ?? couponCode).trim().toUpperCase();
+    if (!code) {
+      setCouponRedeemError('Enter a coupon code to apply.');
+      return;
+    }
+    setCouponRedeemBusy(true);
+    setCouponRedeemError(null);
+    try {
+      const redeemRes = await redeemLifetimeCoupon(code);
+      if (!redeemRes.redeemed) {
+        setCouponRedeemError(redeemRes.error || 'Unable to redeem coupon code.');
+        return;
+      }
+      await onWalletRefresh();
+      const unlockedTarget = await unlockTargetAfterCoupon();
+      setCouponActivationInfo({
+        coupon: redeemRes.coupon || code,
+        unlockedTarget,
+      });
+    } catch (err) {
+      setCouponRedeemError(
+        err instanceof Error ? err.message : 'Unable to redeem coupon code.',
+      );
+    } finally {
+      setCouponRedeemBusy(false);
+    }
+  };
+
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthBusy(true);
@@ -264,15 +394,42 @@ export function PaymentModal({
           await onWalletRefresh();
         }
       } else {
-        const res = await signUpWithEmailPassword(email, password);
+        const normalizedCoupon = couponCode.trim().toUpperCase();
+        if (normalizedCoupon) {
+          const isValid = await runCouponValidation(normalizedCoupon);
+          if (!isValid) {
+            setAuthBusy(false);
+            return;
+          }
+        }
+
+        const res = await signUpWithEmailPassword(email, password, normalizedCoupon || undefined);
         if (!res.ok) {
           setAuthError(res.error || 'Account creation failed.');
         } else if (res.needsEmailConfirmation) {
           setAuthNotice(
-            'Account created. Check your inbox to confirm your email address, then sign in above.',
+            normalizedCoupon
+              ? `Account created with coupon ${normalizedCoupon} attached. Check your inbox to confirm your email address, then sign in above to activate your Lifetime All-Access pass.`
+              : 'Account created. Check your inbox to confirm your email address, then sign in above.',
           );
         } else {
-          await onWalletRefresh();
+          if (normalizedCoupon) {
+            const redeemRes = await redeemLifetimeCoupon(normalizedCoupon);
+            await onWalletRefresh();
+            if (redeemRes.redeemed) {
+              const unlockedTarget = await unlockTargetAfterCoupon();
+              setCouponActivationInfo({
+                coupon: redeemRes.coupon || normalizedCoupon,
+                unlockedTarget,
+              });
+            } else {
+              setCouponRedeemError(
+                redeemRes.error || 'Account created, but coupon could not be applied.',
+              );
+            }
+          } else {
+            await onWalletRefresh();
+          }
         }
       }
     } catch (err) {
@@ -289,6 +446,10 @@ export function PaymentModal({
   const planMeta = PLAN_LABELS[activePlan];
   const isSharpPlan = activePlan === 'sharp_1' || activePlan === 'sharp_3';
   const isApexPlan = activePlan === 'apex_1' || activePlan === 'apex_3';
+  const isLifetimeActiveView = Boolean(couponActivationInfo || hasLifetimeAllAccess);
+  const signupWithValidCoupon = Boolean(
+    authMode === 'signup' && couponValidation?.valid && couponValidation.code,
+  );
 
   return (
     <div
@@ -310,18 +471,36 @@ export function PaymentModal({
                 DVKbets™ Research Wallet Checkout
               </span>
               <span
-                className={`font-mono text-[11px] px-2 py-0.5 rounded border ${planMeta.accent}`}
+                className={`font-mono text-[11px] px-2 py-0.5 rounded border ${
+                  isLifetimeActiveView || signupWithValidCoupon
+                    ? 'text-[#B8FF01] border-[#B8FF01]/45 bg-[#B8FF01]/10'
+                    : planMeta.accent
+                }`}
               >
-                {planMeta.badge}
+                {isLifetimeActiveView || signupWithValidCoupon
+                  ? 'All-Access Lifetime · $0.00'
+                  : planMeta.badge}
               </span>
             </div>
             <h2
               id="dvk-payment-modal-title"
               className="font-display text-lg font-bold text-white truncate"
             >
-              {planMeta.title} · <span className="font-mono tabular-nums">{planMeta.price}</span>
+              {isLifetimeActiveView
+                ? 'Lifetime All-Access Pass Active'
+                : signupWithValidCoupon
+                  ? `Lifetime All-Access Pass · Code ${couponValidation?.code}`
+                  : (
+                    <>
+                      {planMeta.title} · <span className="font-mono tabular-nums">{planMeta.price}</span>
+                    </>
+                  )}
             </h2>
-            <p className="text-xs text-zinc-400">{planMeta.desc}</p>
+            <p className="text-xs text-zinc-400">
+              {isLifetimeActiveView || signupWithValidCoupon
+                ? 'Unlocks all Trading Desk features, every 0–100 Conviction Intelligence Report, and Audits & Analysis for life.'
+                : planMeta.desc}
+            </p>
           </div>
           <button
             type="button"
@@ -334,7 +513,7 @@ export function PaymentModal({
         </div>
 
         {/* Plan / 1-Pack -> 3-Pack Upsell Bar */}
-        {!completionInfo && (
+        {!completionInfo && !isLifetimeActiveView && (
           <div className="px-5 py-3 border-b border-white/[0.08] bg-[#06080D] flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -430,7 +609,7 @@ export function PaymentModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {targetRelease && !completionInfo && (
+          {targetRelease && !completionInfo && !isLifetimeActiveView && (
             <div className="rounded-xl border border-white/10 bg-[#0E131F] px-3.5 py-2.5 text-xs flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-mono text-[11px] text-zinc-400">
@@ -441,12 +620,46 @@ export function PaymentModal({
                 </div>
               </div>
               <span className="font-mono text-[11px] text-[#B8FF01] shrink-0">
-                Auto-unlocks on payment
+                Auto-unlocks on activation
               </span>
             </div>
           )}
 
-          {completionInfo ? (
+          {isLifetimeActiveView ? (
+            <div className="rounded-2xl border border-[#B8FF01]/45 bg-[#B8FF01]/[0.08] p-6 space-y-4">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-6 h-6 text-[#B8FF01] shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-[#B8FF01]">
+                    Founding Member · Code{' '}
+                    {couponActivationInfo?.coupon || wallet?.user?.allAccessCoupon || HOMIESAZ_CODE}
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Lifetime All-Access Activated
+                  </h3>
+                  <p className="text-xs text-zinc-200 leading-relaxed">
+                    Your account holds permanent All-Access privileges for life: every Trading Desk
+                    tool, all 0–100 DVK Conviction Intelligence Reports (Clubhouse, Sharp &amp; Apex),
+                    and full Audits &amp; Analysis are unlocked with zero credit deductions.
+                  </p>
+                </div>
+              </div>
+
+              {(couponActivationInfo?.unlockedTarget || targetRelease) && (
+                <div className="rounded-xl border border-emerald-500/35 bg-[#06080D]/70 px-3.5 py-2.5 text-xs text-emerald-200 font-mono">
+                  Unlocked Target Report: {targetRelease?.title || targetRelease?.releaseId}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full min-h-[44px] rounded-xl bg-[#B8FF01] hover:bg-[#C8FF33] text-[#06080D] text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                Enter All-Access DVKbets Desk
+              </button>
+            </div>
+          ) : completionInfo ? (
             <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.08] p-6 space-y-4">
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
@@ -577,6 +790,63 @@ export function PaymentModal({
                     className="w-full min-h-[40px] px-3 rounded-xl border border-white/15 bg-[#06080D] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#B8FF01]"
                   />
                 </label>
+
+                {authMode === 'signup' && isPromoWindowOpen && (
+                  <div className="rounded-xl border border-[#B8FF01]/35 bg-[#B8FF01]/[0.05] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-[#B8FF01] inline-flex items-center gap-1.5">
+                        <Ticket className="w-3.5 h-3.5" />
+                        <span>First-Time Sign-Up Coupon Code</span>
+                      </span>
+                      {couponCode.trim().toUpperCase() !== HOMIESAZ_CODE && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCouponCode(HOMIESAZ_CODE);
+                            void runCouponValidation(HOMIESAZ_CODE);
+                          }}
+                          className="font-mono text-[11px] px-2 py-0.5 rounded border border-[#B8FF01]/45 bg-[#B8FF01]/10 text-[#B8FF01] hover:bg-[#B8FF01]/20 whitespace-nowrap transition-colors"
+                        >
+                          Apply {HOMIESAZ_CODE}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={couponCode}
+                        onChange={(e) => {
+                          setCouponCode(e.target.value.toUpperCase());
+                          if (couponValidation) setCouponValidation(null);
+                        }}
+                        placeholder="Optional coupon (e.g. HOMIESAZ)"
+                        aria-label="First-time sign-up coupon code"
+                        className="flex-1 min-h-[38px] px-3 rounded-lg border border-white/15 bg-[#06080D] font-mono text-xs text-white uppercase placeholder:normal-case placeholder:text-zinc-500 focus:outline-none focus:border-[#B8FF01]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!couponCode.trim() || couponValidation?.checking}
+                        onClick={() => void runCouponValidation(couponCode)}
+                        className="min-h-[38px] px-3 rounded-lg border border-white/20 bg-[#06080D] hover:border-[#B8FF01]/60 disabled:opacity-40 font-mono text-xs font-semibold text-white whitespace-nowrap transition-colors"
+                      >
+                        {couponValidation?.checking ? 'Checking…' : 'Validate'}
+                      </button>
+                    </div>
+
+                    {couponValidation?.valid && (
+                      <p className="text-[11px] font-mono text-[#B8FF01] leading-relaxed">
+                        Code {couponValidation.code} verified: Free Lifetime All-Access pass (no
+                        payment card required). Offer expires Dec 31, 2026 11:59 PM PST.
+                      </p>
+                    )}
+                    {couponValidation && !couponValidation.checking && !couponValidation.valid && (
+                      <p className="text-[11px] font-mono text-rose-300 leading-relaxed">
+                        {couponValidation.error}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {authError && (
@@ -599,99 +869,151 @@ export function PaymentModal({
                   ? 'Authenticating…'
                   : authMode === 'signin'
                     ? 'Sign In & Continue to Checkout'
-                    : 'Create Account & Continue'}
+                    : signupWithValidCoupon
+                      ? 'Create Account & Activate Lifetime All-Access'
+                      : 'Create Account & Continue'}
               </button>
             </form>
-          ) : !stripePromise ? (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="space-y-1.5">
-                <div className="font-semibold">
-                  {stripeDiag.publishableKeyStatus === 'invalid_supabase_key'
-                    ? 'Invalid Stripe Publishable Key (Supabase Key Detected)'
-                    : stripeDiag.publishableKeyStatus === 'invalid_secret_key'
-                      ? 'Invalid Stripe Publishable Key (Secret Key Detected)'
-                      : stripeDiag.publishableKeyStatus === 'invalid_format'
-                        ? 'Invalid Stripe Publishable Key Format'
-                        : 'Stripe Publishable Key Missing'}
-                </div>
-                <p>
-                  {stripeDiag.publishableKeyStatus === 'invalid_supabase_key' ? (
-                    <>
-                      <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> is currently set
-                      to a Supabase key (<code className="font-mono">sb_publishable_...</code>).
-                      Replace it in Settings → Secrets with your Stripe publishable key starting
-                      with <code className="font-mono">pk_test_...</code> or{' '}
-                      <code className="font-mono">pk_live_...</code>.
-                    </>
-                  ) : stripeDiag.publishableKeyStatus === 'invalid_secret_key' ? (
-                    <>
-                      <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> contains a
-                      Stripe secret key. Replace it with your Stripe publishable key starting with{' '}
-                      <code className="font-mono">pk_test_...</code> or{' '}
-                      <code className="font-mono">pk_live_...</code>.
-                    </>
-                  ) : (
-                    <>
-                      Configure <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> (
-                      <code className="font-mono">pk_test_...</code> /{' '}
-                      <code className="font-mono">pk_live_...</code>) and{' '}
-                      <code className="font-mono">STRIPE_SECRET_KEY</code> to mount Stripe Embedded
-                      Checkout.
-                    </>
-                  )}
-                </p>
-              </div>
-            </div>
-          ) : !stripeDiag.serverConfigured ? (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <div className="font-semibold">
-                  {stripeDiag.secretKeyStatus === 'invalid_format'
-                    ? 'Invalid Server Stripe Secret Key'
-                    : 'Server Stripe Secret Key Missing'}
-                </div>
-                <p>
-                  Configure <code className="font-mono">STRIPE_SECRET_KEY</code> in Settings →
-                  Secrets with a valid Stripe secret key (
-                  <code className="font-mono">sk_test_...</code> or{' '}
-                  <code className="font-mono">sk_live_...</code>) to create checkout sessions.
-                </p>
-              </div>
-            </div>
-          ) : checkoutError ? (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200 space-y-3">
-              <div className="space-y-1">
-                <div className="font-semibold">Checkout Unavailable</div>
-                <p>{checkoutError}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCheckoutNonce((n) => n + 1)}
-                className="min-h-[32px] px-3 py-1 rounded-lg border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-100 transition-colors"
-              >
-                Retry Checkout
-              </button>
-            </div>
-          ) : checkoutLoading || !clientSecret ? (
-            <div className="rounded-xl border border-white/10 bg-[#0E131F] p-8 text-center font-mono text-xs text-zinc-400">
-              Initializing encrypted Stripe Embedded Checkout…
-            </div>
           ) : (
-            <div className="rounded-xl overflow-hidden bg-white p-1">
-              <EmbeddedCheckoutProvider
-                key={`${activePlan}-${sessionId}`}
-                stripe={stripePromise}
-                options={{
-                  clientSecret,
-                  onComplete: () => {
-                    void handleCheckoutComplete();
-                  },
-                }}
-              >
-                <EmbeddedCheckout />
-              </EmbeddedCheckoutProvider>
+            <div className="space-y-4">
+              {isPromoWindowOpen && (
+                <div className="rounded-xl border border-[#B8FF01]/35 bg-[#0E131F] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-[#B8FF01] inline-flex items-center gap-1.5">
+                      <Ticket className="w-3.5 h-3.5" />
+                      <span>First-time sign-up? Apply coupon code for Free Lifetime All-Access</span>
+                    </span>
+                    {couponCode.trim().toUpperCase() !== HOMIESAZ_CODE && (
+                      <button
+                        type="button"
+                        onClick={() => setCouponCode(HOMIESAZ_CODE)}
+                        className="font-mono text-[11px] px-2 py-0.5 rounded border border-[#B8FF01]/45 bg-[#B8FF01]/10 text-[#B8FF01] hover:bg-[#B8FF01]/20 whitespace-nowrap transition-colors"
+                      >
+                        Fill {HOMIESAZ_CODE}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={couponCode}
+                      onChange={(e) => {
+                        setCouponCode(e.target.value.toUpperCase());
+                        if (couponRedeemError) setCouponRedeemError(null);
+                      }}
+                      placeholder="Enter coupon code (e.g. HOMIESAZ)"
+                      aria-label="Apply first-time coupon code"
+                      className="flex-1 min-h-[38px] px-3 rounded-lg border border-white/15 bg-[#06080D] font-mono text-xs text-white uppercase placeholder:normal-case placeholder:text-zinc-500 focus:outline-none focus:border-[#B8FF01]"
+                    />
+                    <button
+                      type="button"
+                      disabled={couponRedeemBusy || !couponCode.trim()}
+                      onClick={() => void handleRedeemCouponNow()}
+                      className="min-h-[38px] px-3.5 rounded-lg bg-[#B8FF01] hover:bg-[#C8FF33] disabled:opacity-50 text-[#06080D] font-mono text-xs font-bold whitespace-nowrap transition-colors"
+                    >
+                      {couponRedeemBusy ? 'Applying…' : 'Apply Code'}
+                    </button>
+                  </div>
+                  {couponRedeemError && (
+                    <p className="text-[11px] font-mono text-rose-300 leading-relaxed">
+                      {couponRedeemError}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!stripePromise ? (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <div className="font-semibold">
+                      {stripeDiag.publishableKeyStatus === 'invalid_supabase_key'
+                        ? 'Invalid Stripe Publishable Key (Supabase Key Detected)'
+                        : stripeDiag.publishableKeyStatus === 'invalid_secret_key'
+                          ? 'Invalid Stripe Publishable Key (Secret Key Detected)'
+                          : stripeDiag.publishableKeyStatus === 'invalid_format'
+                            ? 'Invalid Stripe Publishable Key Format'
+                            : 'Stripe Publishable Key Missing'}
+                    </div>
+                    <p>
+                      {stripeDiag.publishableKeyStatus === 'invalid_supabase_key' ? (
+                        <>
+                          <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> is currently set
+                          to a Supabase key (<code className="font-mono">sb_publishable_...</code>).
+                          Replace it in Settings → Secrets with your Stripe publishable key starting
+                          with <code className="font-mono">pk_test_...</code> or{' '}
+                          <code className="font-mono">pk_live_...</code>.
+                        </>
+                      ) : stripeDiag.publishableKeyStatus === 'invalid_secret_key' ? (
+                        <>
+                          <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> contains a
+                          Stripe secret key. Replace it with your Stripe publishable key starting with{' '}
+                          <code className="font-mono">pk_test_...</code> or{' '}
+                          <code className="font-mono">pk_live_...</code>.
+                        </>
+                      ) : (
+                        <>
+                          Configure <code className="font-mono">VITE_STRIPE_PUBLISHABLE_KEY</code> (
+                          <code className="font-mono">pk_test_...</code> /{' '}
+                          <code className="font-mono">pk_live_...</code>) and{' '}
+                          <code className="font-mono">STRIPE_SECRET_KEY</code> to mount Stripe Embedded
+                          Checkout.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              ) : !stripeDiag.serverConfigured ? (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-semibold">
+                      {stripeDiag.secretKeyStatus === 'invalid_format'
+                        ? 'Invalid Server Stripe Secret Key'
+                        : 'Server Stripe Secret Key Missing'}
+                    </div>
+                    <p>
+                      Configure <code className="font-mono">STRIPE_SECRET_KEY</code> in Settings →
+                      Secrets with a valid Stripe secret key (
+                      <code className="font-mono">sk_test_...</code> or{' '}
+                      <code className="font-mono">sk_live_...</code>) to create checkout sessions.
+                    </p>
+                  </div>
+                </div>
+              ) : checkoutError ? (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200 space-y-3">
+                  <div className="space-y-1">
+                    <div className="font-semibold">Checkout Unavailable</div>
+                    <p>{checkoutError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutNonce((n) => n + 1)}
+                    className="min-h-[32px] px-3 py-1 rounded-lg border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-100 transition-colors"
+                  >
+                    Retry Checkout
+                  </button>
+                </div>
+              ) : checkoutLoading || !clientSecret ? (
+                <div className="rounded-xl border border-white/10 bg-[#0E131F] p-8 text-center font-mono text-xs text-zinc-400">
+                  Initializing encrypted Stripe Embedded Checkout…
+                </div>
+              ) : (
+                <div className="rounded-xl overflow-hidden bg-white p-1">
+                  <EmbeddedCheckoutProvider
+                    key={`${activePlan}-${sessionId}`}
+                    stripe={stripePromise}
+                    options={{
+                      clientSecret,
+                      onComplete: () => {
+                        void handleCheckoutComplete();
+                      },
+                    }}
+                  >
+                    <EmbeddedCheckout />
+                  </EmbeddedCheckoutProvider>
+                </div>
+              )}
             </div>
           )}
         </div>

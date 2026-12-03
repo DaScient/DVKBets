@@ -623,7 +623,11 @@ async function startServer() {
   app.post('/api/dvk/chat', async (req, res) => {
     try {
       const authCtx = await resolveRequestAuthContext(req);
-      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+      if (
+        !authCtx.operatorBypass &&
+        !authCtx.user?.lifetimeAllAccess &&
+        (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')
+      ) {
           if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
             res.status(401).json({ ok: false, error: 'Authentication or active membership required for chat.' });
             return;
@@ -657,7 +661,11 @@ async function startServer() {
   app.post('/api/dvk/chat/jobs', async (req, res) => {
     try {
       const authCtx = await resolveRequestAuthContext(req);
-      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+      if (
+        !authCtx.operatorBypass &&
+        !authCtx.user?.lifetimeAllAccess &&
+        (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')
+      ) {
           if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
             res.status(401).json({ ok: false, error: 'Authentication or active membership required for chat.' });
             return;
@@ -1100,7 +1108,11 @@ async function startServer() {
   app.post('/api/insights/slate', async (req, res) => {
     try {
       const authCtx = await resolveRequestAuthContext(req);
-      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+      if (
+        !authCtx.operatorBypass &&
+        !authCtx.user?.lifetimeAllAccess &&
+        (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')
+      ) {
           if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
             res.status(401).json({ ok: false, error: 'Authentication or active membership required for insights.' });
             return;
@@ -1200,7 +1212,11 @@ async function startServer() {
   app.post('/api/insights/ask', async (req, res) => {
     try {
       const authCtx = await resolveRequestAuthContext(req);
-      if (!authCtx.operatorBypass && (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')) {
+      if (
+        !authCtx.operatorBypass &&
+        !authCtx.user?.lifetimeAllAccess &&
+        (!authCtx.user || authCtx.user.subscriptionStatus !== 'active')
+      ) {
           if (!authCtx.user || (authCtx.user.sharpCredits === 0 && authCtx.user.apexCredits === 0)) {
             res.status(401).json({ ok: false, error: 'Authentication or active membership required for analyst chat.' });
             return;

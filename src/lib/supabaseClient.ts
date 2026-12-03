@@ -14,6 +14,9 @@ export interface WalletUserSummary {
   sharpCredits: number;
   apexCredits: number;
   hasClaimedWelcomePick: boolean;
+  lifetimeAllAccess?: boolean;
+  allAccessCoupon?: string | null;
+  allAccessGrantedAt?: string | null;
   currentPeriodEnd?: string | null;
 }
 
@@ -316,7 +319,11 @@ export async function signInWithEmailPassword(email: string, password: string): 
   }
 }
 
-export async function signUpWithEmailPassword(email: string, password: string): Promise<{
+export async function signUpWithEmailPassword(
+  email: string,
+  password: string,
+  couponCode?: string,
+): Promise<{
   ok: boolean;
   session: Session | null;
   needsEmailConfirmation?: boolean;
@@ -333,8 +340,21 @@ export async function signUpWithEmailPassword(email: string, password: string): 
       error: 'Supabase authentication is not configured yet (missing VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY).',
     };
   }
+  const normalizedCoupon = typeof couponCode === 'string' ? couponCode.trim().toUpperCase() : '';
   try {
-    const { data, error } = await client.auth.signUp({ email: email.trim(), password });
+    const { data, error } = await client.auth.signUp({
+      email: email.trim(),
+      password,
+      ...(normalizedCoupon
+        ? {
+            options: {
+              data: {
+                signup_coupon_code: normalizedCoupon,
+              },
+            },
+          }
+        : {}),
+    });
     if (error) {
       return { ok: false, session: null, error: error.message };
     }
@@ -488,6 +508,7 @@ export async function unlockReleaseReport(
   alreadyUnlocked?: boolean;
   tierUsed?: 'clubhouse' | 'sharp' | 'apex';
   requiredTier?: 'clubhouse' | 'sharp' | 'apex';
+  lifetimeAllAccess?: boolean;
   reason?: string;
   sharpCredits?: number;
   apexCredits?: number;
@@ -511,6 +532,7 @@ export async function unlockReleaseReport(
     alreadyUnlocked?: boolean;
     tierUsed?: 'clubhouse' | 'sharp' | 'apex';
     requiredTier?: 'clubhouse' | 'sharp' | 'apex';
+    lifetimeAllAccess?: boolean;
     reason?: string;
     sharpCredits?: number;
     apexCredits?: number;
@@ -519,5 +541,78 @@ export async function unlockReleaseReport(
   return {
     ...parsed,
     unlocked: Boolean(parsed.unlocked),
+  };
+}
+
+export async function validateCouponCode(code: string): Promise<{
+  ok: boolean;
+  valid: boolean;
+  code?: string;
+  expired?: boolean;
+  expiresAt?: string;
+  benefit?: string;
+  reason?: string;
+  error?: string;
+}> {
+  const res = await fetch('/api/billing/validate-coupon', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ code: code.trim() }),
+  });
+  const parsed = await safeReadJson<{
+    ok: boolean;
+    valid?: boolean;
+    code?: string;
+    expired?: boolean;
+    expiresAt?: string;
+    benefit?: string;
+    reason?: string;
+    error?: string;
+  }>(res, 'Unable to validate coupon code.');
+  return {
+    ...parsed,
+    valid: Boolean(parsed.valid),
+  };
+}
+
+export async function redeemLifetimeCoupon(code: string): Promise<{
+  ok: boolean;
+  redeemed: boolean;
+  alreadyActive?: boolean;
+  lifetimeAllAccess?: boolean;
+  coupon?: string;
+  grantedAt?: string | null;
+  reason?: string;
+  user?: WalletUserSummary | null;
+  error?: string;
+}> {
+  const headers = await buildAuthHeaders({
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  });
+  const res = await fetch('/api/billing/redeem-coupon', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify({ code: code.trim() }),
+  });
+  const parsed = await safeReadJson<{
+    ok: boolean;
+    redeemed?: boolean;
+    alreadyActive?: boolean;
+    lifetimeAllAccess?: boolean;
+    coupon?: string;
+    grantedAt?: string | null;
+    reason?: string;
+    user?: WalletUserSummary | null;
+    error?: string;
+  }>(res, 'Unable to redeem coupon code.');
+  return {
+    ...parsed,
+    redeemed: Boolean(parsed.redeemed),
   };
 }

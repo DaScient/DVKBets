@@ -1,4 +1,9 @@
-import { getSupabaseAdmin } from './supabaseAdmin.ts';
+import {
+  evaluateCouponCatalog,
+  FIRST_TIME_COUPON_CODE,
+  isUserEligibleForFirstTimeCoupon,
+} from './coupons.ts';
+import { getSupabaseAdmin, grantAppMetadataLifetimeAccess } from './supabaseAdmin.ts';
 
 export type SubscriptionStatus = 'none' | 'active' | 'past_due' | 'canceled';
 export type CreditTier = 'sharp' | 'apex';
@@ -15,6 +20,9 @@ export interface UserProfileRecord {
   apex_credits: number;
   has_claimed_welcome_pick: boolean;
   card_fingerprint: string | null;
+  lifetime_all_access?: boolean;
+  all_access_coupon?: string | null;
+  all_access_granted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -178,19 +186,32 @@ export async function updateClubhouseSubscription(params: {
     throw new Error('Supabase admin client is not configured.');
   }
 
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('*')
+    .eq('id', params.userId)
+    .maybeSingle();
+  const profileRecord = (profile as UserProfileRecord | null) ?? null;
+
   // If canceling or updating, do not overwrite if the user already has a DIFFERENT active subscription
-  if (params.subscriptionId) {
-    const { data: profile } = await admin.from('profiles').select('clubhouse_subscription_id, subscription_status').eq('id', params.userId).single();
-    if (profile && profile.clubhouse_subscription_id && profile.clubhouse_subscription_id !== params.subscriptionId) {
-      if (profile.subscription_status === 'active' && params.status !== 'active') {
-        console.warn(`[billingStore] Skipping ${params.status} for ${params.subscriptionId} because ${profile.clubhouse_subscription_id} is active`);
-        return;
-      }
+  if (
+    params.subscriptionId &&
+    profileRecord?.clubhouse_subscription_id &&
+    profileRecord.clubhouse_subscription_id !== params.subscriptionId
+  ) {
+    if (profileRecord.subscription_status === 'active' && params.status !== 'active') {
+      console.warn(`[billingStore] Skipping ${params.status} for ${params.subscriptionId} because ${profileRecord.clubhouse_subscription_id} is active`);
+      return;
     }
   }
 
+  const effectiveStatus: SubscriptionStatus =
+    profileRecord?.lifetime_all_access && params.status !== 'active'
+      ? 'active'
+      : params.status;
+
   const patch: Record<string, unknown> = {
-    subscription_status: params.status,
+    subscription_status: effectiveStatus,
     updated_at: new Date().toISOString(),
   };
   if (params.stripeCustomerId) patch.stripe_customer_id = params.stripeCustomerId;
@@ -285,4 +306,142 @@ export async function unlockReleaseAtomic(
     return { unlocked: false, reason: error.message };
   }
   return (data ?? { unlocked: false, reason: 'empty_response' }) as UnlockAtomicResult;
+}
+
+export interface RedeemCouponResult {
+  redeemed: boolean;
+  alreadyActive?: boolean;
+  lifetimeAllAccess?: boolean;
+  coupon?: string;
+  grantedAt?: string | null;
+  reason?: string;
+  errorMessage?: string;
+}
+
+export async function redeemLifetimeCoupon(params: {
+  userId: string;
+  email?: string;
+  couponCode: string;
+  userCreatedAt?: string | null;
+  nowMs?: number;
+}): Promise<RedeemCouponResult> {
+  const nowMs = params.nowMs ?? Date.now();
+  const evalRes = evaluateCouponCatalog(params.couponCode, nowMs);
+  if (!evalRes.valid) {
+    return {
+      redeemed: false,
+      reason: evalRes.reason || 'invalid_coupon_code',
+      errorMessage: evalRes.errorMessage || 'Invalid coupon code.',
+    };
+  }
+
+  const admin = getSupabaseAdmin();
+  if (!admin) {
+    return {
+      redeemed: false,
+      reason: 'supabase_unconfigured',
+      errorMessage: 'Supabase is not configured.',
+    };
+  }
+
+  const wallet = await getUserWallet(params.userId, params.email);
+  if (!wallet) {
+    return {
+      redeemed: false,
+      reason: 'profile_not_found',
+      errorMessage: 'Member profile could not be initialized.',
+    };
+  }
+
+  const { profile } = wallet;
+  if (profile.lifetime_all_access) {
+    return {
+      redeemed: true,
+      alreadyActive: true,
+      lifetimeAllAccess: true,
+      coupon: profile.all_access_coupon || FIRST_TIME_COUPON_CODE,
+      grantedAt: profile.all_access_granted_at ?? null,
+    };
+  }
+
+  const eligibility = isUserEligibleForFirstTimeCoupon({
+    createdAtIso: params.userCreatedAt || profile.created_at,
+    stripeCustomerId: profile.stripe_customer_id,
+    subscriptionStatus: profile.subscription_status,
+    hasClaimedWelcomePick: profile.has_claimed_welcome_pick,
+    lifetimeAllAccess: Boolean(profile.lifetime_all_access),
+    transactionCount: wallet.recentTransactions.length,
+    unlockedCount: wallet.unlockedReleaseIds.length,
+    nowMs,
+  });
+
+  if (!eligibility.eligible) {
+    return {
+      redeemed: false,
+      reason: eligibility.reason || 'first_time_signup_only',
+      errorMessage:
+        eligibility.errorMessage || 'This coupon is valid for first-time sign-ups only.',
+    };
+  }
+
+  const { data, error } = await admin.rpc('redeem_lifetime_coupon', {
+    p_user_id: params.userId,
+    p_coupon_code: evalRes.code,
+  });
+
+  if (!error && data) {
+    const rpcRes = data as RedeemCouponResult;
+    if (rpcRes.redeemed) {
+      const grantedAtIso = rpcRes.grantedAt || new Date(nowMs).toISOString();
+      await grantAppMetadataLifetimeAccess(params.userId, evalRes.code, grantedAtIso);
+    }
+    return rpcRes;
+  }
+
+  // Graceful fallback if migration 003 SQL RPC is not yet pushed to the remote Supabase project:
+  // still persist server-only app_metadata + active subscription_status via service_role.
+  const isMissingRpc =
+    error &&
+    (error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      error.message.includes('redeem_lifetime_coupon'));
+
+  if (!isMissingRpc && error) {
+    console.warn('[billingStore] redeem_lifetime_coupon RPC error:', error.message);
+    return {
+      redeemed: false,
+      reason: error.message,
+      errorMessage: error.message,
+    };
+  }
+
+  const grantedAtIso = new Date(nowMs).toISOString();
+  const appMetaSaved = await grantAppMetadataLifetimeAccess(
+    params.userId,
+    evalRes.code,
+    grantedAtIso,
+  );
+  if (!appMetaSaved) {
+    return {
+      redeemed: false,
+      reason: 'metadata_update_failed',
+      errorMessage: 'Unable to persist Lifetime All-Access entitlement.',
+    };
+  }
+
+  await admin
+    .from('profiles')
+    .update({
+      subscription_status: 'active',
+      updated_at: grantedAtIso,
+    })
+    .eq('id', params.userId);
+
+  return {
+    redeemed: true,
+    alreadyActive: false,
+    lifetimeAllAccess: true,
+    coupon: evalRes.code,
+    grantedAt: grantedAtIso,
+  };
 }

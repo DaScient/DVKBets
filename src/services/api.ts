@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from '../lib/supabaseClient';
 import type { SpecConformanceResponse } from '../types/dvk';
 import type {
   ExplainResponse,
@@ -73,10 +74,12 @@ export async function fetchPredictions(
     params.set('sort', filters.sort);
   }
 
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`${PREDICTIONS_ENDPOINT}?${params.toString()}`, {
     signal,
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
 
   if (!res.ok) {
@@ -91,9 +94,11 @@ export async function fetchEventById(
   id: string,
   signal?: AbortSignal
 ): Promise<PredictionItem | null> {
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`/api/event/${encodeURIComponent(id)}`, {
     signal,
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
   if (!res.ok) return null;
   const data = (await res.json()) as {
@@ -112,9 +117,11 @@ export async function fetchSecondOpinion(
   id: string,
   signal?: AbortSignal
 ): Promise<ExplainResponse> {
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`/api/explain?id=${encodeURIComponent(id)}`, {
     signal,
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
   const data = (await res.json()) as ExplainResponse;
   if (!res.ok && !data.error) {
@@ -134,10 +141,12 @@ export async function fetchWorkerSgp(
   if (options.domain && options.domain !== 'all') {
     params.set('domain', options.domain);
   }
+  const headers = await buildAuthHeaders({ Accept: 'application/json' });
   const res = await fetch(`/api/sgp?${params.toString()}`, {
     signal,
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
   });
   return (await res.json()) as WorkerSgpResponse;
 }
@@ -157,10 +166,15 @@ export async function fetchMcpTools(signal?: AbortSignal): Promise<McpToolMeta[]
 }
 
 export async function callMcpTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ ok: boolean; result: unknown }> {
+  const headers = await buildAuthHeaders({
+    'content-type': 'application/json',
+    Accept: 'application/json',
+  });
   const res = await fetch('/api/mcp/call', {
     method: 'POST',
     signal,
-    headers: { 'content-type': 'application/json', Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers,
     body: JSON.stringify({ name, args }),
   });
   return (await res.json()) as { ok: boolean; result: unknown };

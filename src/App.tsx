@@ -183,6 +183,8 @@ export default function App() {
   const [paymentModal, setPaymentModal] = useState<{
     open: boolean;
     initialPlan: PlanKey;
+    initialCoupon?: string;
+    initialAuthMode?: 'signin' | 'signup';
     targetRelease: TargetReleaseUnlockContext | null;
   }>({
     open: false,
@@ -207,8 +209,18 @@ export default function App() {
   );
 
   const openPaymentModal = useCallback(
-    (initialPlan: PlanKey, targetRelease: TargetReleaseUnlockContext | null = null) => {
-      setPaymentModal({ open: true, initialPlan, targetRelease });
+    (
+      initialPlan: PlanKey,
+      targetRelease: TargetReleaseUnlockContext | null = null,
+      options?: { couponCode?: string; authMode?: 'signin' | 'signup' },
+    ) => {
+      setPaymentModal({
+        open: true,
+        initialPlan,
+        initialCoupon: options?.couponCode,
+        initialAuthMode: options?.authMode,
+        targetRelease,
+      });
     },
     []
   );
@@ -1120,6 +1132,12 @@ export default function App() {
           onEnterDesk={(tab) => handleSwitchSurface('desk', tab || 'slate')}
           onSelectPlan={(planKey) => openPaymentModal(planKey, null)}
           onOpenAuthModal={() => openPaymentModal('clubhouse_weekly', null)}
+          onRedeemCoupon={(code) =>
+            openPaymentModal('clubhouse_weekly', null, {
+              couponCode: code || 'HOMIESAZ',
+              authMode: 'signup',
+            })
+          }
           onWalletRefresh={refreshWallet}
           onOpenLegal={setLegalDoc}
         />
@@ -1131,6 +1149,8 @@ export default function App() {
         <PaymentModal
           open={paymentModal.open}
           initialPlan={paymentModal.initialPlan}
+          initialCoupon={paymentModal.initialCoupon}
+          initialAuthMode={paymentModal.initialAuthMode}
           targetRelease={paymentModal.targetRelease}
           wallet={wallet}
           onClose={() => setPaymentModal((prev) => ({ ...prev, open: false }))}
@@ -1189,23 +1209,31 @@ export default function App() {
                 OPERATOR BYPASS
               </span>
             ) : wallet?.authenticated && wallet?.user ? (
-              <div className="hidden lg:flex items-center gap-1 font-mono text-[11px] tabular-nums">
-                <span className="px-2 py-1 rounded-md border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] whitespace-nowrap">
-                  S:{wallet.user.sharpCredits}
+              wallet.user.lifetimeAllAccess ? (
+                <span className="hidden lg:inline-flex items-center px-2.5 py-1 rounded-md border border-[#B8FF01]/45 bg-[#B8FF01]/10 font-mono text-[11px] font-semibold text-emerald-800 dark:text-[#B8FF01] whitespace-nowrap tabular-nums">
+                  ALL-ACCESS LIFETIME
                 </span>
-                <span className="px-2 py-1 rounded-md border border-[#FFB800]/40 bg-[#FFB800]/10 text-[#FFB800] whitespace-nowrap">
-                  A:{wallet.user.apexCredits}
-                </span>
-              </div>
+              ) : (
+                <div className="hidden lg:flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                  <span className="px-2 py-1 rounded-md border border-[#B8FF01]/40 bg-[#B8FF01]/10 text-[#B8FF01] whitespace-nowrap">
+                    S:{wallet.user.sharpCredits}
+                  </span>
+                  <span className="px-2 py-1 rounded-md border border-[#FFB800]/40 bg-[#FFB800]/10 text-[#FFB800] whitespace-nowrap">
+                    A:{wallet.user.apexCredits}
+                  </span>
+                </div>
+              )
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => openPaymentModal('sharp_3', null)}
-              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#B8FF01]/50 bg-[#B8FF01]/10 hover:bg-[#B8FF01]/20 text-[#06080D] dark:text-[#B8FF01] text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors"
-            >
-              <span>+ Top Up</span>
-            </button>
+            {!wallet?.user?.lifetimeAllAccess && (
+              <button
+                type="button"
+                onClick={() => openPaymentModal('sharp_3', null)}
+                className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#B8FF01]/50 bg-[#B8FF01]/10 hover:bg-[#B8FF01]/20 text-[#06080D] dark:text-[#B8FF01] text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors"
+              >
+                <span>+ Top Up</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1600,6 +1628,8 @@ export default function App() {
       <PaymentModal
         open={paymentModal.open}
         initialPlan={paymentModal.initialPlan}
+        initialCoupon={paymentModal.initialCoupon}
+        initialAuthMode={paymentModal.initialAuthMode}
         targetRelease={paymentModal.targetRelease}
         wallet={wallet}
         onClose={() => setPaymentModal((prev) => ({ ...prev, open: false }))}

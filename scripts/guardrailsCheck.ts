@@ -20,6 +20,12 @@ import {
   canUserAccessRelease,
   getRequiredTier,
 } from '../server/entitlements.ts';
+import {
+  evaluateCouponCatalog,
+  FIRST_TIME_COUPON_CODE,
+  FIRST_TIME_COUPON_EXPIRES_AT_MS,
+  isUserEligibleForFirstTimeCoupon,
+} from '../server/coupons.ts';
 import type { RequestAuthContext } from '../server/membersAuth.ts';
 import type { WorkerHealthSummary } from '../src/types/dvk.ts';
 import type { PredictionItem } from '../src/types/prediction.ts';
@@ -563,7 +569,109 @@ async function run() {
   assert.ok(operatorRow.item.whyReport && operatorRow.item.whyReport.matchupSynthesis.length > 0);
   assert.notEqual(operatorRow.audit.pickLabel, 'LOCKED — Unlock Report');
 
-  console.log('ALL 7 PIPELINE GUARDRAIL CHECKS PASSED');
+  // =========================================================================
+  // 8. HOMIESAZ First-Time Sign-Up Coupon & Lifetime All-Access Entitlements
+  // =========================================================================
+  const beforeExpiryMs = Date.parse('2026-12-31T23:59:59-08:00');
+  const afterExpiryMs = Date.parse('2027-01-01T00:00:00-08:00');
+  assert.ok(beforeExpiryMs <= FIRST_TIME_COUPON_EXPIRES_AT_MS);
+  assert.ok(afterExpiryMs > FIRST_TIME_COUPON_EXPIRES_AT_MS);
+
+  const validCouponEval = evaluateCouponCatalog('  homiesaz  ', beforeExpiryMs);
+  assert.equal(validCouponEval.valid, true);
+  assert.equal(validCouponEval.code, FIRST_TIME_COUPON_CODE);
+  assert.equal(validCouponEval.expired, false);
+
+  const expiredCouponEval = evaluateCouponCatalog('HOMIESAZ', afterExpiryMs);
+  assert.equal(expiredCouponEval.valid, false);
+  assert.equal(expiredCouponEval.expired, true);
+  assert.equal(expiredCouponEval.reason, 'coupon_expired');
+
+  const bogusCouponEval = evaluateCouponCatalog('FREEFOREVER', beforeExpiryMs);
+  assert.equal(bogusCouponEval.valid, false);
+  assert.equal(bogusCouponEval.reason, 'invalid_coupon_code');
+
+  const freshCreatedIso = new Date(beforeExpiryMs - 3600_000).toISOString();
+  const eligibleNewUser = isUserEligibleForFirstTimeCoupon({
+    createdAtIso: freshCreatedIso,
+    stripeCustomerId: null,
+    subscriptionStatus: 'none',
+    hasClaimedWelcomePick: false,
+    lifetimeAllAccess: false,
+    transactionCount: 0,
+    unlockedCount: 0,
+    nowMs: beforeExpiryMs,
+  });
+  assert.equal(eligibleNewUser.eligible, true);
+
+  assert.equal(
+    isUserEligibleForFirstTimeCoupon({
+      createdAtIso: freshCreatedIso,
+      stripeCustomerId: 'cus_prior',
+      subscriptionStatus: 'none',
+      hasClaimedWelcomePick: false,
+      lifetimeAllAccess: false,
+      transactionCount: 0,
+      unlockedCount: 0,
+      nowMs: beforeExpiryMs,
+    }).eligible,
+    false,
+  );
+  assert.equal(
+    isUserEligibleForFirstTimeCoupon({
+      createdAtIso: freshCreatedIso,
+      stripeCustomerId: null,
+      subscriptionStatus: 'active',
+      hasClaimedWelcomePick: false,
+      lifetimeAllAccess: false,
+      transactionCount: 0,
+      unlockedCount: 0,
+      nowMs: beforeExpiryMs,
+    }).eligible,
+    false,
+  );
+  assert.equal(
+    isUserEligibleForFirstTimeCoupon({
+      createdAtIso: new Date(beforeExpiryMs - 72 * 3600_000).toISOString(),
+      stripeCustomerId: null,
+      subscriptionStatus: 'none',
+      hasClaimedWelcomePick: false,
+      lifetimeAllAccess: false,
+      transactionCount: 0,
+      unlockedCount: 0,
+      nowMs: beforeExpiryMs,
+    }).eligible,
+    false,
+  );
+
+  const lifetimeCtx: RequestAuthContext = {
+    authenticated: true,
+    operatorBypass: false,
+    user: {
+      id: 'user_homiesaz_lifetime',
+      email: 'homies@dvkbets.local',
+      subscriptionStatus: 'active',
+      sharpCredits: 0,
+      apexCredits: 0,
+      hasClaimedWelcomePick: false,
+      lifetimeAllAccess: true,
+      allAccessCoupon: 'HOMIESAZ',
+      allAccessGrantedAt: '2026-12-03T12:00:00.000Z',
+    },
+    unlockedReleaseIds: new Set<string>(),
+    unlockedReleaseTiers: new Map(),
+    recentTransactions: [],
+  };
+  assert.equal(canUserAccessRelease(lifetimeCtx, 'evt_club_life', 65), true);
+  assert.equal(canUserAccessRelease(lifetimeCtx, 'evt_sharp_life', 85), true);
+  assert.equal(canUserAccessRelease(lifetimeCtx, 'evt_apex_life', 96), true);
+
+  const lifetimeApexRow = applyEntitlementToRow({ item: apexItem, audit: apexAudit }, lifetimeCtx);
+  assert.equal(lifetimeApexRow.item.locked, false);
+  assert.ok(lifetimeApexRow.item.whyReport && lifetimeApexRow.item.whyReport.matchupSynthesis.length > 0);
+  assert.notEqual(lifetimeApexRow.audit.pickLabel, 'LOCKED — Unlock Report');
+
+  console.log('ALL 8 PIPELINE GUARDRAIL CHECKS PASSED');
 }
 
 run().catch((err) => {

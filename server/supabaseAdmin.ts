@@ -60,6 +60,11 @@ export function getSupabaseAdmin(): SupabaseClient | null {
 export interface VerifiedSupabaseUser {
   id: string;
   email: string;
+  createdAt?: string | null;
+  signupCouponCode?: string | null;
+  appMetadataLifetimeAllAccess?: boolean;
+  allAccessCoupon?: string | null;
+  allAccessGrantedAt?: string | null;
 }
 
 export async function verifySupabaseJwt(token: string | null | undefined): Promise<VerifiedSupabaseUser | null> {
@@ -74,11 +79,55 @@ export async function verifySupabaseJwt(token: string | null | undefined): Promi
     if (error || !data?.user?.id) {
       return null;
     }
+    const appMeta = (data.user.app_metadata ?? {}) as Record<string, unknown>;
+    const userMeta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
     return {
       id: data.user.id,
       email: data.user.email || `${data.user.id}@dvkbets.local`,
+      createdAt: data.user.created_at ?? null,
+      signupCouponCode:
+        typeof userMeta.signup_coupon_code === 'string'
+          ? userMeta.signup_coupon_code.trim().toUpperCase()
+          : null,
+      appMetadataLifetimeAllAccess: appMeta.lifetime_all_access === true,
+      allAccessCoupon:
+        typeof appMeta.all_access_coupon === 'string' ? appMeta.all_access_coupon : null,
+      allAccessGrantedAt:
+        typeof appMeta.all_access_granted_at === 'string' ? appMeta.all_access_granted_at : null,
     };
   } catch {
     return null;
+  }
+}
+
+export async function grantAppMetadataLifetimeAccess(
+  userId: string,
+  couponCode: string,
+  grantedAtIso: string,
+): Promise<boolean> {
+  const admin = getSupabaseAdmin();
+  if (!admin || !userId) return false;
+  try {
+    const { data: existing } = await admin.auth.admin.getUserById(userId);
+    const prevMeta = (existing?.user?.app_metadata ?? {}) as Record<string, unknown>;
+    const { error } = await admin.auth.admin.updateUserById(userId, {
+      app_metadata: {
+        ...prevMeta,
+        lifetime_all_access: true,
+        all_access_coupon: couponCode,
+        all_access_granted_at: grantedAtIso,
+      },
+    });
+    if (error) {
+      console.warn('[supabaseAdmin] Failed to update app_metadata lifetime access:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(
+      '[supabaseAdmin] Error updating app_metadata lifetime access:',
+      err instanceof Error ? err.message : err,
+    );
+    return false;
   }
 }
